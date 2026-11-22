@@ -1,0 +1,15 @@
+// generic methods: a method has its own type parameters, inferred at each call, and T comes from the struct
+struct Box<T: Numeric> {
+    value: T
+
+    fn map<U: Numeric>(f: fn(T) -> U) -> Box<U> {
+        return Box { value: f(me.value) }
+    }
+}
+let a = Box { value: 3 }
+let b = a.map(fn(x: int) -> float { return x.float() * 1.5 })
+print(b.value)
+let c = b.map(fn(x: float) -> int { return x.int() * 2 })
+print(c.value)
+let d = Box { value: 2.5 }
+print(d.map(fn(x: float) -> float { return x + 1.0 }).value)

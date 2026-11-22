@@ -1,0 +1,2 @@
+fn privada() -> int { return 1 }
+public fn publica() -> int { return 2 }

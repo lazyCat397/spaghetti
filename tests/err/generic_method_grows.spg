@@ -1,0 +1,15 @@
+struct Box<T> {
+    value: T
+
+    fn wrap<U>(u: U) -> Box<U> {
+        return Box { value: u }
+    }
+
+    fn deeper<U>(u: U) -> Box<U> {
+        let next = me.wrap([u])
+        return next.deeper(next)
+    }
+}
+let b = Box { value: 1 }
+let s = b.deeper(3)
+print(1)

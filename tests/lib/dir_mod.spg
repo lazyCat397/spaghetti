@@ -1,0 +1,2 @@
+#> strict
+public let v: int = 1

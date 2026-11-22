@@ -1,0 +1,6 @@
+fn f() -> int {
+    fn g() -> int { return 1 }
+    fn g() -> int { return 2 }
+    return g()
+}
+print(f())

@@ -1,0 +1,7 @@
+print("name?")
+let a = @sys.readLine()
+let b = @sys.readLine()
+print("hi", a, b.len())
+let rest = @sys.readAll()
+print(rest.len())
+try { @sys.readLine() } catch (e) { print("end:", e) }

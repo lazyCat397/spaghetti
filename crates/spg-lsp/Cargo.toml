@@ -1,0 +1,14 @@
+[package]
+name = "spg-lsp"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+spg-lexer = { path = "../spg-lexer" }
+spg-libs = { path = "../spg-libs" }
+spg-parser = { path = "../spg-parser" }
+spg-modules = { path = "../spg-modules" }
+spg-fmt = { path = "../spg-fmt" }
+spg-typecheck = { path = "../spg-typecheck" }
+spg-compiler = { path = "../spg-compiler" }

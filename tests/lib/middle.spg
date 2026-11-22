@@ -1,0 +1,2 @@
+use (leaf) from "./sub/leaf.spg"
+public fn middle() -> string { return "middle+" + leaf() }

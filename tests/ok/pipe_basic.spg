@@ -1,0 +1,9 @@
+fn double(x: int) -> int { return x * 2 }
+fn sum(a: int, b: int) -> int { return a + b }
+let a = 3
+print(a |> double())
+print(a then double())
+print(a |> sum(10))
+print(1 + 2 |> double())
+print(a |> double() |> sum(1))
+print(a then double() then sum(100))

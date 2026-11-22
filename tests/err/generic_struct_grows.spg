@@ -1,0 +1,9 @@
+struct Wrap<T> {
+    value: T
+
+    fn grow() -> Wrap<array<T>> {
+        return Wrap { value: [me.value] }
+    }
+}
+let w = Wrap { value: 1 }
+print(w.value)

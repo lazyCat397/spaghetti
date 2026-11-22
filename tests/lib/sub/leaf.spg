@@ -1,0 +1,1 @@
+public fn leaf() -> string { return "leaf" }

@@ -1,0 +1,1 @@
+public fn ruim() -> int { return [doesNotExist][0] }

@@ -1,0 +1,20 @@
+// generic structs: the type arguments come from the values, or from an annotation
+struct Box<T: Numeric> {
+    value: T
+}
+struct Cell<T> {
+    value: T
+}
+struct Holder {
+    inner: Box<int>
+}
+let a = Box { value: 3 }
+let b: Box<float> = Box { value: 2.5 }
+let d: Box<int> = Box { value: 1 }
+print(a.value)
+print(b.value)
+print(d.value)
+let h = Holder { inner: Box { value: 4 } }
+print(h.inner.value)
+let list: array<Cell<string>> = [Cell { value: "a" }, Cell { value: "b" }]
+print(list[1].value)

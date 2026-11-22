@@ -1,0 +1,5 @@
+public let counter: int = 0
+public fn inc() -> void { counter += 1 }
+public fn read() -> int { return counter }
+public struct Point { x: int }
+fn privada() -> int { return 1 }

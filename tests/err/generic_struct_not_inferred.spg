@@ -1,0 +1,5 @@
+struct Box<T> {
+    value: T?
+}
+let x = Box { value: none }
+print(1)

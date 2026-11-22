@@ -1,0 +1,5 @@
+fn f() -> int {
+    fn Box.g() -> int { return 1 }
+    return 0
+}
+print(f())

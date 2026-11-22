@@ -1,0 +1,8 @@
+use (addB) from "../lib/b.spg"
+use (addC, verC) from "../lib/c.spg"
+use (lerTotal) from "../lib/base.spg"
+addB()
+addC()
+addB()
+print(verC())
+print(lerTotal())

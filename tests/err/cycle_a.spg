@@ -1,0 +1,2 @@
+use (fb) from "./cycle_b.spg"
+public fn fa() -> int { return 1 }

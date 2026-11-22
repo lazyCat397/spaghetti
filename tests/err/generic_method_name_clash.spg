@@ -1,0 +1,8 @@
+struct Box<T> {
+    value: T
+
+    fn map<T>(f: fn(T) -> T) -> Box<T> {
+        return me
+    }
+}
+print(1)

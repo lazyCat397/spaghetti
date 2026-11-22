@@ -1,0 +1,11 @@
+struct Box<T: Numeric> {
+    value: T
+}
+fn double(b: Box<int>) -> Box<int> {
+    return Box { value: b.value * 2 }
+}
+fn make() -> Box<float> {
+    return Box { value: 1.5 }
+}
+print(double(Box { value: 21 }).value)
+print(make().value)

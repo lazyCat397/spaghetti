@@ -1,0 +1,6 @@
+struct Point { x: int, y: int }
+fn Point.origin() -> Point {
+    return Point { x: 0, y: 0 }
+}
+let p = Point { x: 1, y: 2 }
+print(p.origin())

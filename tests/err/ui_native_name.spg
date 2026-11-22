@@ -1,0 +1,4 @@
+attach #ui
+struct Window {
+    one: int
+}

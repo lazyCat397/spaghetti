@@ -1,0 +1,23 @@
+// generic struct methods: each instance gets its own, with T bound to its argument
+struct Box<T: Numeric> {
+    value: T
+
+    fn get() -> T {
+        return me.value
+    }
+
+    fn set(v: T) {
+        me.value = v
+    }
+
+    fn doubled() -> T {
+        let x: T = me.get()
+        return x + x
+    }
+}
+let a = Box { value: 3 }
+let b: Box<float> = Box { value: 1.5 }
+print(a.doubled())
+print(b.doubled())
+a.set(10)
+print(a.get())

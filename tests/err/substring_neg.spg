@@ -1,0 +1,6 @@
+fn run() -> int {
+    let s = "abc"
+    print(@str.substring(s, -1, 2))
+    return 0
+}
+print(run())

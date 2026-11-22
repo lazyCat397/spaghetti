@@ -1,0 +1,5 @@
+struct Box<T: Numeric> {
+    value: T
+}
+let x: Box<string> = Box { value: "hi" }
+print(1)

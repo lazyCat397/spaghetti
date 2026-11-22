@@ -1,0 +1,2 @@
+enum Color { Vermelho, Verde }
+print(Color.nada())

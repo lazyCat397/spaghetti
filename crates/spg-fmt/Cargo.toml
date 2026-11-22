@@ -1,0 +1,9 @@
+[package]
+name = "spg-fmt"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+spg-lexer = { path = "../spg-lexer" }
+spg-parser = { path = "../spg-parser" }

@@ -1,0 +1,4 @@
+// two loaded modules declaring the same value method: one definition only
+attach "../lib/value_method_export.spg"
+attach "../lib/value_method_other.spg"
+print("x".nice())

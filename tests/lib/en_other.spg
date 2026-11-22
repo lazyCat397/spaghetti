@@ -1,0 +1,2 @@
+public enum Color { Cyan, Magenta }
+public fn second() -> Color { return Color.Magenta }

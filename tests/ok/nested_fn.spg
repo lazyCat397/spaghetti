@@ -1,0 +1,71 @@
+// functions declared inside blocks: mutual recursion, nesting, shadowing,
+// use as a value, use in a loop, own type parameters and named arguments
+fn helper() -> string { return "module helper" }
+
+fn outer(n: int) -> int {
+    // used before its declaration, mutual recursion between two nested functions
+    fn isEven(k: int) -> bool {
+        if (k == 0) { return true }
+        return isOdd(k - 1)
+    }
+    fn isOdd(k: int) -> bool {
+        if (k == 0) { return false }
+        return isEven(k - 1)
+    }
+    // nested inside nested
+    fn deep(x: int) -> int {
+        fn twice(y: int) -> int { return y * 2 }
+        return twice(x) + 1
+    }
+    if (isEven(n)) { return deep(n) }
+    return -1
+}
+
+fn other() -> string {
+    // the same name as in outer() and as the module's helper: each one is its own function
+    fn helper() -> string { return "nested helper" }
+    return helper()
+}
+
+fn values() -> int {
+    fn sq(x: int) -> int { return x * x }
+    let f = sq
+    return f(7)
+}
+
+fn inLoop() -> int {
+    let total = 0
+    for (i in 0..3) {
+        fn add(k: int) -> int { return k + 100 }
+        total += add(i)
+    }
+    return total
+}
+
+fn generic(x: int) -> int {
+    fn same<U: int or float>(y: U) -> U { return y }
+    return same(x)
+}
+
+fn named() -> int {
+    fn g(a: int, b: int = 2) -> int { return a + b }
+    return g(b: 5, a: 1) + g(3)
+}
+
+fn recursive(n: int) -> int {
+    fn fact(k: int) -> int {
+        if (k <= 1) { return 1 }
+        return k * fact(k - 1)
+    }
+    return fact(n)
+}
+
+print(outer(4))
+print(outer(3))
+print(other())
+print(helper())
+print(values())
+print(inLoop())
+print(generic(4))
+print(named())
+print(recursive(5))

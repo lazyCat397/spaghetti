@@ -1,0 +1,3 @@
+public (read) from "./reexport_origin.spg"
+public fn propria() -> int { return 100 }
+public let g: int = 5

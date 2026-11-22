@@ -1,0 +1,10 @@
+struct Box<T> {
+    value: T
+
+    fn make<U>() -> Box<U> {
+        return Box { value: 1 }
+    }
+}
+let b = Box { value: 1 }
+let x = b.make()
+print(1)

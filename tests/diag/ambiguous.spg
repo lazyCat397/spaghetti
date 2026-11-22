@@ -1,0 +1,2 @@
+use (fa) from "../lib/liba.spg"
+use (fb) from "../lib/libb.spg"

@@ -1,0 +1,11 @@
+[package]
+name = "spg-vm"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+spg-lexer = { path = "../spg-lexer" }
+spg-typecheck = { path = "../spg-typecheck" }
+# the native libraries (ps, http, ...): the VM only converts values to and from them
+spg-libs = { path = "../spg-libs" }

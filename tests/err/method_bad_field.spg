@@ -1,0 +1,6 @@
+struct Q {
+    fn f() -> int {
+        return me.zzz
+    }
+}
+print(Q {}.f())

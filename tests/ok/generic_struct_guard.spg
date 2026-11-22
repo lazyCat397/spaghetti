@@ -1,0 +1,21 @@
+// a guard of a generic struct runs for every instance: a write that breaks it is refused
+struct Counter<T: Numeric> {
+    total: T
+
+    guard (me.total as t) {
+        if (t < 0) { throw "negative" }
+    }
+
+    fn add(n: T) {
+        me.total = me.total + n
+    }
+}
+let c = Counter { total: 1 }
+c.add(4)
+print(c.total)
+try {
+    c.add(-100)
+} catch (e) {
+    print(e)
+}
+print(c.total)

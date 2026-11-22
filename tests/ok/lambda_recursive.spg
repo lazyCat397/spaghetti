@@ -1,0 +1,19 @@
+// a lambda that calls its own name (declared with `->`), and a lambda without `->`
+// whose return type is inferred from its returns, like a named function
+fn sumTo(n: int) -> int {
+    let total = 0
+    let go = fn(k: int) -> int {
+        if (k == 0) { return total }
+        total += k
+        return go(k - 1)
+    }
+    return go(n)
+}
+print(sumTo(4))
+let fact = fn(n: int) -> int {
+    if (n <= 1) { return 1 }
+    return n * fact(n - 1)
+}
+print(fact(5))
+let double = fn(a: int) { return a * 2 }
+print(double(21))

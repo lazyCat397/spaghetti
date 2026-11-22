@@ -1,0 +1,577 @@
+//! hover and go-to-definition, read from the document's tokens (like the
+//! completion and signature help. no full resolve, so it works while the
+//! buffer is half-typed).
+//!
+//! `declarations` lists everything a name can refer to in one file: functions,
+//! methods, structs and their fields, enums, `let`/`const`, and params.
+//! `target` picks the one a name at the cursor means: the nearest declaration
+//! before it, else a file-level one, else the file it's imported from.
+
+use crate::signature::{self, read_type, Signature};
+use spg_lexer::{Token, TokenKind as T};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Function,
+    Method,
+    Struct,
+    Enum,
+    Let,
+    Param,
+    Field,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decl {
+    pub name: String,
+    pub kind: Kind,
+    /// index of the name's token: the declaration's position
+    pub index: usize,
+    /// 1-based line and column of the name, as the lexer reports them
+    pub line: usize,
+    pub col: usize,
+    /// type text (`int`, `Point`, `fn(int) -> int`), or the signature label
+    /// for a callable. empty when nothing is known
+    pub ty: String,
+    /// the struct a method or field belongs to
+    pub owner: Option<String>,
+    /// for callables: the params and return type, for signature help
+    pub sig: Option<Signature>,
+}
+
+fn kind_at(tokens: &[Token], i: usize) -> Option<&T> {
+    tokens.get(i).map(|t| &t.kind)
+}
+
+fn decl(name: &str, kind: Kind, tokens: &[Token], index: usize, ty: String, owner: Option<String>, sig: Option<Signature>) -> Decl {
+    Decl {
+        name: name.to_string(),
+        kind,
+        index,
+        line: tokens[index].line,
+        col: tokens[index].col,
+        ty,
+        owner,
+        sig,
+    }
+}
+
+/// the type a `let` gets from its value when there's no annotation: literals,
+/// struct literals (`Point { .. }`) and lambdas / function values
+fn inferred(tokens: &[Token], i: usize, mdecls: &crate::members::Decls) -> String {
+    match kind_at(tokens, i) {
+        Some(T::Int(_)) => "int".into(),
+        Some(T::Float(_)) => "float".into(),
+        Some(T::Str(_)) => "string".into(),
+        Some(T::Bool(_)) => "bool".into(),
+        // a lambda: its param TYPES, which read_type doesn't take from `x: T` pairs
+        Some(T::Function) if kind_at(tokens, i + 1) == Some(&T::LParen) => {
+            let Some((params, close)) = signature::read_params(tokens, i + 1) else {
+                return String::new();
+            };
+            let types: Vec<String> = params.into_iter().map(|(_, t)| t).collect();
+            format!("fn({}) -> {}", types.join(", "), signature::return_after(tokens, close))
+        }
+        Some(T::Function) => read_type(tokens, i).0,
+        // `Box { value: 3 }`: the struct, with its type arguments when it is generic
+        Some(T::Ident(name)) if kind_at(tokens, i + 1) == Some(&T::LBrace) => {
+            match matching_close_brace(tokens, i + 1) {
+                Some(end) => crate::members::literal_struct_type(tokens, i + 1, end, name, mdecls),
+                None => name.clone(),
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+/// every declaration in the file, in source order
+pub fn declarations(tokens: &[Token]) -> Vec<Decl> {
+    let mut out = Vec::new();
+    // the structs of the file, read once: a literal's type needs its fields and type parameters
+    let mdecls = crate::members::Decls::from_tokens(tokens);
+    // brace depth, and the struct bodies we're inside (name, depth of their `{`)
+    let mut depth = 0usize;
+    let mut structs: Vec<(String, usize)> = Vec::new();
+
+    for i in 0..tokens.len() {
+        match &tokens[i].kind {
+            T::LBrace => {
+                depth += 1;
+                if let Some(name) = struct_name_before_brace(tokens, i) {
+                    structs.push((name, depth));
+                }
+                continue;
+            }
+            T::RBrace => {
+                if structs.last().map(|(_, d)| *d) == Some(depth) {
+                    structs.pop();
+                }
+                depth = depth.saturating_sub(1);
+                continue;
+            }
+            _ => {}
+        }
+        let owner = structs.last().filter(|(_, d)| *d == depth).map(|(n, _)| n.clone());
+
+        match &tokens[i].kind {
+            T::Struct => {
+                if let Some(T::Ident(name)) = kind_at(tokens, i + 1) {
+                    // the struct's type parameters are kept as its type: `T,U` for `struct Box<T, U>`
+                    let params = struct_type_params(tokens, i + 2).join(",");
+                    out.push(decl(name, Kind::Struct, tokens, i + 1, params, None, None));
+                }
+            }
+            T::Enum => {
+                if let Some(T::Ident(name)) = kind_at(tokens, i + 1) {
+                    out.push(decl(name, Kind::Enum, tokens, i + 1, String::new(), None, None));
+                }
+            }
+            T::Function => {
+                // `fn name(` or `fn name<T: ...>(`; a lambda is `fn(`
+                let named_open = match kind_at(tokens, i + 1) {
+                    Some(T::Ident(_)) => signature::params_open_after_name(tokens, i + 1),
+                    _ => None,
+                };
+                let named = named_open.is_some();
+                let lambda = kind_at(tokens, i + 1) == Some(&T::LParen);
+                if named || lambda {
+                    let name_index = if named { i + 1 } else { i };
+                    let open = if named { named_open.unwrap_or(i + 2) } else { i + 1 };
+                    let (params, close) = signature::read_params(tokens, open).unwrap_or_default();
+                    let ret = signature::return_after(tokens, close);
+                    if named {
+                        let name = match &tokens[name_index].kind {
+                            T::Ident(n) => n.clone(),
+                            _ => unreachable!("checked above"),
+                        };
+                        let sig = Signature { name: name.clone(), params: params.clone(), ret: ret.clone() };
+                        let kind = if owner.is_some() { Kind::Method } else { Kind::Function };
+                        out.push(decl(&name, kind, tokens, name_index, sig.label(), owner.clone(), Some(sig)));
+                    }
+                    // the params, each with its own token position
+                    let mut j = open + 1;
+                    while j < close {
+                        if let (Some(T::Ident(p)), Some(T::Colon)) = (kind_at(tokens, j), kind_at(tokens, j + 1)) {
+                            let (ty, next) = read_type(tokens, j + 2);
+                            out.push(decl(p, Kind::Param, tokens, j, ty, None, None));
+                            j = next.max(j + 1);
+                        } else {
+                            j += 1;
+                        }
+                    }
+                }
+            }
+            T::Let | T::Const => {
+                if let Some(T::Ident(name)) = kind_at(tokens, i + 1) {
+                    let ty = match kind_at(tokens, i + 2) {
+                        Some(T::Colon) => read_type(tokens, i + 3).0,
+                        Some(T::Eq) => inferred(tokens, i + 3, &mdecls),
+                        _ => String::new(),
+                    };
+                    out.push(decl(name, Kind::Let, tokens, i + 1, ty, None, None));
+                }
+            }
+            // a field of a struct: `x: int` directly inside the struct's braces
+            T::Ident(name) if owner.is_some() && kind_at(tokens, i + 1) == Some(&T::Colon) => {
+                let (ty, _) = read_type(tokens, i + 2);
+                out.push(decl(name, Kind::Field, tokens, i, ty, owner.clone(), None));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// the identifier under the cursor (0-based line and character): its token index
+pub fn word_at(tokens: &[Token], line: usize, character: usize) -> Option<usize> {
+    let col = character + 1;
+    tokens.iter().position(|t| match &t.kind {
+        T::Ident(name) => t.line == line + 1 && t.col <= col && col <= t.col + name.chars().count(),
+        _ => false,
+    })
+}
+
+/// what a name at the cursor refers to
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// declared in this file
+    Local(Decl),
+    /// imported by name from another file (`use (name) from "file"`)
+    Imported { name: String, file: String },
+}
+
+/// the struct a receiver names: `me` is the struct of the method we're in, a
+/// variable or param is its declared type
+/// the type parameter names of `<T: Numeric, U>` starting at `start`, if there is a `<`
+fn struct_type_params(tokens: &[Token], start: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    if kind_at(tokens, start) != Some(&T::Lt) {
+        return out;
+    }
+    let mut level = 0;
+    let mut expect_name = true;
+    let mut j = start;
+    while let Some(k) = kind_at(tokens, j) {
+        match k {
+            T::Lt => level += 1,
+            T::Gt => {
+                level -= 1;
+                if level == 0 {
+                    break;
+                }
+            }
+            T::Comma if level == 1 => expect_name = true,
+            T::Ident(n) if level == 1 && expect_name => {
+                out.push(n.clone());
+                expect_name = false;
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    out
+}
+
+/// the index of the `}` that closes the `{` at `open`
+fn matching_close_brace(tokens: &[Token], open: usize) -> Option<usize> {
+    let mut level = 0;
+    for j in open..tokens.len() {
+        match kind_at(tokens, j)? {
+            T::LBrace => level += 1,
+            T::RBrace => {
+                level -= 1;
+                if level == 0 {
+                    return Some(j);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// the name of the struct whose body opens at `i`: `struct Name {` or `struct Name<T> {`
+fn struct_name_before_brace(tokens: &[Token], i: usize) -> Option<String> {
+    let j = i.checked_sub(1)?;
+    match kind_at(tokens, j)? {
+        T::Ident(n) if i.checked_sub(2).and_then(|k| kind_at(tokens, k)) == Some(&T::Struct) => Some(n.clone()),
+        T::Gt => {
+            let mut k = j;
+            let mut level = 0;
+            loop {
+                match kind_at(tokens, k)? {
+                    T::Gt => level += 1,
+                    T::Lt => {
+                        level -= 1;
+                        if level == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                k = k.checked_sub(1)?;
+            }
+            match (kind_at(tokens, k.checked_sub(1)?)?, kind_at(tokens, k.checked_sub(2)?)?) {
+                (T::Ident(n), T::Struct) => Some(n.clone()),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// the type a receiver variable has, with its type arguments (`Box<float>`), if it is a struct
+fn receiver_struct(tokens: &[Token], decls: &[Decl], receiver: &str, before: usize) -> Option<String> {
+    if receiver == "me" {
+        return decls
+            .iter()
+            .filter(|d| d.kind == Kind::Method && d.index <= before)
+            .last()
+            .and_then(|d| d.owner.clone());
+    }
+    let _ = tokens;
+    let d = decls
+        .iter()
+        .filter(|d| d.name == receiver && d.index <= before && matches!(d.kind, Kind::Let | Kind::Param))
+        .last()?;
+    let base = d.ty.split('<').next().unwrap_or("");
+    if decls.iter().any(|s| s.kind == Kind::Struct && s.name == base) {
+        Some(d.ty.clone())
+    } else {
+        None
+    }
+}
+
+/// a field or method of a receiver's struct, with the struct's type parameters replaced by the
+/// receiver's arguments (`b.value` of a `Box<float>` is `float`)
+fn member_of(decls: &[Decl], receiver_ty: &str, name: &str, kind: Kind) -> Option<Decl> {
+    let base = receiver_ty.split('<').next().unwrap_or("");
+    let found = decls.iter().find(|d| d.name == name && d.kind == kind && d.owner.as_deref() == Some(base))?;
+    let (_, args) = match receiver_ty.find('<') {
+        Some(_) => crate::members::type_args(receiver_ty)?,
+        None => return Some(found.clone()),
+    };
+    let params: Vec<String> = decls
+        .iter()
+        .find(|d| d.kind == Kind::Struct && d.name == base)
+        .map(|d| d.ty.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect())
+        .unwrap_or_default();
+    if params.len() != args.len() {
+        return Some(found.clone());
+    }
+    let map: Vec<(String, String)> = params.into_iter().zip(args).collect();
+    let mut out = found.clone();
+    out.ty = crate::members::subst_words(&found.ty, &map);
+    if let Some(sig) = out.sig.as_mut() {
+        for (_, ty) in sig.params.iter_mut() {
+            *ty = crate::members::subst_words(ty, &map);
+        }
+        sig.ret = crate::members::subst_words(&sig.ret, &map);
+    }
+    Some(out)
+}
+
+/// what the identifier at `at` refers to. after a dot it's a field or method
+/// of the receiver's struct. otherwise the nearest variable or param before
+/// it, then a file-level function, struct or enum, then an import
+pub fn target(tokens: &[Token], decls: &[Decl], at: usize) -> Option<Target> {
+    let name = match kind_at(tokens, at)? {
+        T::Ident(n) => n.clone(),
+        _ => return None,
+    };
+    if at >= 2 && kind_at(tokens, at - 1) == Some(&T::Dot) {
+        if let Some(T::Ident(receiver)) = kind_at(tokens, at - 2) {
+            let receiver_ty = receiver_struct(tokens, decls, receiver, at)?;
+            // a field first, then a method: both take the receiver's type arguments
+            let found = member_of(decls, &receiver_ty, &name, Kind::Field).or_else(|| member_of(decls, &receiver_ty, &name, Kind::Method)).or_else(|| {
+                let base = receiver_ty.split('<').next().unwrap_or("");
+                decls.iter().find(|d| d.name == name && d.owner.as_deref() == Some(base)).cloned()
+            })?;
+            return Some(Target::Local(found));
+        }
+        return None;
+    }
+
+    if let Some(local) = decls
+        .iter()
+        .filter(|d| d.name == name && d.index <= at && matches!(d.kind, Kind::Let | Kind::Param))
+        .last()
+    {
+        return Some(Target::Local(local.clone()));
+    }
+    if let Some(global) = decls
+        .iter()
+        .find(|d| d.name == name && d.owner.is_none() && matches!(d.kind, Kind::Function | Kind::Struct | Kind::Enum))
+    {
+        return Some(Target::Local(global.clone()));
+    }
+    // a name declared later in the file (a `let` or param after the cursor)
+    if let Some(later) = decls.iter().find(|d| d.name == name && matches!(d.kind, Kind::Let | Kind::Param)) {
+        return Some(Target::Local(later.clone()));
+    }
+    import_of(tokens, &name).map(|file| Target::Imported { name, file })
+}
+
+/// the file a name is imported from, if the document imports it
+pub fn import_of(tokens: &[Token], name: &str) -> Option<String> {
+    use_clauses(tokens).into_iter().find(|(names, _)| names.iter().any(|n| n == name)).map(|(_, file)| file)
+}
+
+/// every `use` line of the file: the names it takes and the path they come from.
+/// the forms, all the same: `use (a, b) from "x"`, `use a, b from "x"`, `from "x" use (a, b)`,
+/// `from "x" use a, b`
+pub fn use_clauses(tokens: &[Token]) -> Vec<(Vec<String>, String)> {
+    let mut out = Vec::new();
+    for i in 0..tokens.len() {
+        // `use names from "path"`
+        if tokens[i].kind == T::Use {
+            if let Some((names, end)) = name_list(tokens, i + 1) {
+                if let (Some(T::From), Some(T::Str(path))) = (kind_at(tokens, end), kind_at(tokens, end + 1)) {
+                    out.push((names, path.clone()));
+                }
+            }
+        }
+        // `from "path" use names`
+        if tokens[i].kind == T::From {
+            if let (Some(T::Str(path)), Some(T::Use)) = (kind_at(tokens, i + 1), kind_at(tokens, i + 2)) {
+                if let Some((names, _)) = name_list(tokens, i + 3) {
+                    out.push((names, path.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// a name list at `start`: `(a, b)` or `a, b`. returns the names and the index of the
+/// token right after the list
+pub fn name_list(tokens: &[Token], start: usize) -> Option<(Vec<String>, usize)> {
+    let parens = kind_at(tokens, start) == Some(&T::LParen);
+    let mut j = if parens { start + 1 } else { start };
+    let mut names = Vec::new();
+    if parens && kind_at(tokens, j) == Some(&T::RParen) {
+        return Some((names, j + 1));
+    }
+    loop {
+        match kind_at(tokens, j) {
+            Some(T::Ident(n)) => names.push(n.clone()),
+            _ => return None,
+        }
+        j += 1;
+        if kind_at(tokens, j) == Some(&T::Comma) {
+            j += 1;
+        } else {
+            break;
+        }
+    }
+    if parens {
+        if kind_at(tokens, j) != Some(&T::RParen) {
+            return None;
+        }
+        j += 1;
+    }
+    Some((names, j))
+}
+
+/// hover text for a declaration, in the same words the editor shows elsewhere
+pub fn describe(d: &Decl) -> String {
+    match d.kind {
+        Kind::Function | Kind::Method => d.ty.clone(),
+        Kind::Struct => format!("struct {}", d.name),
+        Kind::Enum => format!("enum {}", d.name),
+        Kind::Let if d.ty.is_empty() => format!("let {}", d.name),
+        Kind::Let => format!("let {}: {}", d.name, d.ty),
+        Kind::Param => format!("parameter {}: {}", d.name, d.ty),
+        Kind::Field => match &d.owner {
+            Some(owner) => format!("field {}.{}: {}", owner, d.name, d.ty),
+            None => format!("field {}: {}", d.name, d.ty),
+        },
+    }
+}
+
+/// for a method call `recv.f(`: the method's signature and the active arg.
+/// `at` is the number of tokens before the cursor, as in `signature::call_site`
+pub fn method_signature(tokens: &[Token], decls: &[Decl], at: usize) -> Option<(Signature, usize)> {
+    let (callee, active) = signature::call_site(tokens, at)?;
+    if callee < 2 || kind_at(tokens, callee - 1) != Some(&T::Dot) {
+        return None;
+    }
+    let receiver = match kind_at(tokens, callee - 2)? {
+        T::Ident(r) => r.clone(),
+        _ => return None,
+    };
+    let method = match kind_at(tokens, callee)? {
+        T::Ident(m) => m.clone(),
+        _ => return None,
+    };
+    let owner = receiver_struct(tokens, decls, &receiver, callee)?;
+    let found = decls
+        .iter()
+        .find(|d| d.kind == Kind::Method && d.name == method && d.owner.as_deref() == Some(owner.as_str()))?;
+    Some((found.sig.clone()?, active))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generic_struct_fields_and_methods_take_the_receivers_arguments() {
+        let src = "struct Box<T: Numeric> {\n    value: T,\n    fn get() -> T { return me.value }\n}\nlet b: Box<float> = Box { value: 2.5 }\nlet a = Box { value: 3 }\nprint(b.value)\nprint(a.get())\n";
+        let t = toks(src);
+        let decls = declarations(&t);
+        // the annotated receiver: `value` is float
+        let at = t.iter().rposition(|x| matches!(&x.kind, T::Ident(n) if n == "value")).unwrap();
+        match target(&t, &decls, at) {
+            Some(Target::Local(d)) => assert_eq!(d.ty, "float"),
+            other => panic!("expected the field, got {:?}", other.is_some()),
+        }
+        // the inferred receiver (`Box { value: 3 }`): `get` returns int
+        let at = t.iter().rposition(|x| matches!(&x.kind, T::Ident(n) if n == "get")).unwrap();
+        match target(&t, &decls, at) {
+            Some(Target::Local(d)) => assert_eq!(d.ty, "get() -> int"),
+            other => panic!("expected the method, got {:?}", other.is_some()),
+        }
+        // the declaration of `a` carries its argument
+        let a = decls.iter().find(|d| d.name == "a").unwrap();
+        assert_eq!(a.ty, "Box<int>");
+    }
+
+    fn toks(src: &str) -> Vec<Token> {
+        spg_lexer::Lexer::new(src).tokenize().unwrap()
+    }
+
+    #[test]
+    fn generic_function_is_a_declaration_with_its_params() {
+        let t = toks("fn add<T: Numeric>(n: T) -> T { return n }");
+        let decls = declarations(&t);
+        let add = decls.iter().find(|d| d.name == "add").expect("add is declared");
+        assert!(matches!(add.kind, Kind::Function));
+        assert!(decls.iter().any(|d| d.name == "n"), "its param n is declared too");
+    }
+
+    #[test]
+    fn struct_fields_and_methods_have_owners() {
+        let t = toks("struct Point {\n  x: int,\n  y: int,\n  fn sum(k: int) -> int { return me.x + k }\n}");
+        let d = declarations(&t);
+        assert!(d.iter().any(|x| x.name == "x" && x.kind == Kind::Field && x.owner.as_deref() == Some("Point")));
+        let m = d.iter().find(|x| x.name == "sum").unwrap();
+        assert_eq!(m.kind, Kind::Method);
+        assert_eq!(m.ty, "sum(k: int) -> int");
+    }
+
+    #[test]
+    fn let_type_comes_from_annotation_or_value() {
+        let t = toks("let a: int = 1\nlet f = fn(x: int) -> int { return x }\nlet s = \"hi\"");
+        let d = declarations(&t);
+        assert_eq!(d.iter().find(|x| x.name == "a").unwrap().ty, "int");
+        assert_eq!(d.iter().find(|x| x.name == "f").unwrap().ty, "fn(int) -> int");
+        assert_eq!(d.iter().find(|x| x.name == "s").unwrap().ty, "string");
+    }
+
+    #[test]
+    fn nearest_local_wins_over_a_global_of_the_same_name() {
+        let t = toks("let n = 1\nfn f(n: string) -> void { print(n) }");
+        let d = declarations(&t);
+        let at = t.iter().rposition(|x| x.kind == T::Ident("n".into())).unwrap();
+        match target(&t, &d, at) {
+            Some(Target::Local(found)) => assert_eq!(found.kind, Kind::Param),
+            other => panic!("expected the parameter, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn imported_name_is_found_in_its_file() {
+        let t = toks("use (dobro) from \"util.spg\"\nprint(dobro(2))");
+        let d = declarations(&t);
+        let at = t.iter().rposition(|x| x.kind == T::Ident("dobro".into())).unwrap();
+        assert_eq!(target(&t, &d, at), Some(Target::Imported { name: "dobro".into(), file: "util.spg".into() }));
+    }
+
+    #[test]
+    fn method_call_resolves_through_the_receiver_type() {
+        let src = "struct Point {\n  x: int,\n  fn sum(k: int) -> int { return me.x + k }\n}\nlet p = Point { x: 1 }\nprint(p.sum(3))";
+        let t = toks(src);
+        let d = declarations(&t);
+        let call_at = t.iter().position(|x| x.kind == T::Int(3)).unwrap();
+        let (sig, active) = method_signature(&t, &d, call_at).unwrap();
+        assert_eq!(sig.label(), "sum(k: int) -> int");
+        assert_eq!(active, 0);
+    }
+}
+
+#[cfg(test)]
+mod use_forms_tests {
+    use super::*;
+
+    #[test]
+    fn both_use_forms_are_read_the_same() {
+        let src = "from \"./a.spg\" use (x, z)\nuse (y) from \"./b.spg\"\n";
+        let tokens = spg_lexer::Lexer::new(src).tokenize().unwrap();
+        assert_eq!(import_of(&tokens, "x"), Some("./a.spg".to_string()));
+        assert_eq!(import_of(&tokens, "z"), Some("./a.spg".to_string()));
+        assert_eq!(import_of(&tokens, "y"), Some("./b.spg".to_string()));
+        assert_eq!(import_of(&tokens, "nope"), None);
+        assert_eq!(use_clauses(&tokens).len(), 2);
+    }
+}

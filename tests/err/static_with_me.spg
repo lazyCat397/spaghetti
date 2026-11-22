@@ -1,0 +1,4 @@
+struct Point { x: int, y: int }
+fn Point.f(me: Point) -> int {
+    return 1
+}

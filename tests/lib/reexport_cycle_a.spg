@@ -1,0 +1,2 @@
+public (fb) from "./reexport_cycle_b.spg"
+public fn fa() -> int { return 1 }

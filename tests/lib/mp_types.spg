@@ -1,0 +1,8 @@
+public struct Item { name: string, qty: int }
+public enum Kind { Tool, Food }
+public fn stock() -> map<string, Item> {
+    return ["saw": Item { name: "saw", qty: 2 }]
+}
+public fn kinds() -> map<Kind, int> {
+    return [Kind.Tool: 1, Kind.Food: 2]
+}

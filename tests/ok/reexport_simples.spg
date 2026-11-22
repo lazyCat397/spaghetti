@@ -1,0 +1,6 @@
+use (inc, read, Point) from "../lib/reexport_facade.spg"
+inc()
+inc()
+print(read())
+let p: Point = Point { x: 7 }
+print(p.x)

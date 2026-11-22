@@ -1,0 +1,3 @@
+public let total: int = 0
+public fn sum(n: int) -> void { total += n }
+public fn lerTotal() -> int { return total }

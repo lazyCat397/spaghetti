@@ -1,0 +1,3 @@
+fn f() { throw "deep" }
+fn g() { f() }
+g()

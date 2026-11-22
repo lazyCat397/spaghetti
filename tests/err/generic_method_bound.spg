@@ -1,0 +1,9 @@
+struct Box<T> {
+    value: T
+
+    fn scale<U: Numeric>(u: U) -> U {
+        return u
+    }
+}
+let b = Box { value: 1 }
+print(b.scale("x"))

@@ -1,0 +1,6 @@
+struct Q {
+    n: int
+    fn f(me: int) -> int {
+        return 1
+    }
+}

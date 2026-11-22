@@ -1,0 +1,6 @@
+use (inc) from "../lib/reexport_facade.spg"
+use (read) from "../lib/reexport_origin.spg"
+inc()
+inc()
+inc()
+print(read())

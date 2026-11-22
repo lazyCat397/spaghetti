@@ -1,0 +1,4 @@
+public struct Point { x: int }
+public fn getX(p: Point) -> int { return p.x }
+public fn two() -> int { return 2 }
+public let g: int = 1

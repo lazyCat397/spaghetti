@@ -1,0 +1,27 @@
+// a generic struct that holds itself: each argument type gets its own chain, and mutually
+// recursive generic structs work too
+struct Node<T> {
+    value: T,
+    next: Node<T>?
+}
+struct Ping<T> {
+    value: T,
+    pong: Pong<T>?
+}
+struct Pong<T> {
+    value: T,
+    ping: Ping<T>?
+}
+fn sum(n: Node<int>) -> int {
+    let rest = n.next
+    if (rest == none) { return n.value }
+    return n.value + sum(rest)
+}
+let c = Node { value: 1, next: Node { value: 2, next: Node { value: 3, next: none } } }
+print(sum(c))
+let x = Node { value: 1.5, next: none }
+let y = Node { value: 2.5, next: x }
+let f = y.next
+if (f != none) { print(f.value) }
+let p = Ping { value: 7, pong: none }
+print(p.value)

@@ -1,0 +1,3 @@
+fn @time(a: int) -> int {
+    return a
+}

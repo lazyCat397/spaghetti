@@ -1,0 +1,3 @@
+public string::methods.add(fn nice() -> string {
+    return "other"
+})

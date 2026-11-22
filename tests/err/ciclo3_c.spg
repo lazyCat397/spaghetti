@@ -1,0 +1,2 @@
+use (fa) from "./ciclo3_a.spg"
+public fn fc() -> int { return 3 }

@@ -1,0 +1,8 @@
+// a helper file: `public` marks the names that other files may use
+public fn greet(name: string) -> string {
+    return "Hello, " + name + "!"
+}
+
+public fn shout(name: string) -> string {
+    return "HELLO, " + name.toUpper() + "!"
+}

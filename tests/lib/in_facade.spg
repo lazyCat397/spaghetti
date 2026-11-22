@@ -1,0 +1,2 @@
+public (onlyA) from "./in_a.spg"
+public fn own() -> int { return 5 }

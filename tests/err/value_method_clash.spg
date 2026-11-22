@@ -1,0 +1,3 @@
+int::methods.add(fn abs() -> int {
+    return me
+})

@@ -1,0 +1,6 @@
+fn f() -> int {
+    let r = g(2)
+    fn g(x: int) -> int { return x }
+    return r
+}
+print(f())

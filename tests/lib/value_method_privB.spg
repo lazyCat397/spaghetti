@@ -1,0 +1,6 @@
+string::methods.add(fn tag() -> string {
+    return "B"
+})
+public fn useB() -> string {
+    return "x".tag()
+}

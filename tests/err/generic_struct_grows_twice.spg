@@ -1,0 +1,13 @@
+struct Wrap<T> {
+    value: T
+
+    fn left() -> Wrap<array<T>> {
+        return Wrap { value: [me.value] }
+    }
+
+    fn right() -> Wrap<map<string, T>> {
+        return Wrap { value: ["k": me.value] }
+    }
+}
+let w = Wrap { value: 1 }
+print(w.value)

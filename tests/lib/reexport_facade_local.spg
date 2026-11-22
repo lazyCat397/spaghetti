@@ -1,0 +1,2 @@
+public (inc) from "./reexport_origin.spg"
+public fn usaInc() -> void { inc() }

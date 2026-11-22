@@ -1,0 +1,8 @@
+// a lambda that assigns a captured variable changes the variable itself, like a Lua closure
+fn f() -> int {
+    let x = 1
+    let g = fn() -> void { x = 2 }
+    g()
+    return x
+}
+print(f())

@@ -1,0 +1,2 @@
+public fn helper() -> int { return 2 }
+public fn onlyB() -> int { return 20 }

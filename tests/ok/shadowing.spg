@@ -1,0 +1,17 @@
+use (value, g) from "../lib/lib.spg"
+
+fn usaParam(value: int) -> int { return value + 1 }
+fn usaLocal() -> int {
+    let g: int = 7
+    return g
+}
+fn usaAmbos() -> int {
+    let r: int = g
+    return r
+}
+
+print(usaParam(5))
+print(usaLocal())
+print(usaAmbos())
+print(value())
+print(g)

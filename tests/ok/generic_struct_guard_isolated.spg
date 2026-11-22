@@ -1,0 +1,30 @@
+// each instance of a generic struct has its own guard: Counter<int> and Counter<float> do not share it
+struct Counter<T: Numeric> {
+    total: T
+
+    guard (me.total as t) {
+        if (t < T.from(0)) { throw "negative" }
+    }
+
+    fn add(n: T) {
+        me.total = me.total + n
+    }
+}
+let a = Counter { total: 1 }
+let b = Counter { total: 1.5 }
+a.add(2)
+b.add(-1.0)
+print(a.total)
+print(b.total)
+try {
+    b.add(-100.0)
+} catch (e) {
+    print(e)
+}
+try {
+    a.add(-100)
+} catch (e) {
+    print(e)
+}
+print(a.total)
+print(b.total)

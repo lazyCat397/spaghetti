@@ -1,0 +1,2 @@
+use (two) from "../lib/diaglib.spg"
+two(1, 2)

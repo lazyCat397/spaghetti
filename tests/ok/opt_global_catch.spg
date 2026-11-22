@@ -1,0 +1,12 @@
+let g: int? = 5
+fn limpa() -> void { g = none }
+fn usa() -> int {
+    if (g == none) { return 0 }
+    limpa()
+    return g + 1
+}
+try {
+    print(usa())
+} catch (e: string) {
+    print("caught")
+}

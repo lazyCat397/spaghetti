@@ -1,0 +1,6 @@
+fn bad() -> int {
+    fn uses() -> int { return later }
+    let later = 5
+    return uses()
+}
+print(bad())

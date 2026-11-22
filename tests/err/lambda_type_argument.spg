@@ -1,0 +1,2 @@
+fn ap(f: fn(int) -> int) -> int { return f(1) }
+print(ap(fn(s: string) -> int { return 1 }))
