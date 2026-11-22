@@ -390,6 +390,29 @@ impl Shape {
         }
     }
 
+    /// whether every point within `reach` of `local` is covered at `inset`: a pixel whose samples
+    /// all lie that close to its center is then wholly inside the shape pulled in by `inset`, so it
+    /// needs no sampling. it errs on the side of `false`, never `true` when a sample could miss.
+    /// for rectangles the rounded corners are only safe when the point is clear of them
+    pub fn covers_within(&self, local: (f64, f64), inset: f64, reach: f64) -> bool {
+        let (lx, ly) = local;
+        match self.kind {
+            Kind::Rect => {
+                let widest = self.corner_radii().into_iter().fold(0.0, f64::max);
+                let need = widest + inset + reach;
+                lx >= need && self.w - lx >= need && ly >= need && self.h - ly >= need
+            }
+            Kind::Polygon | Kind::Capsule => self.covers(local, inset + reach),
+            Kind::Ellipse => {
+                // a disk around the centre that fits in the circle of the smaller radius lies inside
+                // the ellipse pulled in by `inset`, since that ellipse is never narrower than the circle
+                let r = self.w.min(self.h) / 2.0 - inset - reach;
+                let (dx, dy) = (lx - self.w / 2.0, ly - self.h / 2.0);
+                r > 0.0 && dx * dx + dy * dy < r * r
+            }
+        }
+    }
+
     /// the sine and cosine of the turn, computed once per shape rather than once per pixel
     pub fn turn(&self) -> (f64, f64) {
         self.rotation.to_radians().sin_cos()

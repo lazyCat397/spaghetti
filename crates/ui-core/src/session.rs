@@ -535,6 +535,21 @@ fn draw_turned_shape(pixels: &mut [u32], width: usize, height: usize, shape: &Sh
     let total = (side * side) as f64;
     for py in y0..y1 {
         for px in x0..x1 {
+            // every sample of this pixel lies within `REACH` of its center, so a center far outside
+            // the shape's own box means no sample can be inside it: the pixel is left as it is
+            let center = shape.to_local(turn, px as f64 + 0.5, py as f64 + 0.5);
+            let (cx, cy) = center;
+            if cx < -REACH || cx > shape.w() + REACH || cy < -REACH || cy > shape.h() + REACH {
+                continue;
+            }
+            // and when they all lie well inside the shape's fill, the pixel is the fill at full coverage
+            if shape.covers_within(center, stroke, REACH) {
+                if shape.fill() {
+                    let alpha = shape.alpha() * total / total;
+                    blend(pixels, width, height, px as i64, py as i64, shape.color(), coverage_byte(alpha));
+                }
+                continue;
+            }
             let (mut fill_hits, mut line_hits) = (0usize, 0usize);
             for sy in 0..side {
                 for sx in 0..side {
@@ -563,6 +578,10 @@ fn draw_turned_shape(pixels: &mut [u32], width: usize, height: usize, shape: &Sh
         }
     }
 }
+
+/// how far (in pixels) a sample may lie from its pixel's center: half a pixel diagonally is about
+/// 0.71, so 1 leaves room for rounding
+const REACH: f64 = 1.0;
 
 /// a 0 to 1 share as the 0 to 255 byte `blend` takes, rounded like the shape's alpha always was
 fn coverage_byte(share: f64) -> u8 {
