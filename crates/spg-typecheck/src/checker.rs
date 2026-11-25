@@ -46,7 +46,7 @@ fn note_unknown_type(name: &str) {
     }
 }
 
-/// the position of the statement being checked: the spot a type name is reported at
+// the position of the statement being checked: the spot a type name is reported at
 thread_local! {
     /// names of the generic structs, so a bare `Box` in a type can be reported
     static GENERIC_BASES: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();

@@ -264,7 +264,7 @@ impl<'p> Vm<'p> {
                     NativeKind::Bool => Value::Bool(r != 0),
                     NativeKind::Float => Value::Float(f64::from_bits(r as u64)),
                     // arrays never come back from native (native_sig rejects them). thank god.
-                    NativeKind::Array(_) | NativeKind::TArray(_) => return false,
+                    NativeKind::Array(_) | NativeKind::TArray(_) | NativeKind::LentTArray(_) => return false,
                     // native returns an owned ref made by Rc::into_raw (a struct it built, or one it was handed)
                     NativeKind::Struct(_) if r != 0 => {
                         // SAFETY: same contract as the string below: one owned ref, which the value takes over

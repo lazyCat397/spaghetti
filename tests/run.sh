@@ -297,6 +297,28 @@ ok opt_jump_targets.spg  'true\nfalse\n13\n6\n8\n18\n1\n0\n1'
 ok opt_loops.spg         '16\n0\n55\n0\n6\n1\n8\n0\n35\n12'
 ok opt_ops.spg           '27\n13\n60\n5\n0\n60\n17\n37\n35\n15\n40\n-2\n-16\n-27\n-2\n-1\n-36\n-13\n-22\n-24\n-14\n-17\n11100\n1100101\n1101010\n6\n59\n4.25\n27\n50'
 
+# borrowed typed arrays (JIT ownership): reads, writes, aliasing and reassignment, breaks, pushes.
+# expected values come from the VM, which is the reference. the oob case must fail the same way natively.
+ok jit_borrow_basic.spg        '220500'
+ok jit_borrow_alias.spg        '1320'
+ok jit_borrow_index_nested.spg '8400'
+ok jit_borrow_let_if.spg       '3720'
+ok jit_borrow_break.spg        '3240'
+ok jit_borrow_push.spg         '2340'
+# typed regions: an array the loop owns is copied in and back. pushes inside the loop, aliases (the
+# generic variant runs), a loop entered again with other sizes, and a native overflow that falls back to the VM
+ok jit_region_typed_push.spg     '10859840'
+ok jit_region_typed_alias.spg    '7223840'
+ok jit_region_typed_reenter.spg  '652307'
+ok jit_undo_native_ok.spg       '4981700\n1\n206'
+ok jit_undo_native_index.spg    '41341857\n5979\n9552\n8955'
+ok jit_undo_native_div.spg      '56919\n2794\n2794\n2794\n2787\n1394'
+ok jit_undo_native_nested.spg   '200000\n0\n200\n1200'
+ok jit_undo_native_repeat.spg   '309321861\n8004\n72001\n84004'
+ok jit_region_typed_fail.spg     '2618374452099416064\n7100957867450302464'
+ok jit_overflow_edges.spg       '-1770\n-9223372036854775807\n9223372036854775807'
+err jit_borrow_oob.spg         'index out of bounds: 5'
+
 # '...' raw strings (no escapes, may hold "double quotes") and ranges: for i in a..b [step s] / @array.range
 # (expected values verified by hand, line by line)
 ok raw_strings.spg       'print("hi")\nhi\n15\na\\nb\n4\na\nb\n3\nnaïve\n\ntrue\n1\nabc\nmulti\nline'

@@ -1,0 +1,30 @@
+fn step(a: array<int>, n: int, bad: int) -> int {
+    let i = 0
+    let s = 0
+    while (i < n) {
+        a[i % 4] = a[i % 4] + i * 2
+        @array.push(a, i)
+        s += a[i % 4]
+        i += 1
+    }
+    return s + 100 / bad
+}
+let a: array<int> = [1, 2, 3, 4]
+let c = 0
+let t = 0
+while (c < 200) {
+    let bad = 1
+    if (c == 150) {
+        bad = 0
+    }
+    try {
+        t += step(a, 40, bad)
+    } catch (e) {
+        t += 1
+    }
+    c += 1
+}
+print(t)
+print(@array.len(a))
+print(a[0])
+print(a[3])

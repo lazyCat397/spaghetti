@@ -1,0 +1,14 @@
+fn f(n: int) -> int {
+    let a: array<int> = []
+    @array.push(a, 3)
+    let k = 0
+    while (k < n) {
+        @array.push(a, a[k] + @array.len(a))
+        k += 1
+    }
+    return a[n] + @array.len(a)
+}
+let t = 0
+let c = 0
+while (c < 60) { t += f(7); c += 1 }
+print(t)

@@ -292,8 +292,8 @@ fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bo
     true
 }
 
-/// the file in canonical layout. leading and trailing blank lines go, runs of
-/// blank lines shrink to one, and the file ends with one newline
+// the file in canonical layout. leading and trailing blank lines go, runs of
+// blank lines shrink to one, and the file ends with one newline
 thread_local! {
     /// the generic structs declared in the file being formatted (`struct Box<T>`): `Box<` opens a
     /// type argument list like `array<`

@@ -544,6 +544,9 @@ pub enum NativeKind {
     /// an array that only native code (spg-jit) holds: plain bits, one owner chain, never seen by the VM.
     /// the JIT picks it for a function whose arrays never leave it. see spg-jit's typed mode
     TArray(ElemKind),
+    /// JIT-internal: a typed array read from a local and only borrowed by the stack (the local keeps
+    /// its reference). the JIT turns it into `TArray` before anything can outlive the local. never in a Program
+    LentTArray(ElemKind),
     /// a struct of the type `Program.struct_defs[index]`
     Struct(usize),
     /// the result of a function that returns nothing. native returns 0 and the VM pushes `Value::Void`.

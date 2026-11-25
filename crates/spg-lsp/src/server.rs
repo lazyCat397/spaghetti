@@ -1102,7 +1102,6 @@ impl<W: Write> Server<W> {
         uri: &str,
         pos: Option<(usize, usize)>,
     ) -> Option<(Vec<spg_lexer::Token>, usize, crate::members::Decls)> {
-        use spg_lexer::TokenKind as T;
         let (line, col) = pos?;
         let doc = self.docs.get(uri)?;
         let tokens = spg_lexer::Lexer::new(&doc.text).tokenize().ok()?;

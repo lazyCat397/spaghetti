@@ -1,0 +1,23 @@
+fn edge(x: int) -> int {
+    let big = 9223372036854775800
+    let s = 0
+    let i = 0
+    while (i < 5) {
+        s += x
+        i += 1
+    }
+    return s + big
+}
+fn sub_edge(x: int) -> int {
+    let small = -9223372036854775800
+    return small - x
+}
+let t = 0
+let c = 0
+while (c < 60) {
+    t += sub_edge(c) + edge(0)
+    c += 1
+}
+print(t)
+print(sub_edge(7))
+print(sub_edge(9))

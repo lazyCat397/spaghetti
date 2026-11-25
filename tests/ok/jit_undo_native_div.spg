@@ -1,0 +1,31 @@
+fn scan(a: array<int>, n: int, z: int) -> int {
+    let k = 0
+    let t = 0
+    while (k < n) {
+        a[k % 5] = a[k % 5] + 7
+        t += 100 / (k - z)
+        k += 1
+    }
+    return t
+}
+let a: array<int> = [1, 1, 1, 1, 1]
+let c = 0
+let t = 0
+while (c < 200) {
+    let z = -1
+    if (c == 150) {
+        z = 2
+    }
+    try {
+        t += scan(a, 9, z)
+    } catch (e) {
+        t += 1000
+    }
+    c += 1
+}
+print(t)
+print(a[0])
+print(a[1])
+print(a[2])
+print(a[3])
+print(a[4])

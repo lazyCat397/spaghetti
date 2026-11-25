@@ -33,9 +33,10 @@ use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::ir::immediates::Ieee64;
 use cranelift_codegen::ir::{
+    MemFlagsData,
     immediates::Offset32,
     types::{F32, F64, I128, I64},
-    AbiParam, Block, FuncRef, InstBuilder, MemFlags, Signature, StackSlotData, StackSlotKind, Type, UserFuncName,
+    AbiParam, Block, FuncRef, InstBuilder, Signature, StackSlotData, StackSlotKind, Type, UserFuncName,
     Value as CV,
 };
 use cranelift_codegen::settings::{self, Configurable};
@@ -159,6 +160,21 @@ extern "C" fn spg_print(buf: *const i64, argc: i64, kinds: i64) {
         });
     }
     PENDING_OUTPUT.with(|p| p.borrow_mut().push(vals));
+}
+
+// cranelift 0.138 takes MemFlagsData directly (it used to take MemFlags)
+type IrValue = cranelift_codegen::ir::Value;
+
+fn bitcast_plain(b: &mut FunctionBuilder, ty: Type, v: IrValue) -> IrValue {
+    b.ins().bitcast(ty, MemFlagsData::new(), v)
+}
+
+fn load_trusted(b: &mut FunctionBuilder, ty: Type, ptr: IrValue, off: i32) -> IrValue {
+    b.ins().load(ty, MemFlagsData::trusted(), ptr, off)
+}
+
+fn store_trusted(b: &mut FunctionBuilder, v: IrValue, ptr: IrValue, off: i32) {
+    b.ins().store(MemFlagsData::trusted(), v, ptr, off);
 }
 
 /// writes the queued output of native code that finished, or drops it when that code gave up
@@ -488,20 +504,24 @@ struct Undo {
     fresh_ids: AddrSet,
     /// `fresh` size that triggers the next pruning of dead entries (see note_fresh)
     fresh_limit: usize,
-    /// the last address found in `snap_ids` or `fresh_ids`: a store into that object needs no
-    /// lookup. 0 is none. it is cleared wherever an address leaves one of those sets, so it
-    /// never says "skip" for an object the sets no longer hold
-    hot: usize,
 }
 
 thread_local! {
     static UNDO: RefCell<Undo> = RefCell::new(Undo::default());
 }
 
+thread_local! {
+    /// the last address found in `snap_ids` or `fresh_ids`: a store into that object needs no
+    /// lookup. 0 is none. it is cleared wherever an address leaves one of those sets, so it
+    /// never says "skip" for an object the sets no longer hold. kept apart from `UNDO` so the
+    /// check on every store is one read of a plain cell, with no lazy init and no borrow
+    static HOT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Undo {
     /// turns the log into snapshots of the original contents of the objects it touched
     fn compact(&mut self) {
-        self.hot = 0;
+        HOT.with(|h| h.set(0));
         // snapshots of objects that died are dropped, with their addresses. the copies they
         // hold are the only other references they have, so this frees what the call no longer uses
         {
@@ -571,7 +591,7 @@ impl Undo {
 
     /// drops the entries of objects that died (their addresses go with them)
     fn prune_fresh(&mut self) {
-        self.hot = 0;
+        HOT.with(|h| h.set(0));
         let Undo { fresh, fresh_ids, .. } = self;
         fresh.retain(|w| {
             if w.alive() {
@@ -610,7 +630,7 @@ impl Undo {
         self.fresh_ids.clear();
         self.fresh_limit = 0;
         self.limit = 0;
-        self.hot = 0;
+        HOT.with(|h| h.set(0));
     }
 }
 
@@ -620,13 +640,16 @@ impl Undo {
 /// makes the reference the log keeps, and runs only when an entry is really needed. an object
 /// already snapshotted in this call, or made in it, needs no entry of its own.
 fn log_undo(addr: usize, i: i64, old: Value, owner: impl FnOnce() -> Obj) {
+    if HOT.with(|h| h.get()) == addr {
+        return;
+    }
     UNDO.with(|u| {
         let mut u = u.borrow_mut();
-        if u.hot == addr {
+        if HOT.with(|h| h.get()) == addr {
             return;
         }
         if u.snap_ids.contains(&addr) || u.fresh_ids.contains(&addr) {
-            u.hot = addr;
+            HOT.with(|h| h.set(addr));
             return;
         }
         u.log.push((owner(), i as usize, old));
@@ -663,14 +686,17 @@ fn store(o: Obj, i: i64, new: Value) -> i64 {
         Some(old) => {
             // an object already snapshotted in this call gets restored from its snapshot,
             // so its later stores need no entry of their own. efficient, like a lazy genius.
+            if HOT.with(|h| h.get()) == o.addr() {
+                return 0;
+            }
             UNDO.with(|u| {
                 let mut u = u.borrow_mut();
                 let a = o.addr();
-                if u.hot == a {
+                if HOT.with(|h| h.get()) == a {
                     return;
                 }
                 if u.snap_ids.contains(&a) || u.fresh_ids.contains(&a) {
-                    u.hot = a;
+                    HOT.with(|h| h.set(a));
                     return;
                 }
                 u.log.push((o, i as usize, old));
@@ -721,53 +747,114 @@ extern "C" fn spg_arr_set(p: i64, i: i64, bits: i64, tag: i64) -> i64 {
 
 /// typed local arrays (see the typed mode in `eligible`): plain bits, refcounted like the others.
 /// they never reach the VM, so no undo entries. helpers never panic (no unwinding through native code).
+/// the layout is fixed (repr(C)): native code reads `len` at offset 0 and `ptr` at offset 8, and it
+/// reads and writes the elements through `ptr` itself. only the helpers below change `buf`, and each
+/// keeps `len` and `ptr` in step with it.
+#[repr(C)]
+struct TArr {
+    len: usize,
+    ptr: *mut i64,
+    buf: Vec<i64>,
+}
+
+impl TArr {
+    fn sync(&mut self) {
+        self.len = self.buf.len();
+        self.ptr = self.buf.as_mut_ptr();
+    }
+}
+
+type TRef = std::cell::UnsafeCell<TArr>;
+
+/// the typed array behind `p` (from Rc::into_raw). only these helpers change it, one call at a time
+fn tarr_mut<'a>(p: i64) -> &'a mut TArr {
+    // SAFETY: p is alive while native code holds it, and no other borrow of it is live here
+    unsafe { &mut *(*(p as *const TRef)).get() }
+}
+
+fn tarr_trace(msg: &str) {
+    if std::env::var_os("SPG_TARR_TRACE").is_some() { eprintln!("TARR {msg}"); }
+}
+
+impl Drop for TArr {
+    fn drop(&mut self) { tarr_trace("free"); }
+}
+
+/// a typed copy of a generic array's elements, owned by the caller. None if an element isn't plain of kind `e`
+fn tarr_from_values(vals: &[Value], e: &ElemKind) -> Option<i64> {
+    tarr_trace("new");
+    let mut buf = Vec::with_capacity(vals.len());
+    for v in vals {
+        buf.push(match (e, v) {
+            (ElemKind::Int, Value::Int(n)) => *n,
+            (ElemKind::Float, Value::Float(f)) => f.to_bits() as i64,
+            (ElemKind::Bool, Value::Bool(x)) => *x as i64,
+            _ => return None,
+        });
+    }
+    let mut a = TArr { len: 0, ptr: std::ptr::null_mut(), buf };
+    a.sync();
+    Some(Rc::into_raw(Rc::new(TRef::new(a))) as i64)
+}
+
+/// writes the elements of the typed array at `p` back into the VM's `dst`, in place: when the length
+/// didn't change, each value is overwritten (no new allocation, and a value of the same kind is not
+/// dropped and rebuilt). when it did change, `dst` keeps its capacity
+fn tarr_write_back(p: i64, e: &ElemKind, dst: &mut Vec<Value>) {
+    let src = &tarr_mut(p).buf;
+    if dst.len() != src.len() {
+        dst.clear();
+        dst.reserve(src.len());
+        dst.extend(src.iter().map(|&bits| value_of_elem(bits, e)));
+        return;
+    }
+    for (d, &bits) in dst.iter_mut().zip(src.iter()) {
+        match (e, &mut *d) {
+            (ElemKind::Int, Value::Int(x)) => *x = bits,
+            (ElemKind::Float, Value::Float(x)) => *x = f64::from_bits(bits as u64),
+            (ElemKind::Bool, Value::Bool(x)) => *x = bits != 0,
+            _ => *d = value_of_elem(bits, e),
+        }
+    }
+}
+
+fn value_of_elem(bits: i64, e: &ElemKind) -> Value {
+    match e {
+        ElemKind::Float => Value::Float(f64::from_bits(bits as u64)),
+        ElemKind::Bool => Value::Bool(bits != 0),
+        _ => Value::Int(bits),
+    }
+}
+
 extern "C" fn spg_tarr_new() -> i64 {
-    Rc::into_raw(Rc::new(RefCell::new(Vec::<i64>::new()))) as i64
+    tarr_trace("new");
+    let mut a = TArr { len: 0, ptr: std::ptr::null_mut(), buf: Vec::new() };
+    a.sync();
+    Rc::into_raw(Rc::new(TRef::new(a))) as i64
 }
 
 extern "C" fn spg_tarr_retain(p: i64) {
     if p != 0 {
         // SAFETY: p came from Rc::into_raw and is alive while native code holds it
-        unsafe { Rc::increment_strong_count(p as *const RefCell<Vec<i64>>) }
+        unsafe { Rc::increment_strong_count(p as *const TRef) }
     }
 }
 
 extern "C" fn spg_tarr_release(p: i64) {
     if p != 0 {
         // SAFETY: consumes the reference native code holds
-        unsafe { drop(Rc::from_raw(p as *const RefCell<Vec<i64>>)) }
+        unsafe { drop(Rc::from_raw(p as *const TRef)) }
     }
 }
 
 extern "C" fn spg_tarr_len(p: i64) -> i64 {
-    // SAFETY: as in spg_tarr_retain. we only borrow it
-    let arr = unsafe { &*(p as *const RefCell<Vec<i64>>) };
-    arr.try_borrow().map(|v| v.len() as i64).unwrap_or(0)
-}
-
-extern "C" fn spg_tarr_get(p: i64, i: i64) -> i64 {
-    // SAFETY: as in spg_tarr_len. native code checked the index already
-    let arr = unsafe { &*(p as *const RefCell<Vec<i64>>) };
-    arr.try_borrow().ok().and_then(|v| v.get(i as usize).copied()).unwrap_or(0)
-}
-
-extern "C" fn spg_tarr_set(p: i64, i: i64, bits: i64) -> i64 {
-    // SAFETY: as in spg_tarr_len
-    let arr = unsafe { &*(p as *const RefCell<Vec<i64>>) };
-    if let Ok(mut v) = arr.try_borrow_mut() {
-        if let Some(slot) = v.get_mut(i as usize) {
-            *slot = bits;
-        }
-    }
-    0
+    tarr_mut(p).buf.len() as i64
 }
 
 extern "C" fn spg_tarr_push(p: i64, bits: i64) -> i64 {
-    // SAFETY: as in spg_tarr_len
-    let arr = unsafe { &*(p as *const RefCell<Vec<i64>>) };
-    if let Ok(mut v) = arr.try_borrow_mut() {
-        v.push(bits);
-    }
+    let a = tarr_mut(p);
+    a.buf.push(bits);
+    a.sync();
     0
 }
 
@@ -933,6 +1020,7 @@ pub struct NativeTable {
     call_conv: CallConv,
     /// loop regions by (chunk, exit): None when native can't run it
     regions: RefCell<HashMap<(usize, usize), Option<Rc<Region>>>>,
+    typed_regions: RefCell<HashMap<(usize, usize), TypedState>>,
     /// how many times each loop top was reached, until it's worth compiling
     counts: RefCell<HashMap<(usize, usize), u32>>,
     next_region: Cell<usize>,
@@ -995,7 +1083,7 @@ impl NativeCalls for NativeTable {
     fn try_loop(&self, chunk: usize, entry: usize, exit: usize, locals: &mut [Value]) -> LoopOutcome {
         let key = (chunk, exit);
         let known = self.regions.borrow().get(&key).cloned();
-        let region = match known {
+        let generic = match known {
             Some(Some(r)) => r,
             Some(None) => return LoopOutcome::Never,
             None => {
@@ -1008,7 +1096,7 @@ impl NativeCalls for NativeTable {
                 if n < HOT_LOOP_ENTRIES {
                     return LoopOutcome::Skipped;
                 }
-                let compiled = match self.compile_region(chunk, exit, locals) {
+                let compiled = match self.compile_region(chunk, exit, locals, false) {
                     Ok(r) => Some(Rc::new(r)),
                     Err(why) => {
                         self.refused.borrow_mut().insert(key, why);
@@ -1016,12 +1104,21 @@ impl NativeCalls for NativeTable {
                     }
                 };
                 self.regions.borrow_mut().insert(key, compiled.clone());
+                if locals.iter().any(|v| matches!(v, Value::Array(_))) {
+                    if let Ok(t) = self.compile_region(chunk, exit, locals, true) {
+                        if !t.typed.is_empty() {
+                            let state = TypedState { region: Some(Rc::new(t)), ..Default::default() };
+                            self.typed_regions.borrow_mut().insert(key, state);
+                        }
+                    }
+                }
                 match compiled {
                     Some(r) => r,
                     None => return LoopOutcome::Never,
                 }
             }
         };
+        let region = self.pick(key, locals, generic);
         // the VM is at an instruction of the loop (not before its head), and the locals have the kinds it was built for
         if entry < region.head || entry >= exit || locals.len() != region.nlocals {
             return LoopOutcome::Skipped;
@@ -1032,9 +1129,35 @@ impl NativeCalls for NativeTable {
                 (K::Int, Value::Int(n)) => *n,
                 (K::Float, Value::Float(f)) => f.to_bits() as i64,
                 (K::Bool, Value::Bool(b)) => *b as i64,
-                (K::Array(_), Value::Array(_)) => 0,
+                (K::Array(_) | K::TArray(_), Value::Array(_)) => 0,
                 _ => return LoopOutcome::Skipped,
             };
+        }
+        // typed arrays: a copy of the elements, which this call owns. a copy that can't be made (an element
+        // of another kind) means the generic variant runs instead, and nothing was changed yet
+        let mut typed_ptrs: Vec<(usize, i64, ElemKind)> = Vec::new();
+        for (s, e) in &region.typed {
+            let copy = match &locals[*s] {
+                Value::Array(a) => tarr_from_values(&a.borrow(), e),
+                _ => None,
+            };
+            match copy {
+                Some(p) => typed_ptrs.push((*s, p, e.clone())),
+                None => {
+                    for (_, p, _) in &typed_ptrs {
+                        spg_tarr_release(*p);
+                    }
+                    if let Some(st) = self.typed_regions.borrow_mut().get_mut(&key) {
+                        st.off = true;
+                    }
+                    return LoopOutcome::Skipped;
+                }
+            }
+        }
+        for (s, p, _) in &typed_ptrs {
+            buf[*s] = *p;
+            // the region drops this reference when it exits; the call keeps the other one for the copy back
+            spg_tarr_retain(*p);
         }
         // every check passed: now the region takes its own reference to each array it reads
         for &(s, k) in &region.loads {
@@ -1047,14 +1170,28 @@ impl NativeCalls for NativeTable {
         let run = unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64) -> i64>(region.ptr) };
         run(cp, 0, buf.as_mut_ptr() as i64);
         if ctx[0] != 0 {
-            // undo the array writes made so far: the VM runs this loop from its start. and keeps doing so
+            // undo the array writes made so far: the VM runs this loop from its start. and keeps doing so.
+            // the typed copies are dropped: the generic arrays were never written
             UNDO.with(|u| u.borrow_mut().finish(false));
             settle_output(false);
+            for (_, p, _) in &typed_ptrs {
+                spg_tarr_release(*p);
+            }
             self.regions.borrow_mut().insert(key, None);
             return LoopOutcome::Never;
         }
         UNDO.with(|u| u.borrow_mut().finish(true));
         settle_output(true);
+        for (s, p, e) in &typed_ptrs {
+            if let Value::Array(a) = &locals[*s] {
+                tarr_write_back(*p, e, &mut a.borrow_mut());
+            }
+            spg_tarr_release(*p);
+        }
+        if let Some(st) = self.typed_regions.borrow_mut().get_mut(&key) {
+            st.last_iters = ctx[1] as u64;
+            st.runs += 1;
+        }
         for &(s, k) in &region.stores {
             locals[s] = match k {
                 K::Float => Value::Float(f64::from_bits(buf[s] as u64)),
@@ -1136,7 +1273,7 @@ fn leaders(chunk: &Chunk) -> BTreeSet<usize> {
 
 /// whether a value of this kind is reference counted. heap stuff.
 fn is_heap(k: K) -> bool {
-    matches!(k, K::String | K::Array(_) | K::TArray(_) | K::Struct(_))
+    matches!(k, K::String | K::Array(_) | K::TArray(_) | K::LentTArray(_) | K::Struct(_))
 }
 
 /// why native code turned a function or a loop down. `--jit-report` prints these
@@ -1670,8 +1807,6 @@ fn helpers_in(module: &mut JITModule, decls: &[(&'static str, FuncId)], func: &m
         tarr_retain: declare("spg_tarr_retain"),
         tarr_release: declare("spg_tarr_release"),
         tarr_len: declare("spg_tarr_len"),
-        tarr_get: declare("spg_tarr_get"),
-        tarr_set: declare("spg_tarr_set"),
         tarr_push: declare("spg_tarr_push"),
     }
 }
@@ -1719,8 +1854,6 @@ struct Helpers {
     tarr_retain: FuncRef,
     tarr_release: FuncRef,
     tarr_len: FuncRef,
-    tarr_get: FuncRef,
-    tarr_set: FuncRef,
     tarr_push: FuncRef,
 }
 
@@ -1733,7 +1866,7 @@ impl Helpers {
             K::Array(_) => {
                 b.ins().call(self.arr_retain, &[v]);
             }
-            K::TArray(_) => {
+            K::TArray(_) | K::LentTArray(_) => {
                 b.ins().call(self.tarr_retain, &[v]);
             }
             K::Struct(_) => {
@@ -1764,6 +1897,20 @@ impl Helpers {
 
 /// heap values on the abstract stack: the ones that must be released when the
 /// native call leaves early
+/// the ownership rule for typed arrays on the codegen stack. a borrowed entry (`LentTArray`) owns
+/// nothing: its local holds the reference, and releasing the entry does nothing. before anything
+/// can change that local or leave the straight-line block (a jump, a block boundary, an assignment
+/// to the local), every borrowed entry takes its own reference and becomes an owned `TArray`. the
+/// retain goes on every path, because it is emitted before the branch, so the stack agrees on all of them.
+fn materialize_lent(b: &mut FunctionBuilder, h: Helpers, stack: &mut [(CV, K)]) {
+    for (v, k) in stack.iter_mut() {
+        if let K::LentTArray(e) = *k {
+            h.retain(b, K::LentTArray(e), *v);
+            *k = K::TArray(e);
+        }
+    }
+}
+
 fn heap_temps(stack: &[(CV, K)]) -> Vec<(CV, K)> {
     stack.iter().filter(|(_, k)| is_heap(*k)).copied().collect()
 }
@@ -1795,7 +1942,7 @@ fn fail_block(b: &mut FunctionBuilder, h: Helpers, ctx: CV, fail: Block, heap_va
         h.release(b, *k, x);
     }
     let one = b.ins().iconst(I64, 1);
-    b.ins().store(MemFlags::trusted(), one, ctx, CTX_FAILED);
+    store_trusted(b, one, ctx, CTX_FAILED);
     let zero = b.ins().iconst(I64, 0);
     b.ins().return_(&[zero]);
 }
@@ -1803,7 +1950,7 @@ fn fail_block(b: &mut FunctionBuilder, h: Helpers, ctx: CV, fail: Block, heap_va
 /// a stack value as the bits and tag the array and struct helpers take (0 int, 1 bool, 2 float, 3 string)
 fn elem_bits(b: &mut FunctionBuilder, v: CV, k: K) -> (CV, CV) {
     let (bits, tag) = match k {
-        K::Float => (b.ins().bitcast(I64, MemFlags::new(), v), 2),
+        K::Float => (bitcast_plain(b, I64, v), 2),
         K::Bool => (v, 1),
         K::String => (v, 3),
         _ => (v, 0),
@@ -1862,7 +2009,7 @@ fn string_codegen(
             };
             let r = b.inst_results(inst)[0];
             // 0 is the VM's error: the call (and its string argument) goes back to the VM
-            let bad = b.ins().icmp_imm(IntCC::Equal, r, 0);
+            let bad = b.ins().icmp_imm_s(IntCC::Equal, r, 0);
             let mut temps = heap_temps(stack);
             temps.push((s, K::String));
             guard(b, h, bad, fail, temps);
@@ -1913,8 +2060,8 @@ fn math_codegen(
     fail: Block,
 ) -> Option<()> {
     let f = |i: usize| args[i].0;
-    let bits = |b: &mut FunctionBuilder, v: CV| b.ins().bitcast(I64, MemFlags::new(), v);
-    let float_of = |b: &mut FunctionBuilder, v: CV| b.ins().bitcast(F64, MemFlags::new(), v);
+    let bits = |b: &mut FunctionBuilder, v: CV| bitcast_plain(b, I64, v);
+    let float_of = |b: &mut FunctionBuilder, v: CV| bitcast_plain(b, F64, v);
     let out = match id {
         BuiltinId::Sqrt => (b.ins().sqrt(f(0)), K::Float),
         // NaN is the one value unequal to itself: the comparison is unordered only for NaN (inf is ordered)
@@ -1937,7 +2084,7 @@ fn math_codegen(
             let bad = b.ins().icmp(IntCC::Equal, f(0), min);
             guard(b, h, bad, fail, heap_temps(stack));
             let neg = b.ins().ineg(f(0));
-            let lt = b.ins().icmp_imm(IntCC::SignedLessThan, f(0), 0);
+            let lt = b.ins().icmp_imm_s(IntCC::SignedLessThan, f(0), 0);
             (b.ins().select(lt, neg, f(0)), K::Int)
         }
         BuiltinId::MinInt => {
@@ -1949,8 +2096,8 @@ fn math_codegen(
             (b.ins().select(gt, f(0), f(1)), K::Int)
         }
         BuiltinId::SignInt => {
-            let pos = b.ins().icmp_imm(IntCC::SignedGreaterThan, f(0), 0);
-            let neg = b.ins().icmp_imm(IntCC::SignedLessThan, f(0), 0);
+            let pos = b.ins().icmp_imm_s(IntCC::SignedGreaterThan, f(0), 0);
+            let neg = b.ins().icmp_imm_s(IntCC::SignedLessThan, f(0), 0);
             let p = b.ins().uextend(I64, pos);
             let n = b.ins().uextend(I64, neg);
             (b.ins().isub(p, n), K::Int)
@@ -2079,10 +2226,7 @@ fn lower(
     // a loop region counts its own iterations in ctx[1] (its own ctx, allocated per run)
     count: bool,
 ) {
-    let vars: Vec<Variable> = (0..chunk.num_locals).map(|i| Variable::from_u32(i as u32)).collect();
-    for (v, k) in vars.iter().zip(slot_kinds) {
-        b.declare_var(*v, cl_type(*k));
-    }
+    let vars: Vec<Variable> = slot_kinds.iter().map(|k| b.declare_var(cl_type(*k))).collect();
     let heap_vars: Vec<(Variable, K)> = vars
         .iter()
         .zip(slot_kinds)
@@ -2101,7 +2245,7 @@ fn lower(
     for (i, (v, k)) in vars.iter().zip(slot_kinds).enumerate() {
         let raw = if let Some((loads, _)) = region {
             if loads.get(i).copied().unwrap_or(false) {
-                b.ins().load(I64, MemFlags::trusted(), params[2], (8 * i) as i32)
+                load_trusted(b, I64, params[2], (8 * i) as i32)
             } else {
                 b.ins().iconst(I64, 0)
             }
@@ -2110,7 +2254,7 @@ fn lower(
         } else {
             b.ins().iconst(I64, 0)
         };
-        let val = if *k == K::Float { b.ins().bitcast(F64, MemFlags::new(), raw) } else { raw };
+        let val = if *k == K::Float { bitcast_plain(b, F64, raw) } else { raw };
         b.def_var(*v, val);
     }
 
@@ -2121,7 +2265,7 @@ fn lower(
     let body = b.create_block();
     b.ins().brif(too_deep, fail, &[], body, &[]);
     b.switch_to_block(body);
-    let deeper = b.ins().iadd_imm(depth, 1);
+    let deeper = b.ins().iadd_imm_s(depth, 1);
 
     // one Cranelift block per leader. instruction 0 gets its own block, because a
     // loop may jump back to it. loops, always loops.
@@ -2167,6 +2311,7 @@ fn lower(
         }
         if i != 0 && leader_set.contains(&i) {
             if !terminated {
+                materialize_lent(b, h, &mut stack);
                 b.ins().jump(blocks[&i], &[]);
             }
             b.switch_to_block(blocks[&i]);
@@ -2192,6 +2337,12 @@ fn lower(
             OpCode::GetLocal(s) => {
                 let v = b.use_var(vars[*s]);
                 let k = slot_kinds[*s];
+                // ownership (see `materialize_lent`): a typed array read from a local is only borrowed.
+                // its local keeps the one reference, so no retain here and no release when it's consumed
+                if let K::TArray(e) = k {
+                    stack.push((v, K::LentTArray(e)));
+                    continue;
+                }
                 h.retain(b, k, v);
                 if matches!(k, K::Array(_)) && fresh_slot(*s) {
                     fresh_vals.insert(v);
@@ -2199,12 +2350,13 @@ fn lower(
                 stack.push((v, k));
             }
             OpCode::SetLocal(s) => {
+                materialize_lent(b, h, &mut stack);
                 let (v, k) = *stack.last().unwrap();
                 if is_heap(k) {
                     // the slot takes its own reference and drops the one it held
                     h.retain(b, k, v);
                     let old = b.use_var(vars[*s]);
-                    h.release(b, k, old);
+                    h.release(b, slot_kinds[*s], old);
                 }
                 b.def_var(vars[*s], v);
             }
@@ -2228,23 +2380,9 @@ fn lower(
             OpCode::AddInt | OpCode::SubInt => {
                 let (y, _) = stack.pop().unwrap();
                 let (x, _) = stack.pop().unwrap();
-                let (r, bad) = if matches!(op, OpCode::AddInt) {
-                    // signed add overflows iff both operands share a sign the result doesn't have
-                    let r = b.ins().iadd(x, y);
-                    let x1 = b.ins().bxor(x, r);
-                    let x2 = b.ins().bxor(y, r);
-                    let both = b.ins().band(x1, x2);
-                    let zero = b.ins().iconst(I64, 0);
-                    (r, b.ins().icmp(IntCC::SignedLessThan, both, zero))
-                } else {
-                    // signed sub overflows iff the operands differ in sign and the result's sign differs from x
-                    let r = b.ins().isub(x, y);
-                    let x1 = b.ins().bxor(x, y);
-                    let x2 = b.ins().bxor(x, r);
-                    let both = b.ins().band(x1, x2);
-                    let zero = b.ins().iconst(I64, 0);
-                    (r, b.ins().icmp(IntCC::SignedLessThan, both, zero))
-                };
+                // one instruction gives the wrapped result and the signed overflow flag. the flag is
+                // the same test as the bit trick it replaces (the operands share a sign the result doesn't have)
+                let (r, bad) = if matches!(op, OpCode::AddInt) { b.ins().sadd_overflow(x, y) } else { b.ins().ssub_overflow(x, y) };
                 guard(b, h, bad, fail, heap_temps(&stack));
                 stack.push((r, K::Int));
             }
@@ -2389,23 +2527,25 @@ fn lower(
                 let (x, _) = stack.pop().unwrap();
                 let inst = b.ins().call(h.streq, &[x, y]);
                 let eq = b.inst_results(inst)[0];
-                let r = if matches!(op, OpCode::EqString) { eq } else { b.ins().bxor_imm(eq, 1) };
+                let r = if matches!(op, OpCode::EqString) { eq } else { b.ins().bxor_imm_s(eq, 1) };
                 stack.push((r, K::Bool));
             }
-            OpCode::IndexGet if matches!(stack.len().checked_sub(2).map(|i| stack[i].1), Some(K::TArray(_))) => {
+            OpCode::IndexGet if matches!(stack.len().checked_sub(2).map(|i| stack[i].1), Some(K::TArray(_) | K::LentTArray(_))) => {
                 let (idx, _) = stack.pop().unwrap();
                 let (arr, ak) = stack.pop().unwrap();
-                let K::TArray(elem) = ak else { unreachable!("guarded above") };
-                let len = b.ins().call(h.tarr_len, &[arr]);
-                let len = b.inst_results(len)[0];
+                let (K::TArray(elem) | K::LentTArray(elem)) = ak else { unreachable!("guarded above") };
+                // the layout is fixed (see TArr): len at offset 0, ptr at offset 8
+                let len = load_trusted(b, I64, arr, 0);
                 let bad = b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, idx, len);
                 let mut temps = heap_temps(&stack);
                 temps.push((arr, ak));
                 guard(b, h, bad, fail, temps);
-                let got = b.ins().call(h.tarr_get, &[arr, idx]);
-                let bits = b.inst_results(got)[0];
+                let ptr = load_trusted(b, I64, arr, 8);
+                let off = b.ins().ishl_imm_s(idx, 3);
+                let at = b.ins().iadd(ptr, off);
+                let bits = load_trusted(b, I64, at, 0);
                 h.release(b, ak, arr);
-                let v = if matches!(elem, ElemKind::Float) { b.ins().bitcast(F64, MemFlags::new(), bits) } else { bits };
+                let v = if matches!(elem, ElemKind::Float) { bitcast_plain(b, F64, bits) } else { bits };
                 stack.push((v, elem.value_kind()));
             }
             OpCode::IndexGet => {
@@ -2444,7 +2584,7 @@ fn lower(
                             let tag = b.ins().iconst(I64, struct_tag(fk));
                             let inst = b.ins().call(h.arr_field_bits, &[arr, idx, fi, tag]);
                             let bits = b.inst_results(inst)[0];
-                            let v = if fk == K::Float { b.ins().bitcast(F64, MemFlags::new(), bits) } else { bits };
+                            let v = if fk == K::Float { bitcast_plain(b, F64, bits) } else { bits };
                             (v, fk)
                         }
                         None => {
@@ -2461,19 +2601,21 @@ fn lower(
                 h.release(b, ak, arr);
                 stack.push((val, k));
             }
-            OpCode::IndexSet if matches!(stack.len().checked_sub(3).map(|i| stack[i].1), Some(K::TArray(_))) => {
+            OpCode::IndexSet if matches!(stack.len().checked_sub(3).map(|i| stack[i].1), Some(K::TArray(_) | K::LentTArray(_))) => {
                 let (val, _) = stack.pop().unwrap();
                 let (idx, _) = stack.pop().unwrap();
                 let (arr, ak) = stack.pop().unwrap();
-                let K::TArray(elem) = ak else { unreachable!("guarded above") };
-                let len = b.ins().call(h.tarr_len, &[arr]);
-                let len = b.inst_results(len)[0];
+                let (K::TArray(elem) | K::LentTArray(elem)) = ak else { unreachable!("guarded above") };
+                let len = load_trusted(b, I64, arr, 0);
                 let bad = b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, idx, len);
                 let mut temps = heap_temps(&stack);
                 temps.push((arr, ak));
                 guard(b, h, bad, fail, temps);
-                let bits = if matches!(elem, ElemKind::Float) { b.ins().bitcast(I64, MemFlags::new(), val) } else { val };
-                b.ins().call(h.tarr_set, &[arr, idx, bits]);
+                let bits = if matches!(elem, ElemKind::Float) { bitcast_plain(b, I64, val) } else { val };
+                let ptr = load_trusted(b, I64, arr, 8);
+                let off = b.ins().ishl_imm_s(idx, 3);
+                let at = b.ins().iadd(ptr, off);
+                store_trusted(b, bits, at, 0);
                 h.release(b, ak, arr);
             }
             OpCode::IndexSet => {
@@ -2497,7 +2639,7 @@ fn lower(
                 let (bits, tag) = match elem {
                     ElemKind::Int => (val, 0),
                     ElemKind::Bool => (val, 1),
-                    ElemKind::Float => (b.ins().bitcast(I64, MemFlags::new(), val), 2),
+                    ElemKind::Float => (bitcast_plain(b, I64, val), 2),
                     ElemKind::String => (val, 3),
                     ElemKind::Struct(_) => unreachable!("check() refuses indexing an array of structs"),
                 };
@@ -2535,7 +2677,7 @@ fn lower(
                 let tag = b.ins().iconst(I64, struct_tag(fk));
                 let inst = b.ins().call(h.struct_get, &[s, fi, tag]);
                 let bits = b.inst_results(inst)[0];
-                let v = if fk == K::Float { b.ins().bitcast(F64, MemFlags::new(), bits) } else { bits };
+                let v = if fk == K::Float { bitcast_plain(b, F64, bits) } else { bits };
                 h.release(b, sk, s);
                 stack.push((v, fk));
             }
@@ -2548,7 +2690,7 @@ fn lower(
                     _ => unreachable!("check() ensures a struct"),
                 };
                 let fk = structs[d].field_kinds[*field_index].unwrap();
-                let bits = if fk == K::Float { b.ins().bitcast(I64, MemFlags::new(), val) } else { val };
+                let bits = if fk == K::Float { bitcast_plain(b, I64, val) } else { val };
                 let fi = b.ins().iconst(I64, *field_index as i64);
                 let tag = b.ins().iconst(I64, struct_tag(fk));
                 let inst = b.ins().call(h.struct_set, &[s, fi, bits, tag]);
@@ -2564,17 +2706,17 @@ fn lower(
                 // the struct. a string field's ref moves into it, so nothing is left to release
                 let at = stack.len() - field_count;
                 let fields: Vec<(CV, K)> = stack.drain(at..).collect();
-                let slot = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (8 * fields.len().max(1)) as u32));
+                let slot = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (8 * fields.len().max(1)) as u32, 3));
                 for (i, &(v, _)) in fields.iter().enumerate() {
                     let ty = b.func.dfg.value_type(v);
                     let bits = if ty == F64 {
-                        b.ins().bitcast(I64, MemFlags::new(), v)
+                        bitcast_plain(b, I64, v)
                     } else if ty == I64 {
                         v
                     } else {
                         b.ins().uextend(I64, v)
                     };
-                    b.ins().stack_store(bits, slot, Offset32::new((8 * i) as i32));
+                    b.ins().stack_store(I64, bits, slot, Offset32::new((8 * i) as i32));
                 }
                 let buf = b.ins().stack_addr(I64, slot, Offset32::new(0));
                 let def = b.ins().iconst(I64, Rc::as_ptr(&structs[*def_index]) as usize as i64);
@@ -2689,23 +2831,25 @@ fn lower(
             }
             OpCode::Not => {
                 let (x, _) = stack.pop().unwrap();
-                stack.push((b.ins().bxor_imm(x, 1), K::Bool));
+                stack.push((b.ins().bxor_imm_s(x, 1), K::Bool));
             }
             OpCode::Jump(t) => {
                 // one more iteration of the region's own loop: a jump back to its head (0).
                 // inner loops jump to their own heads, so they never count here
-                if count && *t == 0 {
-                    let c = b.ins().load(I64, MemFlags::trusted(), ctx, 8);
-                    let c1 = b.ins().iadd_imm(c, 1);
-                    b.ins().store(MemFlags::trusted(), c1, ctx, 8);
+                if count && *t <= i {
+                    let c = load_trusted(b, I64, ctx, 8);
+                    let c1 = b.ins().iadd_imm_s(c, 1);
+                    store_trusted(b, c1, ctx, 8);
                 }
                 // past-the-end target: reaching it means the native code went wrong, so fail
                 let target = blocks.get(t).copied().unwrap_or(fail);
+                materialize_lent(b, h, &mut stack);
                 b.ins().jump(target, &[]);
                 terminated = true;
             }
             OpCode::JumpIfFalse(t) => {
                 let (c, _) = stack.pop().unwrap();
+                materialize_lent(b, h, &mut stack);
                 // brif: non-zero (true) continues, zero (false) jumps to the target
                 let next = blocks[&(i + 1)];
                 let target = blocks.get(t).copied().unwrap_or(fail);
@@ -2719,15 +2863,15 @@ fn lower(
                 // callees take every arg as its 64-bit pattern. the args get eaten
                 let mut call_args = vec![ctx, deeper];
                 for ((v, _), k) in args.iter().zip(callee_ps) {
-                    call_args.push(if k == K::Float { b.ins().bitcast(I64, MemFlags::new(), *v) } else { *v });
+                    call_args.push(if k == K::Float { bitcast_plain(b, I64, *v) } else { *v });
                 }
                 let fref = refs[func_index];
                 let inst = b.ins().call(fref, &call_args);
                 let raw = b.inst_results(inst)[0];
                 // a callee that failed left its flag set. its result is meaningless. ignore it.
-                let failed = b.ins().load(I64, MemFlags::trusted(), ctx, CTX_FAILED);
+                let failed = load_trusted(b, I64, ctx, CTX_FAILED);
                 guard(b, h, failed, fail, heap_temps(&stack));
-                let val = if callee_r == K::Float { b.ins().bitcast(F64, MemFlags::new(), raw) } else { raw };
+                let val = if callee_r == K::Float { bitcast_plain(b, F64, raw) } else { raw };
                 stack.push((val, callee_r));
             }
             OpCode::CallBuiltin { id, argc } => {
@@ -2735,18 +2879,18 @@ fn lower(
                 let args: Vec<(CV, K)> = stack.drain(at..).collect();
                 if matches!(id, BuiltinId::Print) {
                     // the values go to a stack buffer, their kinds packed two bits each; the helper queues the output
-                    let slot = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (8 * args.len().max(1)) as u32));
+                    let slot = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (8 * args.len().max(1)) as u32, 3));
                     let mut kinds: i64 = 0;
                     for (i, &(v, k)) in args.iter().enumerate() {
                         let ty = b.func.dfg.value_type(v);
                         let bits = if ty == F64 {
-                            b.ins().bitcast(I64, MemFlags::new(), v)
+                            bitcast_plain(b, I64, v)
                         } else if ty == I64 {
                             v
                         } else {
                             b.ins().uextend(I64, v)
                         };
-                        b.ins().stack_store(bits, slot, Offset32::new((8 * i) as i32));
+                        b.ins().stack_store(I64, bits, slot, Offset32::new((8 * i) as i32));
                         kinds |= match k {
                             K::Int => 0,
                             K::Float => 1,
@@ -2765,7 +2909,7 @@ fn lower(
                     stack.push((placeholder, K::Int));
                     continue;
                 }
-                if matches!(id, BuiltinId::ArrayLenBuiltin) && matches!(args[0].1, K::TArray(_)) {
+                if matches!(id, BuiltinId::ArrayLenBuiltin) && matches!(args[0].1, K::TArray(_) | K::LentTArray(_)) {
                     let (arr, ak) = args[0];
                     let len = b.ins().call(h.tarr_len, &[arr]);
                     let len = b.inst_results(len)[0];
@@ -2773,10 +2917,10 @@ fn lower(
                     stack.push((len, K::Int));
                     continue;
                 }
-                if matches!(id, BuiltinId::ArrayPush) && matches!(args[0].1, K::TArray(_)) {
+                if matches!(id, BuiltinId::ArrayPush) && matches!(args[0].1, K::TArray(_) | K::LentTArray(_)) {
                     let (arr, ak) = args[0];
                     let (item, ik) = args[1];
-                    let bits = if matches!(ik, K::Float) { b.ins().bitcast(I64, MemFlags::new(), item) } else { item };
+                    let bits = if matches!(ik, K::Float) { bitcast_plain(b, I64, item) } else { item };
                     b.ins().call(h.tarr_push, &[arr, bits]);
                     h.release(b, ak, arr);
                     stack.push((b.ins().iconst(I64, 0), K::Int));
@@ -2872,7 +3016,7 @@ fn lower(
                 for (t, k) in heap_temps(&stack) {
                     h.release(b, k, t);
                 }
-                let v = if own.1 == K::Float { b.ins().bitcast(I64, MemFlags::new(), v) } else { v };
+                let v = if own.1 == K::Float { bitcast_plain(b, I64, v) } else { v };
                 b.ins().return_(&[v]);
                 terminated = true;
             }
@@ -2893,7 +3037,7 @@ fn lower(
                 let arr = b.inst_results(arr)[0];
                 let elem = elem_kind(items[0].1).expect("check() ensures scalar items");
                 for (v, k) in items {
-                    let bits = if matches!(k, K::Float) { b.ins().bitcast(I64, MemFlags::new(), v) } else { v };
+                    let bits = if matches!(k, K::Float) { bitcast_plain(b, I64, v) } else { v };
                     b.ins().call(h.tarr_push, &[arr, bits]);
                 }
                 stack.push((arr, K::TArray(elem)));
@@ -2932,8 +3076,8 @@ fn lower(
         for (i, store) in stores.iter().enumerate() {
             if *store {
                 let v = b.use_var(vars[i]);
-                let raw = if slot_kinds[i] == K::Float { b.ins().bitcast(I64, MemFlags::new(), v) } else { v };
-                b.ins().store(MemFlags::trusted(), raw, params[2], (8 * i) as i32);
+                let raw = if slot_kinds[i] == K::Float { bitcast_plain(b, I64, v) } else { v };
+                store_trusted(b, raw, params[2], (8 * i) as i32);
             }
         }
         for (var, k) in &heap_vars {
@@ -3043,8 +3187,6 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         ("spg_tarr_retain", spg_tarr_retain as *const u8),
         ("spg_tarr_release", spg_tarr_release as *const u8),
         ("spg_tarr_len", spg_tarr_len as *const u8),
-        ("spg_tarr_get", spg_tarr_get as *const u8),
-        ("spg_tarr_set", spg_tarr_set as *const u8),
         ("spg_tarr_push", spg_tarr_push as *const u8),
     ];
     for (name, ptr) in symbols {
@@ -3115,8 +3257,6 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         ("spg_tarr_retain", imp(&mut module, "spg_tarr_retain", &i1v)?),
         ("spg_tarr_release", imp(&mut module, "spg_tarr_release", &i1v)?),
         ("spg_tarr_len", imp(&mut module, "spg_tarr_len", &i1i)?),
-        ("spg_tarr_get", imp(&mut module, "spg_tarr_get", &i2i)?),
-        ("spg_tarr_set", imp(&mut module, "spg_tarr_set", &i3i)?),
         ("spg_tarr_push", imp(&mut module, "spg_tarr_push", &i2i)?),
     ];
 
@@ -3151,6 +3291,7 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         decls,
         call_conv,
         regions: RefCell::new(HashMap::new()),
+        typed_regions: RefCell::new(HashMap::new()),
         counts: RefCell::new(HashMap::new()),
         next_region: Cell::new(0),
         _keep: keep,
@@ -3194,10 +3335,29 @@ struct Region {
     loads: Vec<(usize, K)>,
     /// (slot, kind) written back to the locals on success
     stores: Vec<(usize, K)>,
+    /// the arrays this variant holds as typed copies: copied in on entry, copied back on success
+    typed: Vec<(usize, ElemKind)>,
+}
+
+/// the typed variant of a loop, and how well it pays for its copies
+#[derive(Default)]
+struct TypedState {
+    region: Option<Rc<Region>>,
+    /// set when a copy can't be made (an element of another kind): the loop runs its generic variant from then on
+    off: bool,
+    /// the loop's own iterations (all its back-edges) in the last run, whichever variant ran
+    last_iters: u64,
+    runs: u32,
 }
 
 /// after this many arrivals at a loop top, the loop gets compiled
 const HOT_LOOP_ENTRIES: u32 = 50;
+
+/// the typed variant is taken while the loop's last run did at least this many iterations per array element.
+/// the break-even estimate: a copy in and out costs about 2.5 ns per element, and a typed iteration saves
+/// about 30 ns over a generic one on an array loop (measured on the sieve). a read-only loop saves less, so
+/// this is a hypothesis to measure, not a fixed value
+const TYPED_WORK_RATIO: f64 = 0.1;
 
 /// after this many calls, a function gets native code (with the functions it reaches). cold ones never pay for Cranelift.
 const HOT_FN_CALLS: u32 = 50;
@@ -3244,9 +3404,33 @@ fn assigned_refusal(plain: &Chunk, head: usize, exit: usize, s: usize) -> Refusa
 }
 
 impl NativeTable {
+    /// the typed variant of a loop when it's usable at this entry: every array it copies is unshared,
+    /// and the copy pays for itself. a copy costs the array's length, the loop's work is its last
+    /// run's iterations, so the copy is taken while that work covers at least half of the copy
+    fn pick(&self, key: (usize, usize), locals: &[Value], generic: Rc<Region>) -> Rc<Region> {
+        let st = self.typed_regions.borrow();
+        if let Some(state) = st.get(&key) {
+            if let (false, Some(t)) = (state.off, &state.region) {
+                let mut total = 0usize;
+                let usable = t.typed.iter().all(|(s, _)| match locals.get(*s) {
+                    Some(Value::Array(a)) if Rc::strong_count(a) == 1 => {
+                        total += a.borrow().len();
+                        true
+                    }
+                    _ => false,
+                });
+                let worth = state.runs == 0 || state.last_iters as f64 >= TYPED_WORK_RATIO * total as f64;
+                if usable && worth {
+                    return t.clone();
+                }
+            }
+        }
+        generic
+    }
+
     /// compiles the loop that ends at `exit` (plain code) in chunk `chunk`, for the kinds of `locals` now.
     /// Err says why the loop can't be native
-    fn compile_region(&self, chunk: usize, exit: usize, locals: &[Value]) -> Result<Region, Refusal> {
+    fn compile_region(&self, chunk: usize, exit: usize, locals: &[Value], typed: bool) -> Result<Region, Refusal> {
         let plain = self.plain_chunk(chunk).ok_or_else(|| refusal(Reason::Internal))?;
         let nlocals = plain.num_locals;
         if locals.len() != nlocals || exit == 0 || exit > plain.code.len() {
@@ -3273,6 +3457,7 @@ impl NativeTable {
         }
         let mut init: Vec<Option<K>> = vec![None; nlocals];
         let mut loads = Vec::new();
+        let mut typed_slots: Vec<(usize, ElemKind)> = Vec::new();
         for &s in &touched {
             let k = match &locals[s] {
                 // an array is shared with the VM: the region gets its own reference, and its
@@ -3281,7 +3466,13 @@ impl NativeTable {
                     if assigned.contains(&s) {
                         return Err(assigned_refusal(plain, head, exit, s));
                     }
-                    K::Array(elem_of(&a.borrow()).ok_or_else(|| refusal(Reason::ArrayElem))?)
+                    let e = elem_of(&a.borrow()).ok_or_else(|| refusal(Reason::ArrayElem))?;
+                    if typed && matches!(e, ElemKind::Int | ElemKind::Float | ElemKind::Bool) {
+                        typed_slots.push((s, e.clone()));
+                        K::TArray(e)
+                    } else {
+                        K::Array(e)
+                    }
                 }
                 v => match scalar_kind(v) {
                     Some(k) => k,
@@ -3321,7 +3512,7 @@ impl NativeTable {
         }
 
         let ptr = self.codegen(&rc, &slots, &loads_mask, &stores_mask)?;
-        Ok(Region { ptr, head, nlocals, loads, stores })
+        Ok(Region { ptr, head, nlocals, loads, stores, typed: typed_slots })
     }
 
     /// gives native code to each function in `roots` that doesn't have it yet, and to every function
@@ -3386,10 +3577,11 @@ impl NativeTable {
             }
             let h = helpers_in(&mut module, &self.decls, &mut fctx.func);
             {
+                let frontend_cfg = module.target_config();
                 let mut b = FunctionBuilder::new(&mut fctx.func, &mut fbc);
                 let own = self.sigs[i].clone().unwrap();
                 lower(&mut b, chunk, &own, self.slots[i].as_ref().unwrap(), &self.sigs, &self.structs, &refs, h, None, self.typed[i], false);
-                b.finalize();
+                b.finalize(frontend_cfg);
             }
             module.define_function(id, &mut fctx).map_err(|e| format!("{}: {e}", chunk.name))?;
             module.clear_context(&mut fctx);
@@ -3436,6 +3628,7 @@ impl NativeTable {
         }
         let h = helpers_in(&mut module, &self.decls, &mut fctx.func);
         {
+            let frontend_cfg = module.target_config();
             let mut b = FunctionBuilder::new(&mut fctx.func, &mut fbc);
             lower(
                 &mut b,
@@ -3450,7 +3643,7 @@ impl NativeTable {
                 false,
                 true,
             );
-            b.finalize();
+            b.finalize(frontend_cfg);
         }
         module.define_function(id, &mut fctx).map_err(|_| refusal(Reason::Internal))?;
         module.clear_context(&mut fctx);

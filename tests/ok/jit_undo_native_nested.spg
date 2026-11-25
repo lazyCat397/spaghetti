@@ -1,0 +1,36 @@
+fn grid(g: array<int>, w: int, h: int, fy: int) -> int {
+    let y = 0
+    let total = 0
+    while (y < h) {
+        let x = 0
+        while (x < w) {
+            g[y * w + x] = g[y * w + x] + x * y
+            total += g[y * w + x]
+            x += 1
+        }
+        if (y == fy) {
+            total += 10 / (y - fy)
+        }
+        y += 1
+    }
+    return total
+}
+let g: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+let c = 0
+let t = 0
+while (c < 200) {
+    let fy = -1
+    if (c == 150) {
+        fy = 3
+    }
+    try {
+        t += grid(g, 4, 5, fy)
+    } catch (e) {
+        t += 1000
+    }
+    c += 1
+}
+print(t)
+print(g[0])
+print(g[5])
+print(g[11])

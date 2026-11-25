@@ -1,0 +1,17 @@
+fn f(n: int) -> int {
+    let a: array<int> = []
+    let i = 0
+    while (i < n) { @array.push(a, i); i += 1 }
+    let s = 0
+    let k = 0
+    while (k < n) {
+        let x = if (k == 3) { a = []; @array.push(a, 40); 1 } else { 0 }
+        s += x + @array.len(a)
+        k += 1
+    }
+    return s + a[0]
+}
+let t = 0
+let c = 0
+while (c < 60) { t += f(6); c += 1 }
+print(t)
