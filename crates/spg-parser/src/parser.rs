@@ -631,8 +631,16 @@ impl Parser {
         self.expect(TokenKind::In, "'in'")?;
         let iterable = self.parse_expr_no_struct_literal()?;
 
-        // `a..b` / `a..b step s`: the first expression was the START
-        if self.match_kind(&TokenKind::DotDot) {
+        // `a..b` / `a..b step s`: the first expression was the START.
+        // `a...b` includes the end: it is read as `a..(b + 1)`
+        let range_op = if self.match_kind(&TokenKind::DotDot) {
+            Some(false)
+        } else if self.match_kind(&TokenKind::DotDotDot) {
+            Some(true)
+        } else {
+            None
+        };
+        if let Some(inclusive) = range_op {
             if index_var.is_some() {
                 return Err(ParseError::Unexpected {
                     expected: "a single loop variable for a range (`for i in a..b`); the `i, v` form is for arrays".to_string(),
@@ -649,6 +657,30 @@ impl Parser {
                 None
             };
             self.expect(TokenKind::RParen, "')' to close the 'for' header")?;
+            let end = if inclusive {
+                // the step sets the direction: a positive literal (or none) counts up
+                // (end + 1), a negative literal counts down (end - 1)
+                let op = match &step {
+                    None | Some(Expr::IntLit(..)) => BinaryOp::Add,
+                    Some(Expr::Unary { op: UnaryOp::Neg, expr, .. }) if matches!(**expr, Expr::IntLit(..)) => BinaryOp::Sub,
+                    Some(_) => {
+                        return Err(ParseError::Unexpected {
+                            expected: "a literal step after '...' (for example `step -1`); with a variable step, use '..' and write the end yourself".to_string(),
+                            found: self.peek().kind.clone(),
+                            line: pos.line,
+                            col: pos.col,
+                        });
+                    }
+                };
+                match (end, op) {
+                    // a literal end is folded right here (`0...5` becomes `0..6`), so it still takes the type of a sized start
+                    (Expr::IntLit(v, p), BinaryOp::Add) => Expr::IntLit(v + 1, p),
+                    (Expr::IntLit(v, p), _) => Expr::IntLit(v - 1, p),
+                    (end, op) => Expr::Binary { left: Box::new(end), op, right: Box::new(Expr::IntLit(1, pos.clone())), pos: pos.clone() },
+                }
+            } else {
+                end
+            };
             let body = self.parse_block()?;
             return Ok(Stmt::ForRange { var_name, start: iterable, end, step, body, pos });
         }
@@ -2064,7 +2096,7 @@ impl Parser {
                 self.expect(TokenKind::RBracket, "']'")?;
                 Ok(Expr::ArrayLit(items, pos))
             }
-            TokenKind::DotDot => Err(ParseError::RangeOutsideFor { line: pos.line, col: pos.col }),
+            TokenKind::DotDot | TokenKind::DotDotDot => Err(ParseError::RangeOutsideFor { line: pos.line, col: pos.col }),
             other => Err(ParseError::Unexpected {
                 expected: "an expression (literal, identifier, '(' or 'if')".to_string(),
                 found: other,
@@ -2170,6 +2202,7 @@ fn symbol_text(k: &TokenKind) -> &'static str {
         TokenKind::Dot => ".",
         TokenKind::DoubleColon => "::",
         TokenKind::DotDot => "..",
+        TokenKind::DotDotDot => "...",
         TokenKind::LParen => "(",
         TokenKind::RParen => ")",
         TokenKind::LBrace => "{",

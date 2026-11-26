@@ -101,7 +101,8 @@ pub enum TokenKind {
     DoubleColon, // `::`: type properties (`int::max`)
     Comma,
     Dot,
-    DotDot, // `..` (ranges: `for i in 1..4`)
+    DotDot, // `..` (ranges: `for i in 1..4`, end excluded)
+    DotDotDot, // `...` (ranges that include the end: `for i in 1...4`)
 
     // delimiters (brackets, commas, the usual)
     LParen,
@@ -218,6 +219,7 @@ pub fn describe(kind: &TokenKind) -> String {
         Colon => "':'".to_string(),
         Dot => "'.'".to_string(),
         DotDot => "'..'".to_string(),
+        DotDotDot => "'...'".to_string(),
         Eq => "'='".to_string(),
         EqEq => "'=='".to_string(),
         NotEq => "'!='".to_string(),

@@ -219,6 +219,12 @@ fn scan(src: &str) -> Vec<Piece> {
             out.push(Piece::Atom(Atom { text, class }));
             continue;
         }
+        // `...` (inclusive range) is one token, so it is not split into `..` and `.`
+        if c.get(i..i + 3).map(|s| s.iter().collect::<String>()) == Some("...".to_string()) {
+            out.push(Piece::Atom(Atom { text: "...".to_string(), class: Class::Punct }));
+            i += 3;
+            continue;
+        }
         // two-character operators first, then a single character
         if let Some(two) = c.get(i..i + 2).map(|s| s.iter().collect::<String>()) {
             if TWO_CHAR.contains(&two.as_str()) {
@@ -263,7 +269,7 @@ fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bo
     if n == "?" {
         return false;
     }
-    if p == "." || n == ".." || p == ".." {
+    if p == "." || n == ".." || p == ".." || n == "..." || p == "..." {
         return false;
     }
     // `int::max`: the property operator hugs both sides

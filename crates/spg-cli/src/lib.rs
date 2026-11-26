@@ -23,18 +23,23 @@ spg — the Spaghetti language
 
 USAGE:
     spg <file.spg> [OPTIONS] [-- ARGS...]   run a program; ARGS reach it as @sys.args()
+    
     spg run <file.spg> [OPTIONS] [-- ARGS...]   same as above
+    
     spg check <file.spg>            type-check without running
+    
     spg build <file.spg> [-o NAME]  make a standalone executable that runs the program
                                     --lean: a smaller runtime (about 3 MB), no JIT
                                     --enc: renames the program's names and removes its
                                     comments (the standard library stays readable)
+                                    
     spg fmt <file|folder>... [--check | --stdout] [--min | --min-nc]
                                     format .spg files (rewrites them; --check lists the
                                     ones that would change; --stdout prints the result)
                                     --min: compact layout, comments kept (no indentation,
                                     no blank lines, no unneeded spaces, statements joined by ';')
                                     --min-nc: the same, comments removed too
+                                    
     spg lsp                         start the language server (used by editors)
 
 OPTIONS:
@@ -56,15 +61,15 @@ EXIT CODES:
 /// terminal that started it, or to a log file when there is none, and it never opens a console.
 pub fn run_cli(gui: bool) {
     // `println!` panics when stdout is a closed pipe (`spg prog.spg | head`).
-    // that's not a bug in the user's program. leave quietly. any other panic
-    // is ours. say so plainly, instead of dumping a Rust backtrace at someone.
+    // that's not a bug in the user's program. leave quietly. any other panic is ours!
+    // say so plainly, instead of dumping a Rust backtrace at someone.
     std::panic::set_hook(Box::new(|info| {
         if info.to_string().contains("Broken pipe") {
             std::process::exit(1);
         }
         spg_vm::flush_stdout_in_panic(); // whatever the program printed before the bug still counts
         eprintln!("spg: internal error: {}", info);
-        eprintln!("this is a bug in spg, not in your program");
+        eprintln!("this is a bug in spg, not in your program!");
     }));
 
     // a window build has no console of its own: attach to the one that started it, or log
@@ -84,7 +89,7 @@ pub fn run_cli(gui: bool) {
             None => real_main(&args),
         })
         .expect("failed to spawn the main worker thread");
-    // a panic was already reported by the hook above. once is enough.
+    // a panic was already reported by the hook above. once is enough... i think
     let code = worker.join().unwrap_or(101);
     if gui && !console && code != 0 {
         winio::report_failure(code);

@@ -331,6 +331,8 @@ exact1 range_step_zero_dynamic.spg 'before\nerror[E0300]: range step cannot be z
 err range_array_step_zero.spg    'range step cannot be zero'
 err range_array_too_large.spg    '@array.range would create 100000000 elements (the maximum is 20000000)' "use 'for i in a..b'"
 err range_outside_for.spg        "a range (a..b) is only allowed in a 'for' header" "@array.range(1, 4)" ':1:10'
+ok range_inclusive.spg '0\n1\n2\n3\n3\n2\n1\n1\n2\n250\n251\n252\n253\n254'
+err range_inclusive_dynamic_step.spg "a literal step after '...'" ':2:'
 err range_array_arity.spg        "'@array.range' expects 2 argument(s), got 1"
 err type_arity.spg               "'type' expects 1 argument(s), got 0"
 err union_arg_mismatch.spg       "'f' argument #1 expects string or float, got bool"

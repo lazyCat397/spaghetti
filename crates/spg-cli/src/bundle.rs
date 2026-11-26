@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 const MAGIC: &[u8; 8] = b"SPGBUNDL";
 const TRAILER_LEN: u64 = 16;
 
-/// the sources of a bundled program, entry file first
+/// holds the files that make up a bundled program, with the entry file first
 pub struct Bundle {
     pub files: Vec<(PathBuf, String)>,
 }
@@ -28,13 +28,13 @@ impl Bundle {
         self.files[0].0.clone()
     }
 
-    /// every file as an in-memory overlay for the module resolver
+    /// returns all files as an in-memory overlay for the module resolver
     pub fn overlay(&self) -> HashMap<PathBuf, String> {
         self.files.iter().cloned().collect()
     }
 }
 
-/// writes `exe` (the spg binary) followed by the payload of `files` to `out`
+/// writes the `spg` binary followed by the payload from `files` into `out`
 pub fn write(out: &Path, exe: &[u8], files: &[(PathBuf, String)]) -> std::io::Result<()> {
     let mut payload: Vec<u8> = Vec::new();
     payload.extend_from_slice(&(files.len() as u32).to_le_bytes());
@@ -61,8 +61,8 @@ pub fn write(out: &Path, exe: &[u8], files: &[(PathBuf, String)]) -> std::io::Re
     Ok(())
 }
 
-/// the bundle this executable carries, if it is one. any problem reading the
-/// executable just means "not a bundle". the normal CLI takes over.
+/// reads the bundle carried by this executable, if there is one. if anything
+/// goes wrong, it just falls back to the normal CLI
 pub fn read_own() -> Option<Bundle> {
     let exe = std::env::current_exe().ok()?;
     let mut file = std::fs::File::open(exe).ok()?;
