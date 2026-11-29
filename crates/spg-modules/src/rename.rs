@@ -114,6 +114,13 @@ impl<'a> Renamer<'a> {
                 self.rename_type(value);
             }
             TypeExpr::Optional(inner) => self.rename_type(inner),
+            // `Box<Point>`: the base is an imported name too, and so are the arguments
+            TypeExpr::Generic(base, args) => {
+                *base = self.type_name(base);
+                for a in args {
+                    self.rename_type(a);
+                }
+            }
             TypeExpr::Union(members) => {
                 for m in members {
                     self.rename_type(m);

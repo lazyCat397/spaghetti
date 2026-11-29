@@ -19,10 +19,10 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &[],
     objects: &[],
     functions: &[
-        NativeFn { name: "exec", sig: "(string, string) -> void", doc: "run SQL. several statements are fine. the file is created if it is not there", call: exec },
-        NativeFn { name: "exec", sig: "(string, string, array<string>) -> int", doc: "run one statement with ? filled in order from the array. gives back how many rows it changed", call: exec_params },
-        NativeFn { name: "query", sig: "(string, string) -> array<map<string, string>>", doc: "the rows of a SELECT, one map per row keyed by column name. every value is text", call: query },
-        NativeFn { name: "query", sig: "(string, string, array<string>) -> array<map<string, string>>", doc: "the same, with ? filled in order from the array", call: query_params },
+        NativeFn { name: "exec", sig: "(path: string, sql: string) -> void", doc: "run SQL. several statements are fine. the file is created if it is not there", call: exec },
+        NativeFn { name: "exec", sig: "(path: string, sql: string, params: array<string>) -> int", doc: "run one statement with ? filled in order from the array. gives back how many rows it changed", call: exec_params },
+        NativeFn { name: "query", sig: "(path: string, sql: string) -> array<map<string, string>>", doc: "the rows of a SELECT, one map per row keyed by column name. every value is text", call: query },
+        NativeFn { name: "query", sig: "(path: string, sql: string, params: array<string>) -> array<map<string, string>>", doc: "the same, with ? filled in order from the array", call: query_params },
     ],
 };
 

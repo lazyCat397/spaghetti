@@ -11,10 +11,10 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &[],
     objects: &[],
     functions: &[
-        NativeFn { name: "matches", sig: "(string, string) -> bool", doc: "true if the pattern appears anywhere in the text", call: matches },
-        NativeFn { name: "findAll", sig: "(string, string) -> array<string>", doc: "every piece of the text the pattern matches, in order", call: find_all },
-        NativeFn { name: "split", sig: "(string, string) -> array<string>", doc: "split the text wherever the pattern matches", call: split },
-        NativeFn { name: "replace", sig: "(string, string, string) -> string", doc: "replace every match. the replacement can use $1, $2... for the groups", call: replace },
+        NativeFn { name: "matches", sig: "(text: string, pattern: string) -> bool", doc: "true if the pattern appears anywhere in the text", call: matches },
+        NativeFn { name: "findAll", sig: "(text: string, pattern: string) -> array<string>", doc: "every piece of the text the pattern matches, in order", call: find_all },
+        NativeFn { name: "split", sig: "(text: string, pattern: string) -> array<string>", doc: "split the text wherever the pattern matches", call: split },
+        NativeFn { name: "replace", sig: "(text: string, pattern: string, replacement: string) -> string", doc: "replace every match. the replacement can use $1, $2... for the groups", call: replace },
     ],
 };
 

@@ -11,13 +11,13 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &[],
     objects: &[],
     functions: &[
-        NativeFn { name: "code", sig: "(string) -> int", doc: "the code point of the first character (error on empty text)", call: code },
-        NativeFn { name: "fromCode", sig: "(int) -> string", doc: "the character for a code point (error if there is none)", call: from },
-        NativeFn { name: "isDigit", sig: "(string) -> bool", doc: "true if the first character is a digit 0-9", call: is_digit },
-        NativeFn { name: "isAlpha", sig: "(string) -> bool", doc: "true if the first character is a letter of any alphabet", call: is_alpha },
-        NativeFn { name: "isSpace", sig: "(string) -> bool", doc: "true if the first character is whitespace", call: is_space },
-        NativeFn { name: "isUpper", sig: "(string) -> bool", doc: "true if the first character is uppercase", call: is_upper },
-        NativeFn { name: "isLower", sig: "(string) -> bool", doc: "true if the first character is lowercase", call: is_lower },
+        NativeFn { name: "code", sig: "(text: string) -> int", doc: "the code point of the first character (error on empty text)", call: code },
+        NativeFn { name: "fromCode", sig: "(codePoint: int) -> string", doc: "the character for a code point (error if there is none)", call: from },
+        NativeFn { name: "isDigit", sig: "(text: string) -> bool", doc: "true if the first character is a digit 0-9", call: is_digit },
+        NativeFn { name: "isAlpha", sig: "(text: string) -> bool", doc: "true if the first character is a letter of any alphabet", call: is_alpha },
+        NativeFn { name: "isSpace", sig: "(text: string) -> bool", doc: "true if the first character is whitespace", call: is_space },
+        NativeFn { name: "isUpper", sig: "(text: string) -> bool", doc: "true if the first character is uppercase", call: is_upper },
+        NativeFn { name: "isLower", sig: "(text: string) -> bool", doc: "true if the first character is lowercase", call: is_lower },
     ],
 };
 

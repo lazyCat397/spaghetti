@@ -3193,6 +3193,8 @@ impl Checker {
 
     fn make_instance_or_report(&mut self, base: &str, args: Vec<Ty>, pos: &p::Pos, instance: String) -> Option<String> {
         let Some(Stmt::StructDecl { type_params, fields, guarded, snapshot, .. }) = self.generic_struct_decls.get(base).cloned() else {
+            // a generic that this file cannot see: report it, never drop the statement silently
+            self.errors.push(TypeError::UndefinedStruct { name: base.to_string(), pos: pos.clone() });
             return None;
         };
         if args.len() != type_params.len() {

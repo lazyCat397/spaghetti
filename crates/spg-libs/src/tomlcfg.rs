@@ -12,11 +12,11 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &[],
     objects: &[],
     functions: &[
-        NativeFn { name: "has", sig: "(string, string) -> bool", doc: "true if the path is in the TOML text", call: has },
-        NativeFn { name: "getString", sig: "(string, string, string) -> string", doc: "the text at the path, or the fallback if the path is not there", call: get_string },
-        NativeFn { name: "getInt", sig: "(string, string, int) -> int", doc: "the whole number at the path, or the fallback", call: get_int },
-        NativeFn { name: "getFloat", sig: "(string, string, float) -> float", doc: "the number at the path (a whole number counts too), or the fallback", call: get_float },
-        NativeFn { name: "getBool", sig: "(string, string, bool) -> bool", doc: "the true or false at the path, or the fallback", call: get_bool },
+        NativeFn { name: "has", sig: "(text: string, path: string) -> bool", doc: "true if the path is in the TOML text", call: has },
+        NativeFn { name: "getString", sig: "(text: string, path: string, fallback: string) -> string", doc: "the text at the path, or the fallback if the path is not there", call: get_string },
+        NativeFn { name: "getInt", sig: "(text: string, path: string, fallback: int) -> int", doc: "the whole number at the path, or the fallback", call: get_int },
+        NativeFn { name: "getFloat", sig: "(text: string, path: string, fallback: float) -> float", doc: "the number at the path (a whole number counts too), or the fallback", call: get_float },
+        NativeFn { name: "getBool", sig: "(text: string, path: string, fallback: bool) -> bool", doc: "the true or false at the path, or the fallback", call: get_bool },
     ],
 };
 
