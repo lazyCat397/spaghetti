@@ -34,7 +34,7 @@ print(10 |> double() |> add(5))
 
 ## Documentation
 
-- [**A Taste of Spaghetti**](docs/book%20(sketch)/README.md): a guided path through the language, from the first program to modules and the JIT. Start here if you are new.
+- [**A Taste of Spaghetti**](docs/book-sketch/README.md): a guided path through the language, from the first program to modules and the JIT. Start here if you are new.
 - [**Language reference**](docs/about/): functions and lambdas, collections, structs and enums, modules and optionals.
 - [**Standard library**](docs/standard-lib/): numbers, text, maps and lists, data and files, errors, system and time.
 - [**Installation and tools**](docs/installation/tools.md): the `spg` command, the formatter, the language server and the editor.
