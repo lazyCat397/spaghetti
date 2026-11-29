@@ -1,14 +1,14 @@
 public struct Vec {
-    x: int,
-    y: int
+    public x: int,
+    public y: int
 
-    fn len2() -> int {
+    public fn len2() -> int {
         return me.x * me.x + me.y * me.y
     }
-    fn add(o: Vec) -> Vec {
+    public fn add(o: Vec) -> Vec {
         return Vec { x: me.x + o.x, y: me.y + o.y }
     }
-    fn bump() {
+    public fn bump() {
         me.x += 1
         me.y += 1
     }
@@ -18,9 +18,9 @@ public fn makeVec(a: int, b: int) -> Vec {
 }
 // a private struct with a method: importers never see the struct, but get its values
 struct Hidden {
-    n: int
+    public n: int
 
-    fn twice() -> int {
+    public fn twice() -> int {
         return me.n * 2
     }
 }

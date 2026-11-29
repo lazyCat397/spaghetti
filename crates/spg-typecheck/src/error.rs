@@ -250,6 +250,10 @@ pub enum TypeError {
     NoSuchNativeMethod { found: Ty, method: String, pos: Pos },
     /// `"x".tag()` where `tag` is a method of this type declared in another file without `public`
     ValueMethodNotVisible { type_name: String, method: String, pos: Pos },
+    /// `p.age` on a struct declared in another file, where `age` is not `public`
+    StructFieldPrivate { struct_name: String, field: String, pos: Pos },
+    /// `p.tag()` on a struct declared in another file, where `tag` is not `public`
+    StructMethodPrivate { struct_name: String, method: String, pos: Pos },
     /// `f(cor: "azul")` where `f` is a builtin, a lambda or a value: named args need a declared `fn`
     NamedArgNotAllowed { name: String, pos: Pos },
     /// `x.int()` on `x: int or string`: a string member has no implicit conversion to int (it needs parsing)
@@ -358,6 +362,8 @@ impl TypeError {
             | TypeError::MethodNotCalled { pos, .. }
             | TypeError::NoSuchNativeMethod { pos, .. }
             | TypeError::ValueMethodNotVisible { pos, .. }
+            | TypeError::StructFieldPrivate { pos, .. }
+            | TypeError::StructMethodPrivate { pos, .. }
             | TypeError::NamedArgNotAllowed { pos, .. }
             | TypeError::UnknownArgument { pos, .. }
             | TypeError::UnionConversion { pos, .. }
@@ -790,6 +796,14 @@ impl TypeError {
                 f, "{}'{}' is a method of {} declared in another file, and it is not exported: add 'public' in front of its declaration to call it from here",
                 self.location(), method, type_name
             ),
+            TypeError::StructFieldPrivate { struct_name, field, .. } => write!(
+                f, "{}'{}' is a field of {} declared in another file, and it is not public: put 'public' in front of the field in its struct",
+                self.location(), field, struct_name
+            ),
+            TypeError::StructMethodPrivate { struct_name, method, .. } => write!(
+                f, "{}'{}' belongs to {}, is declared in another file, and is not public: put 'public' in front of its declaration",
+                self.location(), method, struct_name
+            ),
             TypeError::NoSuchNativeMethod { found, method, .. } => match found {
                 Ty::Int | Ty::Float => write!(
                     f, "{}type {} has no method '{}': its methods are the @math and @into functions that take it first (x.abs() is @math.abs(x))",
@@ -867,6 +881,8 @@ impl TypeError {
             | TypeError::NoSuchMethod { .. }
             | TypeError::NoSuchNativeMethod { .. }
             | TypeError::ValueMethodNotVisible { .. }
+            | TypeError::StructFieldPrivate { .. }
+            | TypeError::StructMethodPrivate { .. }
             | TypeError::UnknownArgument { .. }
             | TypeError::NamedArgNotAllowed { .. }
             | TypeError::DuplicateArgument { .. }
@@ -1200,6 +1216,8 @@ impl TypeError {
             TypeError::CatchNotString { .. } => "E0071",
             TypeError::NoSuchNativeMethod { .. } => "E0072",
             TypeError::ValueMethodNotVisible { .. } => "E0073",
+            TypeError::StructFieldPrivate { .. } => "E0094",
+            TypeError::StructMethodPrivate { .. } => "E0095",
             TypeError::NamedArgNotAllowed { .. } => "E0074",
             TypeError::UnionConversion { .. } => "E0075",
             TypeError::UnionConversionNeedsName { .. } => "E0076",
@@ -1277,6 +1295,8 @@ impl TypeError {
             TypeError::CatchNotString { .. } => "a catch receives the thrown message, which is a string".to_string(),
             TypeError::NoSuchNativeMethod { found, method, .. } => format!("{} has no method '{}'", found, method),
             TypeError::ValueMethodNotVisible { .. } => "this method is only visible in the file that declares it".to_string(),
+            TypeError::StructFieldPrivate { .. } => "this field is private to the file that declares its struct".to_string(),
+            TypeError::StructMethodPrivate { .. } => "this method is private to the file that declares its struct".to_string(),
             TypeError::NamedArgNotAllowed { .. } => "this function does not name its parameters".to_string(),
             TypeError::UnionConversion { target, member, var, .. } => {
                 format!("'{}' may hold a {}, which can't become a {}", var, member, target)
@@ -1427,6 +1447,8 @@ impl TypeError {
             TypeError::CatchNotString { .. } => vec!["catch the message into a string variable".to_string()],
             TypeError::NoSuchNativeMethod { .. } => vec!["check the spelling of the method".to_string()],
             TypeError::ValueMethodNotVisible { method, .. } => vec![format!("call '{}' from the file that declares it", method)],
+            TypeError::StructFieldPrivate { field, .. } => vec![format!("make '{}' public in its struct, or build the value with a public constructor", field)],
+            TypeError::StructMethodPrivate { method, .. } => vec![format!("make '{}' public where it is declared, or call it from the file that declares it", method)],
             TypeError::NamedArgNotAllowed { .. } => vec!["pass the argument by position, without the 'name:'".to_string()],
             TypeError::UnionConversion { var, .. } => vec![format!("check which member '{}' holds first, with when", var)],
             TypeError::UnionConversionNeedsName { .. } => vec!["store the value in a variable first, then convert it".to_string()],

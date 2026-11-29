@@ -1,9 +1,9 @@
 attach #ps
 
 public struct Hour {
-    hour: int,
-    minute: int,
-    second: int
+    public hour: int,
+    public minute: int,
+    public second: int
 }
 
 // Used when the system offset cannot be read (e.g. no PowerShell).

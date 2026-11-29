@@ -1,5 +1,5 @@
 public fn helper() -> int { return 1 }
 public fn onlyA() -> int { return 10 }
 public enum Mode { Fast, Slow }
-public struct Box { v: int }
+public struct Box { public v: int }
 fn hidden() -> int { return 99 }

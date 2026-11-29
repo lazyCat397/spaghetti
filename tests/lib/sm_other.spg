@@ -1,8 +1,8 @@
 // a DIFFERENT struct that is also called Vec, with a method of the same name as sm_vec's
 public struct Vec {
-    tag: string
+    public tag: string
 
-    fn len2() -> string {
+    public fn len2() -> string {
         return "other:" + me.tag
     }
 }

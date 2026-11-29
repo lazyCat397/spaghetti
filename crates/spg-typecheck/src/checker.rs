@@ -193,6 +193,8 @@ pub struct Checker {
     /// syntax (even though today's `Name { field: value }` is
     /// checked by name, not position). future problems, future us.
     struct_defs: HashMap<String, Vec<Param>>,
+    /// the file that declares each struct: a field or method of another file needs `public`
+    struct_files: HashMap<String, Option<String>>,
     /// structs with `guard` blocks: every write to them is wrapped (see `wrap_guarded_write`)
     guarded_structs: std::collections::HashSet<String>,
     /// positions of struct literals already wrapped in `Name.__check(...)`, so the
@@ -363,6 +365,7 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
         functions: HashMap::new(),
         value_methods: HashMap::new(),
         struct_defs: HashMap::new(),
+        struct_files: HashMap::new(),
         guarded_structs: std::collections::HashSet::new(),
         guard_literals: std::collections::HashSet::new(),
         guard_body_of: None,
@@ -499,7 +502,11 @@ impl Checker {
                 // module resolver already yells about duplicate names)
                 // a generic struct is registered per instance, when it is used
                 Stmt::StructDecl { type_params, .. } if !type_params.is_empty() => {}
-                Stmt::StructDecl { name, fields, guarded, namespace, snapshot, .. } => {
+                Stmt::StructDecl { name, fields, guarded, namespace, snapshot, pos, .. } => {
+                    if !*namespace {
+                        // a namespace is not a struct: its members are checked as namespace members
+                        self.struct_files.insert(name.clone(), pos.file.clone());
+                    }
                     for field in fields.iter() {
                         let _ = resolve_type_expr(&field.type_ann);
                     }
@@ -870,6 +877,36 @@ impl Checker {
     }
 
     /// a namespace member used from another file must be exported. `Some((namespace, member))` when it is not
+    /// the struct is declared in a different file than the code at `pos`
+    fn struct_in_other_file(&self, struct_name: &str, pos: &p::Pos) -> bool {
+        match self.struct_files.get(struct_name) {
+            Some(file) => *file != pos.file,
+            None => false,
+        }
+    }
+
+    /// `Type.method` is declared in another file and is not `public`
+    fn struct_method_private(&self, type_name: &str, method: &str, pos: &p::Pos) -> bool {
+        matches!(
+            self.member_visibility.get(&format!("{}.{}", type_name, method)),
+            Some((false, file)) if *file != pos.file
+        ) && self.struct_files.contains_key(type_name)
+    }
+
+    /// `Type.new` (an associated function) declared in another file without `public`
+    fn struct_static_private(&self, full: &str, pos: &p::Pos) -> Option<(String, String)> {
+        let (ty, member) = full.rsplit_once('.')?;
+        if !self.struct_files.contains_key(ty) {
+            return None;
+        }
+        match self.member_visibility.get(full) {
+            Some((false, file)) if *file != pos.file => {
+                Some((spg_parser::ast::display_name(ty).to_string(), spg_parser::ast::display_name(member).to_string()))
+            }
+            _ => None,
+        }
+    }
+
     fn namespace_private(&self, full: &str, pos: &p::Pos) -> Option<(String, String)> {
         let (ns, member) = full.rsplit_once('.')?;
         if !self.namespace_names.contains(ns) {
@@ -1507,6 +1544,10 @@ impl Checker {
                     });
                     return None;
                 }
+                if let Some((struct_name, method)) = self.struct_static_private(&full, pos) {
+                    self.errors.push(TypeError::StructMethodPrivate { struct_name, method, pos: pos.clone() });
+                    return None;
+                }
                 if let Some((namespace, member)) = self.namespace_private(&full, pos) {
                     self.errors.push(TypeError::NamespaceMemberPrivate { namespace, member, pos: pos.clone() });
                     return None;
@@ -1543,6 +1584,17 @@ impl Checker {
                 self.errors.push(TypeError::AssociatedCalledOnValue {
                     type_name: type_name.clone(),
                     name: method.to_string(),
+                    pos: pos.clone(),
+                });
+                return None;
+            }
+        }
+        // a struct method of another file is callable only when it is `public`
+        if let Ty::Named(type_name) = typed_object.ty() {
+            if self.struct_method_private(type_name, method, pos) {
+                self.errors.push(TypeError::StructMethodPrivate {
+                    struct_name: type_name.clone(),
+                    method: method.to_string(),
                     pos: pos.clone(),
                 });
                 return None;
@@ -4558,6 +4610,20 @@ impl Checker {
                     given.insert(field_name.clone(), typed_value);
                 }
 
+                // a struct from another file takes values only for its public fields. a private
+                // field is left out and filled by its default; naming one is an error
+                if self.struct_in_other_file(name, pos) {
+                    for field in &struct_fields {
+                        if !field.public && given.contains_key(&field.name) {
+                            self.errors.push(TypeError::StructFieldPrivate {
+                                struct_name: name.clone(),
+                                field: field.name.clone(),
+                                pos: pos.clone(),
+                            });
+                        }
+                    }
+                }
+
                 // a field left out takes its default literal. the literal is checked here,
                 // at every construction, so each struct value gets its own copy
                 for field in &struct_fields {
@@ -4609,6 +4675,10 @@ impl Checker {
                     let full = format!("{}.{}", ns, field);
                     if self.lookup_var(ns).is_none() && self.is_type_name(ns) {
                         // a private member of a namespace declared in another file, read as a value
+                        if let Some((struct_name, method)) = self.struct_static_private(&full, pos) {
+                            self.errors.push(TypeError::StructMethodPrivate { struct_name, method, pos: pos.clone() });
+                            return None;
+                        }
                         if let Some((namespace, member)) = self.namespace_private(&full, pos) {
                             self.errors.push(TypeError::NamespaceMemberPrivate { namespace, member, pos: pos.clone() });
                             return None;
@@ -4806,7 +4876,7 @@ impl Checker {
         };
 
         let struct_fields = match self.struct_defs.get(&struct_name) {
-            Some(f) => f,
+            Some(f) => f.clone(),
             None => {
                 self.errors.push(TypeError::NoSuchField {
                     struct_name: struct_name.clone(),
@@ -4829,6 +4899,14 @@ impl Checker {
         }
 
         match struct_fields.iter().find(|p| p.name == field) {
+            Some(p) if !p.public && self.struct_in_other_file(&struct_name, pos) => {
+                self.errors.push(TypeError::StructFieldPrivate {
+                    struct_name,
+                    field: field.to_string(),
+                    pos: pos.clone(),
+                });
+                None
+            }
             Some(p) => {
                 let field_ty = resolve_type_expr(&p.type_ann);
                 Some((struct_name, field_ty))

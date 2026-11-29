@@ -1,4 +1,4 @@
-public struct Item { name: string, qty: int }
+public struct Item { public name: string, public qty: int }
 public enum Kind { Tool, Food }
 public fn stock() -> map<string, Item> {
     return ["saw": Item { name: "saw", qty: 2 }]

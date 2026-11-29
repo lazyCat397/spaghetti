@@ -14,7 +14,7 @@ pub static MODULE: NativeModule = NativeModule {
     kind: Kind::Attach,
     name: "http",
     doc: "web requests (attach #http)",
-    structs: &["struct HttpResponse {\n    status: int,\n    headers: map<string, string>,\n    body: string\n}\n"],
+    structs: &["struct HttpResponse {\n    public status: int,\n    public headers: map<string, string>,\n    public body: string\n}\n"],
     objects: &[],
     functions: &[
         NativeFn { name: "get", sig: "(string) -> HttpResponse", doc: GET_DOC, call: get },

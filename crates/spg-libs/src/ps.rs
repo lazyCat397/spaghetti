@@ -12,7 +12,7 @@ pub static MODULE: NativeModule = NativeModule {
     kind: Kind::Attach,
     name: "ps",
     doc: "PowerShell (attach #ps)",
-    structs: &["struct PsResult {\n    success: bool,\n    code: int,\n    output: string,\n    error: string\n}\n"],
+    structs: &["struct PsResult {\n    public success: bool,\n    public code: int,\n    public output: string,\n    public error: string\n}\n"],
     objects: &[],
     functions: &[
         NativeFn { name: "run", sig: "(string) -> PsResult", doc: "run a PowerShell command. gives back a PsResult", call: run },

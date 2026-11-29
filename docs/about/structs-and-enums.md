@@ -108,6 +108,77 @@ print(a == Point { x: 9, y: 2 })    // false
 print(p)   // Point { x: 110, y: 0 }
 ```
 
+## Visibility across files
+
+Fields and methods are **private by default**. Inside the file that declares a struct, everything is visible. From another file, only what is marked `public` can be used. Put `public` in front of the struct, and in front of each field and method that other files need:
+
+```javascript
+// models.spg
+public struct Person {
+    public name: string,
+    age: int = 0,
+    alive: bool = true,
+
+    public fn greet() -> string {
+        return "hi, ${me.name}"
+    }
+}
+```
+
+```javascript
+// main.spg
+use (Person) from "./models.spg"
+
+let john = Person { name: "John" }
+print(john.name)       // public: fine
+print(john.greet())    // public: fine
+print(john.age)        // error: 'age' is a field of Person declared in another file, and it is not public
+```
+
+### Creating a struct from another file
+
+The usual way to create a struct from another file is a literal. It can set only the public fields. Each private field that is left out takes its default value, so `Person { name: "John" }` works above because `age` and `alive` have defaults.
+
+A literal that names a private field is an error, and so is a private field without a default that is left out. For those cases, write a public associated function next to the struct, and call it:
+
+```javascript
+// models.spg
+public struct Token {
+    public kind: string,
+    secret: string
+}
+
+public fn Token.new(kind: string) -> Token {
+    return Token { kind: kind, secret: "generated" }
+}
+```
+
+```javascript
+// main.spg
+use (Token) from "./models.spg"
+
+let t = Token.new("admin")
+print(t.kind)   // admin
+```
+
+The function is the path for logic: a value that is checked, generated or computed from its arguments. Defaults cover the rest.
+
+### Default values for fields
+
+A field can have a default value, written with `=` after its type. It must be a literal: an `int`, `float`, `string` or `bool`. The default is used when a literal leaves that field out, and each value gets its own copy:
+
+```javascript
+struct Config {
+    width: int = 800,
+    title: string = "app"
+}
+
+let c = Config { title: "game" }
+print(c.width)   // 800
+```
+
+A default must fit its field's type. In a generic struct, the literal must fit the type the struct is used with, and a default written as `T` cannot be a literal of one specific type: `value: T = 0` is an error for `Box<float>`, because `0` is an `int`.
+
 ## Methods
 
 A method is a function written inside the struct body. Call it with a dot:
@@ -556,3 +627,4 @@ Note that `.value` is the way to get the stored value. `@into.int(c)` does not w
 - Enums have no methods of their own. Use associated functions for helpers that belong to the type.
 - Methods live inside the struct body. Associated functions live at the top level.
 - Two variants can share a value, but not a name.
+- A generic struct such as `Box<T>` does not work through `use` yet: a value of it, imported from another file, gives no output for its fields. Use generic structs in the file that declares them. Their privacy is not checked across files either.

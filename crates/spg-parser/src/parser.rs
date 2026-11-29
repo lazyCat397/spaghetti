@@ -901,7 +901,7 @@ impl Parser {
         self.expect(TokenKind::RParen, "')'")?;
         match decl {
             Stmt::FunctionDecl { name, type_params, mut params, return_type, body, exported, pos: fpos } => {
-                params.insert(0, Param { name: "me".to_string(), type_ann, default: None });
+                params.insert(0, Param { name: "me".to_string(), type_ann, default: None, public: false });
                 Ok(Stmt::FunctionDecl {
                     name: format!("{}.{}", ty, name),
                     type_params,
@@ -1099,18 +1099,33 @@ impl Parser {
         let mut methods: Vec<Stmt> = Vec::new();
         let mut guards: Vec<GuardSpec> = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            // `public` in front of a field or a method makes it visible from other files
+            let is_public = self.match_kind(&TokenKind::Public);
             if self.check(&TokenKind::Function) {
-                methods.push(self.parse_method(&name, exported)?);
+                methods.push(self.parse_method(&name, is_public)?);
                 self.match_kind(&TokenKind::Comma);
             } else if self.check(&TokenKind::Guard) {
+                if is_public {
+                    let gpos = self.peek_pos();
+                    return Err(ParseError::Unexpected {
+                        expected: "a field or a method after 'public' (a guard is never public)".to_string(),
+                        found: TokenKind::Guard,
+                        line: gpos.line,
+                        col: gpos.col,
+                    });
+                }
                 guards.push(self.parse_guard()?);
                 self.match_kind(&TokenKind::Comma);
             } else {
-                fields.push(self.parse_param(true)?); // a field may have a literal default: `age: u8 = 0`
+                // a field may have a literal default: `age: u8 = 0`
+                let mut field = self.parse_param(true)?;
+                field.public = is_public;
+                fields.push(field);
                 if !self.match_kind(&TokenKind::Comma)
                     && !self.check(&TokenKind::RBrace)
                     && !self.check(&TokenKind::Function)
                     && !self.check(&TokenKind::Guard)
+                    && !self.check(&TokenKind::Public)
                 {
                     break; // the `expect` below reports the missing ',' or '}'
                 }
@@ -1312,7 +1327,7 @@ impl Parser {
                 })
             }
             Stmt::FunctionDecl { name, type_params, mut params, return_type, body, exported, pos } => {
-                params.insert(0, Param { name: "me".to_string(), type_ann: TypeExpr::Named(struct_name.to_string()), default: None });
+                params.insert(0, Param { name: "me".to_string(), type_ann: TypeExpr::Named(struct_name.to_string()), default: None, public: false });
                 Ok(Stmt::FunctionDecl {
                     name: format!("{}.{}", struct_name, name),
                     type_params,
@@ -1348,7 +1363,7 @@ impl Parser {
         } else {
             None
         };
-        Ok(Param { name, type_ann, default })
+        Ok(Param { name, type_ann, default, public: false })
     }
 
     /// the value of `n: int = <value>`: an int, float, string or bool literal,

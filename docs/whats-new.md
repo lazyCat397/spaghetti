@@ -3,6 +3,37 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Struct visibility and field defaults
+
+**Breaking: struct fields and methods are private by default.** Before, every field of a struct could be used from another file. Now, a field or method is visible from another file only when it is marked `public`, the same rule namespaces already follow. A struct from another file also needs `public` on the struct itself.
+
+```javascript
+// before: every field was visible
+struct Person {
+    name: string,
+    age: int
+}
+
+// now: marked fields are visible from other files
+public struct Person {
+    public name: string,
+    age: int = 0
+}
+```
+
+Code that read a private field, or built a struct from another file with a private field named, now gets an error that says what to add. The error codes are E0094 for a field and E0095 for a method or an associated function. For the common case, a literal from another file still works: `Person { name: "John" }` is valid when every private field left out has a default. For the rest, call a public associated function such as `Person.new(...)`. See [Visibility across files](about/structs-and-enums.md#visibility-across-files).
+
+**Default values for fields.** A field can have a literal default, written with `=`. The default is used when a literal leaves the field out. See [Default values for fields](about/structs-and-enums.md#default-values-for-fields).
+
+```javascript
+struct Config {
+    width: int = 800,
+    title: string = "app"
+}
+
+print(Config { title: "game" }.width)   // 800
+```
+
 ## Lambdas share variables, named arguments, generic structs
 
 **Breaking: lambdas share captured variables.** Before, a lambda copied the variables it read, and it could not assign to them. Now it shares them, and it can assign. Code that relied on the copy will see the new value.

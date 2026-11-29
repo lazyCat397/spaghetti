@@ -540,6 +540,8 @@ pub struct Param {
     /// only literals (`10`, `-1.5`, `"x"`, `true`), so the value needs no scope
     /// of its own. only named functions and methods may have one.
     pub default: Option<Expr>,
+    /// `public` in front of a struct field: visible from other files. always false for parameters
+    pub public: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

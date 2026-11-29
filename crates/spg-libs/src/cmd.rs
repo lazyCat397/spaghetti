@@ -19,7 +19,7 @@ pub static MODULE: NativeModule = NativeModule {
     kind: Kind::Attach,
     name: "cmd",
     doc: "run another program and get its code and output, check it exists (attach #cmd)",
-    structs: &["struct CmdResult {\n    success: bool,\n    code: int,\n    output: string,\n    error: string\n}\n"],
+    structs: &["struct CmdResult {\n    public success: bool,\n    public code: int,\n    public output: string,\n    public error: string\n}\n"],
     objects: &[],
     functions: &[
         NativeFn { name: "run", sig: "(string, array<string>) -> CmdResult", doc: "run a program with its arguments and wait for it. code -1 means it was stopped by a signal", call: run },
