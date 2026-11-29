@@ -22,10 +22,10 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &["struct CmdResult {\n    public success: bool,\n    public code: int,\n    public output: string,\n    public error: string\n}\n"],
     objects: &[],
     functions: &[
-        NativeFn { name: "run", sig: "(string, array<string>) -> CmdResult", doc: "run a program with its arguments and wait for it. code -1 means it was stopped by a signal", call: run },
-        NativeFn { name: "run", sig: "(string, array<string>, int) -> CmdResult", doc: "the same, but gives up after the given number of milliseconds (an error)", call: run_with_timeout },
-        NativeFn { name: "runWith", sig: "(string, array<string>, map<string, string>) -> CmdResult", doc: "the same, with options: \"dir\" (folder to run in), \"input\" (text for its input), \"timeout\" (milliseconds), \"env.NAME\" (a variable to set)", call: run_with },
-        NativeFn { name: "exists", sig: "(string) -> bool", doc: "true if a program with that name (or path) is there to run. looks in PATH, and on Windows tries the usual extensions", call: exists },
+        NativeFn { name: "run", sig: "(program: string, args: array<string>) -> CmdResult", doc: "run a program with its arguments and wait for it. code -1 means it was stopped by a signal", call: run },
+        NativeFn { name: "run", sig: "(program: string, args: array<string>, timeout: int) -> CmdResult", doc: "the same, but gives up after the given number of milliseconds (an error)", call: run_with_timeout },
+        NativeFn { name: "runWith", sig: "(program: string, args: array<string>, options: map<string, string>) -> CmdResult", doc: "the same, with options: \"dir\" (folder to run in), \"input\" (text for its input), \"timeout\" (milliseconds), \"env.NAME\" (a variable to set)", call: run_with },
+        NativeFn { name: "exists", sig: "(program: string) -> bool", doc: "true if a program with that name (or path) is there to run. looks in PATH, and on Windows tries the usual extensions", call: exists },
     ],
 };
 

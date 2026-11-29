@@ -3,6 +3,18 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Named arguments for libraries
+
+The library functions for `cmd`, `ps` and `http` name their parameters, so you can pass them by name, in any order. Named arguments work the same way as for your own functions, and a name that the function does not declare is an error that points to it.
+
+```javascript
+attach #cmd
+
+let r = cmd.run(args: ["hello"], program: "echo")
+```
+
+Calls that pass everything by position still work. The other libraries keep positional arguments for now, and their names will come with them.
+
 ## Struct visibility and field defaults
 
 **Breaking: struct fields and methods are private by default.** Before, every field of a struct could be used from another file. Now, a field or method is visible from another file only when it is marked `public`, the same rule namespaces already follow. A struct from another file also needs `public` on the struct itself.

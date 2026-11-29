@@ -266,6 +266,45 @@ impl BuiltinId {
 /// `"(string, map<string, string>, int) -> HttpResponse"` -> its parameter types and return type.
 /// the types a native library can name: int, float, bool, string, void, array<T>, map<K, V>,
 /// or the name of one of its structs.
+/// `name: type` -> `type`. a parameter may name itself in its signature (`(url: string)`), and the
+/// name only matters for named arguments; the types never change
+fn strip_param_name(param: &str) -> &str {
+    if let Some((name, ty)) = param.split_once(':') {
+        let name = name.trim();
+        if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            return ty.trim();
+        }
+    }
+    param.trim()
+}
+
+/// the parameter names of a library signature, when every parameter has one
+pub fn sig_param_names(sig: &str) -> Option<Vec<String>> {
+    let trimmed = sig.trim();
+    let open = trimmed.find('(')?;
+    let close = matching_close(trimmed, open)?;
+    let params_text = &trimmed[open + 1..close];
+    if params_text.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    let mut names = Vec::new();
+    for param in split_top_level(params_text) {
+        let (name, _) = param.split_once(':')?;
+        names.push(name.trim().to_string());
+    }
+    Some(names)
+}
+
+/// every overload of a library function that names its parameters, in the order they are declared
+pub fn lib_named_overloads(name: &str) -> Vec<Vec<String>> {
+    spg_libs::all_functions()
+        .into_iter()
+        .filter(|(_, module, f)| format!("@{}.{}", module.name, f.name) == name)
+        .filter_map(|(_, _, f)| sig_param_names(f.sig))
+        .filter(|names| !names.is_empty())
+        .collect()
+}
+
 pub fn parse_sig(sig: &str) -> (Vec<Ty>, Ty) {
     // `(params) -> ret`: the params end at the parenthesis that closes the first one, and the
     // return type follows the arrow after it. the arrow inside a `function(..) -> T` parameter
@@ -275,12 +314,12 @@ pub fn parse_sig(sig: &str) -> (Vec<Ty>, Ty) {
         let close = matching_close(trimmed, open).expect("a library signature has a closing `)`");
         let params_text = &trimmed[open + 1..close];
         let ret = trimmed[close + 1..].trim_start().strip_prefix("->").expect("a library signature has a `->`");
-        let params = if params_text.trim().is_empty() { Vec::new() } else { split_top_level(params_text).into_iter().map(parse_ty).collect() };
+        let params = if params_text.trim().is_empty() { Vec::new() } else { split_top_level(params_text).into_iter().map(|p| parse_ty(strip_param_name(p))).collect() };
         return (params, parse_ty(ret));
     }
     let (params, ret) = sig.split_once("->").expect("a library signature has a `->`");
     let params = params.trim().trim_start_matches('(').trim_end_matches(')');
-    let params = if params.trim().is_empty() { Vec::new() } else { split_top_level(params).into_iter().map(parse_ty).collect() };
+    let params = if params.trim().is_empty() { Vec::new() } else { split_top_level(params).into_iter().map(|p| parse_ty(strip_param_name(p))).collect() };
     (params, parse_ty(ret))
 }
 

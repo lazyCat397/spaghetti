@@ -32,7 +32,15 @@ print(greet(greeting: "Hi", name: "Bruno")) // Hi, Bruno!
 
 A named argument is written as `name: value`, and it can come in any order. Positional arguments come first: `greet("Ana", greeting: "Hi")` is valid, but `greet(name: "Ana", "Hi")` is an error.
 
-Named arguments work with named functions and with methods. Builtins, lambdas and function values do not accept names, so call them by position.
+Named arguments work with named functions, with methods, and with the library functions that name their parameters, such as `cmd.run` and `http.get`:
+
+```javascript
+attach #http
+
+let r = http.get(url: "https://example.com", timeout: 5)
+```
+
+Builtins from `@` and lambdas or function values do not accept names, so call them by position. A library function that does not name its parameters is called by position too.
 
 ## Function types
 

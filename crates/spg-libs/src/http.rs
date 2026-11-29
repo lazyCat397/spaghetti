@@ -17,14 +17,14 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &["struct HttpResponse {\n    public status: int,\n    public headers: map<string, string>,\n    public body: string\n}\n"],
     objects: &[],
     functions: &[
-        NativeFn { name: "get", sig: "(string) -> HttpResponse", doc: GET_DOC, call: get },
-        NativeFn { name: "get", sig: "(string, int) -> HttpResponse", doc: GET_DOC, call: get },
-        NativeFn { name: "get", sig: "(string, map<string, string>) -> HttpResponse", doc: GET_DOC, call: get },
-        NativeFn { name: "get", sig: "(string, map<string, string>, int) -> HttpResponse", doc: GET_DOC, call: get },
-        NativeFn { name: "post", sig: "(string, string) -> HttpResponse", doc: POST_DOC, call: post },
-        NativeFn { name: "post", sig: "(string, string, int) -> HttpResponse", doc: POST_DOC, call: post },
-        NativeFn { name: "post", sig: "(string, string, map<string, string>) -> HttpResponse", doc: POST_DOC, call: post },
-        NativeFn { name: "post", sig: "(string, string, map<string, string>, int) -> HttpResponse", doc: POST_DOC, call: post },
+        NativeFn { name: "get", sig: "(url: string) -> HttpResponse", doc: GET_DOC, call: get },
+        NativeFn { name: "get", sig: "(url: string, timeout: int) -> HttpResponse", doc: GET_DOC, call: get },
+        NativeFn { name: "get", sig: "(url: string, headers: map<string, string>) -> HttpResponse", doc: GET_DOC, call: get },
+        NativeFn { name: "get", sig: "(url: string, headers: map<string, string>, timeout: int) -> HttpResponse", doc: GET_DOC, call: get },
+        NativeFn { name: "post", sig: "(url: string, body: string) -> HttpResponse", doc: POST_DOC, call: post },
+        NativeFn { name: "post", sig: "(url: string, body: string, timeout: int) -> HttpResponse", doc: POST_DOC, call: post },
+        NativeFn { name: "post", sig: "(url: string, body: string, headers: map<string, string>) -> HttpResponse", doc: POST_DOC, call: post },
+        NativeFn { name: "post", sig: "(url: string, body: string, headers: map<string, string>, timeout: int) -> HttpResponse", doc: POST_DOC, call: post },
     ],
 };
 

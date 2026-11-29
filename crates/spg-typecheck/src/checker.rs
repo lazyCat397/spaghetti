@@ -4431,7 +4431,62 @@ impl Checker {
                 // named args of a declared fn: reorder into parameter order first. builtins and
                 // undefined names keep their args as they are (the arm in check_expr reports them)
                 let ordered: Vec<Expr>;
-                let args: &[Expr] = if args.iter().any(|a| matches!(a, Expr::NamedArg { .. })) && !builtin_signatures().contains_key(&name) {
+                let has_named = args.iter().any(|a| matches!(a, Expr::NamedArg { .. }));
+                let args: &[Expr] = if has_named && name.starts_with('@') && builtin_signatures().contains_key(&name) {
+                    // a library function that names its parameters: reorder by the overload whose names match
+                    let overloads = crate::builtins::lib_named_overloads(&name);
+                    if overloads.is_empty() {
+                        args // no names declared: the arm in check_expr reports the named args
+                    } else {
+                        let fits = overloads.iter().find(|names| {
+                            names.len() == args.len()
+                                && args.iter().all(|a| match a {
+                                    Expr::NamedArg { name: n, .. } => names.contains(n),
+                                    _ => true,
+                                })
+                        });
+                        match fits {
+                            Some(names) => {
+                                let params: Vec<Param> = names
+                                    .iter()
+                                    .map(|n| Param {
+                                        name: n.clone(),
+                                        type_ann: TypeExpr::Named("any".to_string()),
+                                        default: None,
+                                        public: false,
+                                    })
+                                    .collect();
+                                ordered = self.order_named_args(&name, &params, args, pos)?;
+                                &ordered
+                            }
+                            None => {
+                                // a name that no overload declares is the clearer report; otherwise the count is wrong
+                                let unknown = args.iter().find_map(|a| match a {
+                                    Expr::NamedArg { name: n, pos: apos, .. }
+                                        if !overloads.iter().any(|names| names.contains(n)) =>
+                                    {
+                                        Some((n.clone(), apos.clone()))
+                                    }
+                                    _ => None,
+                                });
+                                match unknown {
+                                    Some((arg_name, apos)) => self.errors.push(TypeError::UnknownArgument {
+                                        function: name.clone(),
+                                        name: arg_name,
+                                        pos: apos,
+                                    }),
+                                    None => self.errors.push(TypeError::ArityMismatch {
+                                        function_name: name.clone(),
+                                        expected: overloads[0].len(),
+                                        found: args.len(),
+                                        pos: pos.clone(),
+                                    }),
+                                }
+                                return None;
+                            }
+                        }
+                    }
+                } else if has_named && !builtin_signatures().contains_key(&name) {
                     match self.functions.get(&name).map(|sig| sig.params.clone()) {
                         Some(params) => {
                             ordered = self.order_named_args(&name, &params, args, pos)?;
