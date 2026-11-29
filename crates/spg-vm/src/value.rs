@@ -471,7 +471,8 @@ fn write_value(f: &mut fmt::Formatter<'_>, v: &Value, float: fn(f64) -> String, 
         }),
         Value::Struct(s) => {
             let (def, values) = &*s.borrow();
-            write!(f, "{} {{ ", def.name)?;
+            // a struct of another file is named `file#hash::Name` inside; the program knows it as `Name`
+            write!(f, "{} {{ ", spg_parser::ast::display_name(&def.name))?;
             for (i, (name, value)) in def.field_names.iter().zip(values.iter()).enumerate() {
                 if i > 0 {
                     write!(f, ", ")?;
