@@ -4558,6 +4558,19 @@ impl Checker {
                     given.insert(field_name.clone(), typed_value);
                 }
 
+                // a field left out takes its default literal. the literal is checked here,
+                // at every construction, so each struct value gets its own copy
+                for field in &struct_fields {
+                    if given.contains_key(&field.name) {
+                        continue;
+                    }
+                    if let Some(default) = &field.default {
+                        let expected_ty = resolve_type_expr(&field.type_ann);
+                        let typed_default = self.check_expr_expecting(default, Some(&expected_ty))?;
+                        given.insert(field.name.clone(), typed_default);
+                    }
+                }
+
                 let missing: Vec<String> =
                     struct_fields.iter().map(|p| p.name.clone()).filter(|n| !given.contains_key(n)).collect();
                 if !missing.is_empty() {

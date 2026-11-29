@@ -1106,7 +1106,7 @@ impl Parser {
                 guards.push(self.parse_guard()?);
                 self.match_kind(&TokenKind::Comma);
             } else {
-                fields.push(self.parse_param(false)?);
+                fields.push(self.parse_param(true)?); // a field may have a literal default: `age: u8 = 0`
                 if !self.match_kind(&TokenKind::Comma)
                     && !self.check(&TokenKind::RBrace)
                     && !self.check(&TokenKind::Function)
