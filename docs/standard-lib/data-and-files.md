@@ -91,7 +91,7 @@ Some systems do not record when a file was created, so Spaghetti does not offer 
 print(@file.isDir("data/deep/inside"))   // true
 ```
 
-**`@file.copy(from, to)`** copies a file. It does not copy folders.
+**`@file.copy(from, to)`** copies a file. It does not copy folders. With names, the parameters are `source` and `target`, because `from` is a keyword: `@file.copy(source: "a.txt", target: "b.txt")`.
 
 **`@file.rename(from, to)`** moves or renames a file or folder.
 

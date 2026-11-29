@@ -33,6 +33,12 @@ win.background = ui.hex("#1e1e28")
 
 The window has `width` and `height` fields, which are whole numbers.
 
+Parameters can be given by name, in any order. The names are the ones in the signatures on this page:
+
+```javascript
+let box = win.rect(x: 20.0, y: 20.0, width: 80.0, height: 40.0, color: ui.hex(text: "#ff3300"))
+```
+
 ## Shapes
 
 A shape is a rectangle, an ellipse, a line or a polygon. Each one is created on the window and returned as an object you can change:
