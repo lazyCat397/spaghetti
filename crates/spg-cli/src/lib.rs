@@ -194,16 +194,15 @@ fn run_cmd(args: &[String], execute: bool) -> i32 {
     if spec.no_jit {
         jit = false;
     }
-    let friendly = spec.friendly_terminal;
     let strict = spec.strict;
 
-    let bytecode = match build(std::path::Path::new(file), optimize, friendly, strict) {
+    let bytecode = match build(std::path::Path::new(file), optimize, strict) {
         Ok(b) => b,
         Err(code) => return code,
     };
     // native code is generated from the plain (unfused) bytecode, which is what spg-jit understands.
     // the VM keeps running the optimized program
-    let plain = match build(std::path::Path::new(file), false, friendly, strict) {
+    let plain = match build(std::path::Path::new(file), false, strict) {
         Ok(b) => b,
         Err(code) => return code,
     };
@@ -219,7 +218,6 @@ fn run_cmd(args: &[String], execute: bool) -> i32 {
 /// runs a compiled program: the `--dump-bytecode` listing, the program's
 /// args, the `#>` timeout, and the error report with its stack trace
 fn execute_program(bytecode: &Program, spec: &spg_lexer::FileSpec, program_args: Vec<String>, show_time: bool, dump_bytecode: bool, native_src: Option<&Program>, jit_report: bool) -> i32 {
-    let friendly = spec.friendly_terminal;
     let strict = spec.strict;
 
     if dump_bytecode {
@@ -247,7 +245,7 @@ fn execute_program(bytecode: &Program, spec: &spg_lexer::FileSpec, program_args:
         spg_vm::seed_random(seed);
     }
     if let Some(ms) = spec.timeout_ms {
-        start_watchdog(ms, friendly);
+        start_watchdog(ms);
     }
     let mut vm = Vm::new(bytecode);
     // why native code is missing, when it is: shown by --jit-report
@@ -318,17 +316,12 @@ fn execute_program(bytecode: &Program, spec: &spg_lexer::FileSpec, program_args:
         if let spg_vm::RuntimeError::Exit { code } = e {
             return if code == 0 && tests_failed { 1 } else { code };
         }
-        if friendly {
-            eprintln!("error: {}", e.friendly());
-            print_trace(vm.take_trace());
-        } else {
-            let trace = vm.take_trace();
-            match trace.0.first().and_then(|frame| runtime_diagnostic(&e, frame)) {
-                Some(diagnostic) => eprintln!("{}\n", diagnostic),
-                None => eprintln!("runtime error: {}", e),
-            }
-            print_trace(trace);
+        let trace = vm.take_trace();
+        match trace.0.first().and_then(|frame| runtime_diagnostic(&e, frame)) {
+            Some(diagnostic) => eprintln!("{}\n", diagnostic),
+            None => eprintln!("runtime error: {}", e),
         }
+        print_trace(trace);
         return 1;
     }
     if show_time {
@@ -496,7 +489,7 @@ fn build_cmd(args: &[String]) -> i32 {
         .ok()
         .and_then(|src| spg_lexer::read_file_spec(&src).ok())
         .unwrap_or_default();
-    if let Err(code) = build(path, true, spec.friendly_terminal, spec.strict) {
+    if let Err(code) = build(path, true, spec.strict) {
         return code;
     }
 
@@ -615,15 +608,11 @@ fn run_bundle(bundle: bundle::Bundle, args: &[String]) -> i32 {
         let program = match spg_modules::resolve_with(&bundle.entry(), &bundle.overlay()) {
             Ok(program) => program,
             Err(e) => {
-                if spec.friendly_terminal {
-                    eprintln!("error: {}", e.friendly());
-                } else {
-                    eprintln!("error: {}", e);
-                }
+                eprintln!("error: {}", e);
                 return Err(1);
             }
         };
-        compile_resolved(program, optimize, spec.friendly_terminal, spec.strict)
+        compile_resolved(program, optimize, spec.strict)
     };
     let bytecode = match compile(true) {
         Ok(bytecode) => bytecode,
@@ -643,35 +632,28 @@ const VM_STACK_BYTES: usize = 1 << 30;
 /// run for `ms` ms. it's a thread, not a check inside the VM, so it
 /// also cuts a `time.sleep` or a blocked `readLine`. exit code 124, like
 /// the Unix `timeout` command. stolen with love.
-fn start_watchdog(ms: u64, friendly: bool) {
+fn start_watchdog(ms: u64) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(ms));
         // never blocks, even if the VM is holding the output lock
         spg_vm::flush_stdout_in_panic();
-        if friendly {
-            let fact = format!("the program ran for more than {} ms and was stopped", ms);
-            eprintln!("error: {}", spg_lexer::friendly_sentence(&fact, spg_lexer::HINT_TIMEOUT));
-        } else {
-            eprintln!("runtime error: timeout: the program ran for more than {} ms", ms);
-        }
+        eprintln!("runtime error: timeout: the program ran for more than {} ms", ms);
         std::process::exit(124);
     });
 }
 
-fn build(path: &std::path::Path, optimize: bool, friendly: bool, strict: bool) -> Result<Program, i32> {
+fn build(path: &std::path::Path, optimize: bool, strict: bool) -> Result<Program, i32> {
     // resolves the entry file AND everything it imports into a single
     // merged program. lexing/parsing of every file happens in there
     let program = spg_modules::resolve(path).map_err(|e| {
-        if friendly {
-            eprintln!("error: {}", e.friendly());
-        } else if let Some(diagnostic) = show_syntax_error(&e) {
+        if let Some(diagnostic) = show_syntax_error(&e) {
             eprintln!("{}", diagnostic);
         } else {
             eprintln!("error: {}", e);
         }
         1
     })?;
-    compile_resolved(program, optimize, friendly, strict)
+    compile_resolved(program, optimize, strict)
 }
 
 fn print_chunk(chunk: &spg_vm::Chunk) {
@@ -824,28 +806,17 @@ fn show_syntax_error(e: &spg_modules::ModuleError) -> Option<String> {
 }
 
 /// typecheck and compile a program whose files are already resolved
-fn compile_resolved(program: spg_parser::ast::Program, optimize: bool, friendly: bool, strict: bool) -> Result<Program, i32> {
+fn compile_resolved(program: spg_parser::ast::Program, optimize: bool, strict: bool) -> Result<Program, i32> {
     let typed = spg_typecheck::type_check_with(program, strict).map_err(|errors| {
-        if friendly {
-            eprintln!("Oops! I found {} problem(s) with the types:", errors.len());
-            for e in &errors {
-                eprintln!("  {}", e.friendly_at());
-            }
-        } else {
-            eprintln!("{} type error(s) found:", errors.len());
-            for e in &errors {
-                eprintln!("{}\n", show_type_error(e));
-            }
+        eprintln!("{} type error(s) found:", errors.len());
+        for e in &errors {
+            eprintln!("{}\n", show_type_error(e));
         }
         1
     })?;
 
     spg_compiler::compile_with(typed, optimize).map_err(|e| {
-        if friendly {
-            eprintln!("error: {}", e.friendly());
-        } else {
-            eprintln!("compile error: {}", e);
-        }
+        eprintln!("compile error: {}", e);
         1
     })
 }

@@ -32,7 +32,7 @@ pub fn is_install_namespace(name: &str) -> bool {
     spg_libs::module(name).is_some_and(|m| m.kind == spg_libs::Kind::Attach)
 }
 
-/// hints for the friendly tone (`#> friendly-terminal`), one per stage
+/// hints for the error messages, one per stage
 pub const HINT_EOF: &str = "The file ends before the code is finished. Check whether a {, ( or [ was opened and never closed.";
 pub const HINT_ELSE: &str = "Add an 'else' branch, so the value exists in every case.";
 pub const HINT_SYNTAX: &str = "Check the syntax around that spot: a missing or extra symbol, or a keyword in the wrong place, is the usual cause.";

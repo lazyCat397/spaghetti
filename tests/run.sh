@@ -667,7 +667,7 @@ for f in ok/*.spg lang/*.spg ../examples/*.spg; do
 done
 
 
-# ---- file directives (#> strict / #> timeout N / #> friendly-terminal) ----
+# ---- file directives (#> strict / #> timeout N) ----
 exit124() {  # exit124 <file> <expected output before the cut> — the engine ITSELF cuts with exit 124 and the message
     if skip_nojit "err/$1"; then return 0; fi
     # (the suite's `timeout 30` also gives 124 on a hang: without the engine's message this is a FAIL)
@@ -715,8 +715,8 @@ err dir_unknown.spg             "did you mean '#> strict'?"
 err dir_misplaced.spg           'directives must come before any code'
 err dir_timeout_bad.spg         'expects just the number of milliseconds'
 err dir_duplicate.spg           "directive '#> strict' is written twice"
-err dir_friendly_lex.spg        'Oops! Unterminated string' 'Check for a missing closing quote'
-err dir_friendly_strict.spg     'Oops! I found 1 problem(s) with the types' 'Rename the inner one'
+err dir_friendly_lex.spg        'E0202' 'string is never closed'
+err dir_friendly_strict.spg     'E0030' 'hides a name from an outer scope'
 err dir_in_import.spg           'only the file you run'
 exit124 dir_timeout_loop.spg    'before'
 exit124 dir_timeout_sleep.spg   ''
@@ -728,14 +728,14 @@ ok json_make.spg   '{"name":"lamp","qty":2,"price":9.5,"kind":"Toy","tags":["a",
 ok methods_numeric.spg '7\n2.5\n3\n9\n2.5\n9.5\nNaN\n4.0\n3\n1.0\n0.7853981633974483\n1\n9\n-1\n-7.0\n-2\n-7\n-2.5\ntrue\n5\nNAÏVE\n3\n6\na-b'
 err json_missing.spg  "@json.get: path not found: 'b'" "has no key 'b'"
 err json_invalid.spg  'invalid JSON: expected a string key' 'line 1, column'
-err json_friendly.spg 'Oops! @json.get: path not found'
+err json_friendly.spg 'E0300' '@json.get: path not found'
 
 err interp_vazia.spg     'interpolation has nothing inside its braces' ':1:7'
 err interp_type.spg     "'+' not supported for int and string"
 
 exact1 trace_cadeia.spg '6\nerror[E0301]: division by zero\n  --> err/trace_cadeia.spg:2:5\n   |\n 2 |     return a / b\n   |     ^~~~~~~~~~~~\n   = why: the divisor is 0 at this point\n   = help: check the divisor first, for example: if (b != 0) { ... }\n\n  at divide (err/trace_cadeia.spg:2:5)\n  at compute (err/trace_cadeia.spg:6:5)\n  at <main> (err/trace_cadeia.spg:11:1)'
 exact1 trace_recursao.spg 'error[E0300]: stack overflow: more than 100000 nested calls (is a function calling itself forever?)\n  --> err/trace_recursao.spg:2:5\n   |\n 2 |     return down(n + 1)\n   |     ^~~~~~~~~~~~~~~~~~\n\n  at down (err/trace_recursao.spg:2:5)\n  ... same line repeated 49 more times\n  ... 99950 more frames'
-exact1 trace_modulo.spg 'error: Oops! index out of bounds: 9 (array has 3 element(s)). The program stopped while running. Check the values involved at that point; a try/catch can handle this kind of error.\n  at risky (err/trace_modulo_lib.spg:3:5)\n  at outer (err/trace_modulo.spg:5:5)\n  at <main> (err/trace_modulo.spg:8:1)'
+exact1 trace_modulo.spg 'error[E0302]: index out of bounds: 9 (array has 3 element(s))\n  --> err/trace_modulo_lib.spg:3:5\n   |\n 3 |     return arr[x]\n   |     ^~~~~~~~~~~~~\n   = why: index 9 is outside 0..3\n   = help: use an index between 0 and 2\n\n  at risky (err/trace_modulo_lib.spg:3:5)\n  at outer (err/trace_modulo.spg:4:5)\n  at <main> (err/trace_modulo.spg:7:1)'
 ok trace_catch.spg 'caught\nend'
 ok lambdas.spg           '13\n42\n49\n10\n101\n20\niife\n<fn>'
 ok lambda_captura.spg    '203\n99'
@@ -961,13 +961,13 @@ err const_param_mutates.spg 'cannot modify a const value'
 err const_return_mutable.spg 'cannot modify a const value'
 err const_jit_loop.spg 'cannot modify a const value'
 err const_cycle_field.spg 'cannot modify a const value'
-err const_friendly.spg 'Oops! cannot modify a const value (it is read-only). Make a copy with .copy() and change that copy instead.'
-err friendly_undefined.spg 'Check the spelling of the name, and declare it before it'
-err friendly_parse_eof.spg 'but I found the end of the file'
-err friendly_parse_else.spg 'needs an '"'"'else'"'"' too'
+err const_friendly.spg 'cannot modify a const value (it is read-only)'
+err friendly_undefined.spg 'E0001' 'undefined variable'
+err friendly_parse_eof.spg 'found end of file'
+err friendly_parse_else.spg 'needs an '"'"'else'"'"''
 ok sized_operators.spg '8\n251\n11\n2.5\n3\n[4, 3]\n5\n5\ntrue\n'
 ok sized_literals.spg '7\n8\ntrue\n6\n5\n8\n1\n8\nfalse\na\neight\n0\n1\n2\nu16\n3.0\n12\n42\n'
-err friendly_parse_token.spg 'but I found '"'"'='"'"'.'
+err friendly_parse_token.spg 'found '"'"'='"'"''
 err block_scope_if.spg 'undefined variable' 'x'
 
 say "multi-file: $pass ok, $fail failed${NOJIT_ONLY:+, $skipped skipped (VM-only: the JIT run covers them)}"

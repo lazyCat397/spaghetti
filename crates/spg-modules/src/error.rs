@@ -292,12 +292,4 @@ fn strip_pos(msg: &str) -> String {
 }
 
 impl ModuleError {
-    /// the same fact, friendly tone (`#> friendly-terminal`). the nice version.
-    pub fn friendly(&self) -> String {
-        match self {
-            ModuleError::Lex { path, error, .. } => error.friendly(&friendly(path)),
-            ModuleError::Parse { path, error, .. } => error.friendly_in(&friendly(path)),
-            _ => spg_lexer::friendly_sentence(&self.to_string(), spg_lexer::HINT_MODULE),
-        }
-    }
 }

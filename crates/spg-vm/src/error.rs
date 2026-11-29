@@ -208,17 +208,3 @@ impl fmt::Display for RuntimeError {
 
 impl std::error::Error for RuntimeError {}
 
-impl RuntimeError {
-    /// the same fact, in the friendly tone (`#> friendly-terminal`). the nice version.
-    pub fn friendly(&self) -> String {
-        if let RuntimeError::ReadOnly = self {
-            return spg_lexer::friendly_sentence("cannot modify a const value (it is read-only)", spg_lexer::HINT_READONLY);
-        }
-        let hint = match self {
-            RuntimeError::IntegerOverflow { .. } => spg_lexer::HINT_OVERFLOW,
-            RuntimeError::ReadOnly => spg_lexer::HINT_READONLY,
-            _ => spg_lexer::HINT_RUNTIME,
-        };
-        spg_lexer::friendly_sentence(&self.to_string(), hint)
-    }
-}

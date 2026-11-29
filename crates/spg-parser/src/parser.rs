@@ -2123,16 +2123,6 @@ impl Parser {
 }
 
 impl ParseError {
-    /// the same fact, friendly tone (`#> friendly-terminal`). the nice version.
-    pub fn friendly(&self) -> String {
-        self.friendly_text(None)
-    }
-
-    /// the friendly message for an error in `file` (the parser's own file name)
-    pub fn friendly_in(&self, file: &str) -> String {
-        self.friendly_text(Some(file))
-    }
-
     fn friendly_text(&self, file: Option<&str>) -> String {
         let place = |line: &usize, col: &usize| match file {
             Some(f) => format!("on line {}, column {} in `{}`", line, col, f),

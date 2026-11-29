@@ -1,4 +1,3 @@
-#> friendly-terminal
 use (risky) from "./trace_modulo_lib.spg"
 
 fn outer() -> int {

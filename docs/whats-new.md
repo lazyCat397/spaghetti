@@ -5,7 +5,7 @@ example. For a full walkthrough of every feature, see `examples/`.
 
 ## Named arguments for libraries
 
-The library functions for `cmd`, `ps`, `http`, `ui`, `file` and `json` name their parameters, so you can pass them by name, in any order. This includes the methods of `ui` objects, such as `win.rect`, and the functions of `@file` and `@json`. Named arguments work the same way as for your own functions, and a name that the function does not declare is an error that points to it.
+The library functions for `cmd`, `ps`, `http`, `ui`, `file`, `json` and `time` name their parameters, so you can pass them by name, in any order. This includes the methods of `ui` objects, such as `win.rect`, and the functions of `@file` and `@json`. Named arguments work the same way as for your own functions, and a name that the function does not declare is an error that points to it.
 
 ```javascript
 attach #cmd

@@ -501,7 +501,7 @@ pub fn check(src: &str) -> Result<String, FmtError> {
     let (a, b) = (spg_lexer::read_file_spec(src), spg_lexer::read_file_spec(&out));
     match (a, b) {
         (Ok(a), Ok(b)) => {
-            if a.friendly_terminal != b.friendly_terminal || a.strict != b.strict || a.timeout_ms != b.timeout_ms {
+            if a.strict != b.strict || a.timeout_ms != b.timeout_ms {
                 return Err(FmtError::DirectivesChanged);
             }
         }
@@ -761,7 +761,7 @@ fn check_compact(src: &str, keep_comments: bool) -> Result<String, FmtError> {
         return Err(FmtError::CommentsChanged);
     }
     match (spg_lexer::read_file_spec(src), spg_lexer::read_file_spec(&out)) {
-        (Ok(a), Ok(b)) if a.friendly_terminal == b.friendly_terminal && a.strict == b.strict && a.timeout_ms == b.timeout_ms => {}
+        (Ok(a), Ok(b)) if a.strict == b.strict && a.timeout_ms == b.timeout_ms => {}
         _ => return Err(FmtError::DirectivesChanged),
     }
     // the same program, read again: the tree must match once the positions are blanked
@@ -939,8 +939,8 @@ mod tests {
 
     #[test]
     fn check_keeps_directives() {
-        let out = check("#> friendly-terminal\nlet a = 1\n").unwrap();
-        assert!(out.starts_with("#> friendly-terminal\n"));
+        let out = check("#> strict\nlet a = 1\n").unwrap();
+        assert!(out.starts_with("#> strict\n"));
     }
 }
 

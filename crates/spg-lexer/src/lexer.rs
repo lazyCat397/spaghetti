@@ -30,12 +30,11 @@ pub enum LexError {
 /// stack of the run is sized for it), and spg-vm checks the two agree
 pub const MAX_STACK_LIMIT: u64 = 100_000;
 
-pub const DIRECTIVES: [&str; 7] = ["friendly-terminal", "timeout", "strict", "safe-party", "no-jit", "stack", "seed"];
+pub const DIRECTIVES: [&str; 6] = ["timeout", "strict", "safe-party", "no-jit", "stack", "seed"];
 
 /// what a file's `#>` header asked for. the file's wishlist.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct FileSpec {
-    pub friendly_terminal: bool,
     /// `#> strict`: ambiguities become errors (int overflow, hidden names, dead code)
     pub strict: bool,
     /// `#> safe-party`: `ps.run` and `cmd.run` are off, and `ps.runFile` only takes a .ps1 inside the script's folder
@@ -111,70 +110,6 @@ impl fmt::Display for LexError {
             LexError::BadDirectiveArgument { name, expected, line, col } => {
                 write!(f, "directive '#> {}' expects {} (line {}, column {})", name, expected, line, col)
             }
-        }
-    }
-}
-
-impl LexError {
-    /// the same fact as `Display`, in the friendly tone of `#> friendly-terminal`:
-    /// softer wording, and always a hint about what to check
-    pub fn friendly(&self, file: &str) -> String {
-        match self {
-            LexError::UnexpectedChar { ch, line, col } => format!(
-                "Oops! I found a character I don't expect: '{}' in `{}` at line {}, column {}. Check for a typo or a stray symbol.",
-                ch, file, line, col
-            ),
-            LexError::BadNumber { text, reason, line, col } => format!(
-                "Oops! The number `{}` in `{}` at line {}, column {} is not valid: {}.",
-                text, file, line, col, reason
-            ),
-            LexError::EmptyInterpolation { line, col } => format!(
-                "Oops! Empty `${{}}` in string in `{}` at line {}, column {}. Put an expression between the braces, or write `\\${{` for a literal dollar sign.",
-                file, line, col
-            ),
-            LexError::UnterminatedBlockComment { line, col } => format!(
-                "Oops! The block comment that starts at line {}, column {} in `{}` is never closed. Add `}}/` where it should end.",
-                line, col, file
-            ),
-            LexError::UnterminatedString { line, col } => format!(
-                "Oops! Unterminated string in `{}` at line {}, column {}. Check for a missing closing quote.",
-                file, line, col
-            ),
-            LexError::UnknownNamespace { name, line, col } if crate::is_install_namespace(name) => format!(
-                "Oops! `@{0}` is not built in, in `{1}` at line {2}, column {3}. Add `attach #{0}` at the top and write it without the '@': `{0}.member(...)`.",
-                name, file, line, col
-            ),
-            LexError::UnknownNamespace { name, line, col } => {
-                let list: Vec<String> = crate::namespaces().iter().map(|n| format!("@{}", n)).collect();
-                if name.is_empty() {
-                    format!("Oops! A '@' needs a namespace name after it in `{}` at line {}, column {}. Available: {}.", file, line, col, list.join(", "))
-                } else {
-                    format!("Oops! I don't know the namespace '@{}' in `{}` at line {}, column {}. Available: {}.", name, file, line, col, list.join(", "))
-                }
-            }
-            LexError::UnknownDirective { name, suggestion, line, col } => {
-                if name.is_empty() {
-                    format!("Oops! '#>' needs a directive name after it in `{}` at line {}, column {}. Available: {}.", file, line, col, DIRECTIVES.join(", "))
-                } else {
-                    let hint = match suggestion {
-                        Some(s) => format!("Did you mean '#> {}'?", s),
-                        None => format!("Available directives: {}.", DIRECTIVES.join(", ")),
-                    };
-                    format!("Oops! I don't know the directive '#> {}' in `{}` at line {}, column {}. {}", name, file, line, col, hint)
-                }
-            }
-            LexError::DuplicateDirective { name, line, col } => format!(
-                "Oops! The directive '#> {}' is written twice in `{}` (second time at line {}, column {}). Keep just one.",
-                name, file, line, col
-            ),
-            LexError::MisplacedDirective { line, col } => format!(
-                "Oops! '#>' directives must go at the very top of the file, before any code. Found one in `{}` at line {}, column {}. Move it up to the first lines.",
-                file, line, col
-            ),
-            LexError::BadDirectiveArgument { name, expected, line, col } => format!(
-                "Oops! The directive '#> {}' in `{}` at line {}, column {} expects {}. Check how it is written.",
-                name, file, line, col, expected
-            ),
         }
     }
 }
@@ -444,7 +379,6 @@ impl<'a> Lexer<'a> {
             return Err(LexError::DuplicateDirective { name, line, col });
         }
         match name.as_str() {
-            "friendly-terminal" => self.spec.friendly_terminal = true,
             "strict" => self.spec.strict = true,
             "safe-party" => self.spec.safe_party = true,
             "no-jit" => self.spec.no_jit = true,
@@ -1148,23 +1082,16 @@ mod directive_tests {
     }
 
     #[test]
-    fn header_turns_friendly_terminal_on_with_or_without_space() {
-        assert!(read_file_spec("#> friendly-terminal\nprint(1)").unwrap().friendly_terminal);
-        assert!(read_file_spec("#>friendly-terminal\n").unwrap().friendly_terminal);
-        assert!(!read_file_spec("print(1)").unwrap().friendly_terminal);
-    }
-
-    #[test]
     fn directives_are_not_tokens_and_comments_may_precede_them() {
-        let src = "// hi\n\n#> friendly-terminal // soft\nprint(1)";
+        let src = "// hi\n\n#> strict // soft\nprint(1)";
         let kinds = tokens_of(src);
         assert_eq!(kinds.len(), tokens_of("print(1)").len());
     }
 
     #[test]
     fn typo_gets_a_suggestion_and_unknown_name_does_not() {
-        match read_file_spec("#> friendly-terminl") {
-            Err(LexError::UnknownDirective { suggestion, .. }) => assert_eq!(suggestion, Some("friendly-terminal")),
+        match read_file_spec("#> stric") {
+            Err(LexError::UnknownDirective { suggestion, .. }) => assert_eq!(suggestion, Some("strict")),
             other => panic!("expected UnknownDirective, got {:?}", other),
         }
         match read_file_spec("#> sandbox") {
@@ -1176,26 +1103,17 @@ mod directive_tests {
     #[test]
     fn duplicate_and_misplaced_directives_are_errors() {
         assert!(matches!(
-            read_file_spec("#> friendly-terminal\n#> friendly-terminal"),
+            read_file_spec("#> strict\n#> strict"),
             Err(LexError::DuplicateDirective { .. })
         ));
         assert!(matches!(
-            Lexer::new("print(1)\n#> friendly-terminal").tokenize(),
+            Lexer::new("print(1)\n#> strict").tokenize(),
             Err(LexError::MisplacedDirective { line: 2, col: 1 })
         ));
         assert!(matches!(
-            Lexer::new("print(1) #>friendly-terminal").tokenize(),
+            Lexer::new("print(1) #>strict").tokenize(),
             Err(LexError::MisplacedDirective { .. })
         ));
-    }
-
-    #[test]
-    fn friendly_unterminated_string_matches_the_expected_wording() {
-        let err = Lexer::new("print(\"Hello, World!)\n").tokenize().unwrap_err();
-        assert_eq!(
-            err.friendly("main.spg"),
-            "Oops! Unterminated string in `main.spg` at line 1, column 7. Check for a missing closing quote."
-        );
     }
 }
 
@@ -1208,7 +1126,6 @@ mod directive_args_tests {
         let spec = read_file_spec("#> strict\n#>timeout 250 // quarter second\nprint(1)").unwrap();
         assert!(spec.strict);
         assert_eq!(spec.timeout_ms, Some(250));
-        assert!(!spec.friendly_terminal);
     }
 
     #[test]

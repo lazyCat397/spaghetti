@@ -73,7 +73,7 @@ Spaghetti includes a formatter, a language server, and a VS Code extension. The 
 
 ## Contributing
 
-Spaghetti is still evolving, and contributions, suggestions, bug reports, and ideas are welcome!
+Spaghetti is still evolving, and contributions, suggestions, bug reports, and ideas are welcome.
 
 ## License
 

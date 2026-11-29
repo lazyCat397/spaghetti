@@ -78,7 +78,6 @@ struct Server<W: Write> {
 // `#> name` directives: (name, text inserted, one-line help). a test keeps it in
 // step with `spg_lexer::DIRECTIVES`
 const DIRECTIVE_DOCS: &[(&str, &str, &str)] = &[
-    ("friendly-terminal", "friendly-terminal", "#> friendly-terminal: error messages in a friendlier tone"),
     ("timeout", "timeout ", "#> timeout <ms>: stops the program after <ms> milliseconds (exit code 124)"),
     ("strict", "strict", "#> strict: int overflow, hidden names and unreachable code become errors"),
     ("safe-party", "safe-party", "#> safe-party: ps.run and cmd.run are off (cmd.exists still works); ps.runFile only takes a .ps1 inside the script's folder (no absolute paths, no ..)"),
@@ -513,7 +512,7 @@ impl<W: Write> Server<W> {
 
     /// `#> name` being typed: offers the file directives the file doesn't use
     /// yet, each replacing the partial name already written (so the `-` of
-    /// `friendly-terminal` doesn't break the word). `None` when the cursor is
+    /// `no-jit` doesn't break the word). `None` when the cursor is
     /// not there
     fn directive_completion(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Vec<Json>> {
         let (line, col) = pos?;

@@ -63,7 +63,7 @@ Output:
 weekend
 ```
 
-`when` also narrows unions by type. The [narrowing chapter of the book](../book%20(sketch)/07-narrowing.md) explains how.
+`when` also narrows unions by type. The [narrowing chapter of the book](../book-sketch/07-narrowing.md) explains how.
 
 ## while and do
 

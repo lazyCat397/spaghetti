@@ -33,9 +33,3 @@ impl fmt::Display for CompileError {
 
 impl std::error::Error for CompileError {}
 
-impl CompileError {
-    /// the same fact, friendly tone (`#> friendly-terminal`). the nice version.
-    pub fn friendly(&self) -> String {
-        spg_lexer::friendly_sentence(&self.to_string(), spg_lexer::HINT_COMPILE)
-    }
-}
