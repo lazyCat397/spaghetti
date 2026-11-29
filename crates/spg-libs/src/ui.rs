@@ -51,7 +51,7 @@ pub static MODULE: NativeModule = NativeModule {
     kind: Kind::Attach,
     name: "ui",
     doc: "a window with a scene of rectangles, and the keyboard (attach #ui)",
-    structs: &["struct Window {\n    public id: int\n}\n", "struct Shape {\n    public id: int,\n    public win: int\n}\n", "struct Label {\n    public id: int,\n    public win: int\n}\n", "struct Image {\n    public id: int,\n    public win: int\n}\n", KEY_ENUM, MOUSE_ENUM, ALIGN_ENUM],
+    structs: &["struct Window {\n    id: int\n}\n", "struct Shape {\n    id: int,\n    win: int\n}\n", "struct Label {\n    id: int,\n    win: int\n}\n", "struct Image {\n    id: int,\n    win: int\n}\n", KEY_ENUM, MOUSE_ENUM, ALIGN_ENUM],
     objects: &[
         NativeObject {
             name: "Window",
