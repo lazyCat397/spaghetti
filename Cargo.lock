@@ -1651,6 +1651,7 @@ version = "1.0.0"
 dependencies = [
  "spg-lexer",
  "spg-libs",
+ "spg-parser",
  "spg-typecheck",
 ]
 
