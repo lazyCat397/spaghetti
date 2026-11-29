@@ -193,6 +193,52 @@ p.get
 // 'get' is a method of struct 'P', not a field; call it with '.get()'
 ```
 
+## Guards
+
+A `guard` block runs on every write to the struct's fields. It can refuse a write by throwing, and then the struct goes back to the state it had before the write:
+
+```javascript
+struct Age {
+    years: int
+
+    guard {
+        if (me.years < 0) {
+            throw "age cannot be negative"
+        }
+    }
+}
+
+let a = Age { years: 5 }
+
+try {
+    a.years = -1
+} catch (e) {
+    print("refused: ${e}")
+}
+
+print(a.years)   // 5
+```
+
+Inside a guard, `me` is the whole struct, with all its fields. To name one field, put an alias in the header. The alias stands for that field, and it can be written to, so a guard can correct a value as well as refuse it:
+
+```javascript
+struct Score {
+    points: int
+
+    guard (me.points as p) {
+        if (p > 100) {
+            p = 100
+        }
+    }
+}
+
+let s = Score { points: 0 }
+s.points = 250
+print(s.points)   // 100
+```
+
+Several fields can have aliases in the same header: `guard (me.value as v, me.extra as e)`. Reading is free inside a guard. Keep the rules short, because a guard runs on every write.
+
 ## Associated functions
 
 A method needs a value to be called on. An **associated function** belongs to the type itself, so you call it on the type name. Write it at the top level of the file, with the type name before the function name, and leave out `me`:
@@ -309,6 +355,28 @@ struct P { x: int }
 let p = P { x: "a" }
 // field 'x' of struct 'P' expects int, found string
 ```
+
+## Generic structs
+
+A struct can take type parameters, the same way a function can. Each type used gets its own copy of the struct and its methods, and the compiler checks every copy:
+
+```javascript
+struct Box<T: Numeric> {
+    value: T
+
+    fn get() -> T {
+        return me.value
+    }
+}
+
+let a: Box<int> = Box { value: 3 }
+let b: Box<float> = Box { value: 2.5 }
+
+print(a.get())   // 3
+print(b.get())   // 2.5
+```
+
+`Box<int>` and `Box<float>` are different types. A method can have its own type parameters, and an enum cannot have them yet. A struct that keeps creating bigger types for itself, such as wrapping its own value in an array on every call, stops with an error after a few levels.
 
 ## Enums
 

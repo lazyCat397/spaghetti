@@ -3,6 +3,30 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Lambdas share variables, named arguments, generic structs
+
+**Breaking: lambdas share captured variables.** Before, a lambda copied the variables it read, and it could not assign to them. Now it shares them, and it can assign. Code that relied on the copy will see the new value.
+
+```javascript
+// before: a type error, and show() kept the copy from creation
+// now: the lambda shares the variable
+fn main() -> void {
+    let total = 10
+    let show = fn() -> int { return total }
+    total = 99
+    print(show())   // 99, was 10
+}
+main()
+```
+
+If your code needs the old value, pass it as a parameter, so the copy is explicit: `let show = fn(v: int) -> int { return v }`.
+
+**Guard aliases write through.** Before, a change to an alias in a `guard (me.x as y)` header did not reach the field. Now it does, and a throw in the guard restores the whole struct. See [Guards](about/structs-and-enums.md#guards).
+
+**Named arguments.** `greet("Ana", greeting: "Hi")` passes a parameter by name. Positional arguments come first. See [Default values and named arguments](about/functions-and-lambdas.md#default-values-and-named-arguments).
+
+**Generic structs.** `struct Box<T: Numeric>` works with methods, guards and recursion. See [Generic structs](about/structs-and-enums.md#generic-structs).
+
 ## Smaller builds and compact formatting
 
 `spg build --lean` makes an executable of about 3 MB instead of 13 MB. It carries a runtime without the JIT and without the heavy libraries, so it runs small programs that need only the core libraries, a few times slower in loops. Programs with a window get a runtime of about 4 MB. See [Building a standalone program](installation/tools.md#building-a-standalone-program).
@@ -32,7 +56,7 @@ fn add<T: Numeric>(n: T) -> T {
 print(add(3.4), add(5), add(-3.2))   // 4.4 6 -2.2
 ```
 
-Inside a generic, `T.from(1)` converts a literal to `T` exactly. Nothing is converted behind your back: `1 + 1.0` is still an error. The full rules, and what is not there yet (methods and explicit type arguments), are in [Functions and lambdas](about/functions-and-lambdas.md#generic-functions).
+Inside a generic, `T.from(1)` converts a literal to `T` exactly. Nothing is converted behind your back: `1 + 1.0` is still an error. The full rules, and what is not there yet (explicit type arguments and generic enums), are in [Functions and lambdas](about/functions-and-lambdas.md#generic-functions).
 
 ## Unknown type names are errors
 

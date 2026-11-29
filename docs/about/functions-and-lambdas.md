@@ -1,6 +1,6 @@
 # Functions and lambdas
 
-In Spaghetti, a function can be stored in a variable, passed to another function, and returned from one. This page explains the function type, lambdas (anonymous functions), and the most important rule: **a lambda copies the variables it reads**.
+In Spaghetti, a function can be stored in a variable, passed to another function, and returned from one. This page explains the function type, lambdas (anonymous functions), and the most important rule: **a lambda shares the variables it reads**.
 
 ## Named functions
 
@@ -15,6 +15,24 @@ print(double(4))   // 8
 ```
 
 Every parameter needs a type. The return type comes after `->`. Use `-> void` when the function returns nothing.
+
+## Default values and named arguments
+
+A parameter can have a default value. When the caller leaves it out, the default is used:
+
+```javascript
+fn greet(name: string, greeting: string = "Hello") -> string {
+    return "${greeting}, ${name}!"
+}
+
+print(greet("Ana"))                         // Hello, Ana!
+print(greet("Ana", greeting: "Hi"))         // Hi, Ana!
+print(greet(greeting: "Hi", name: "Bruno")) // Hi, Bruno!
+```
+
+A named argument is written as `name: value`, and it can come in any order. Positional arguments come first: `greet("Ana", greeting: "Hi")` is valid, but `greet(name: "Ana", "Hi")` is an error.
+
+Named arguments work with named functions and with methods. Builtins, lambdas and function values do not accept names, so call them by position.
 
 ## Function types
 
@@ -119,9 +137,9 @@ fn() {
 
 To declare a named function, keep the name: `fn name(...)`.
 
-## Capture: a lambda copies what it reads
+## Capture: a lambda shares what it reads
 
-A lambda can read variables from the function where it was written. When the lambda is created, it **copies** those variables. Changing the variable afterwards does not change the copy:
+A lambda can use variables from the function where it was written. It does not get a copy: it shares the same variable, so it sees changes made after it was created, and it can change the variable too:
 
 ```javascript
 fn main() -> void {
@@ -133,14 +151,31 @@ fn main() -> void {
 
     total = 99
 
-    print(show())   // 10, the copy from when the lambda was created
+    print(show())   // 99, the lambda sees the same variable
     print(total)    // 99
 }
 
 main()
 ```
 
-Nested lambdas copy values too. A lambda inside a lambda gets the value from the function that originally owns the variable:
+A lambda can also keep its own state between calls. The variable lives as long as the function value does:
+
+```javascript
+fn makeCounter() -> fn() -> int {
+    let count = 0
+
+    return fn() -> int {
+        count += 1
+        return count
+    }
+}
+
+let next = makeCounter()
+print(next())   // 1
+print(next())   // 2
+```
+
+Nested lambdas share the variable too. A lambda inside a lambda reaches the variable of the function that originally owns it:
 
 ```javascript
 fn outer() -> void {
@@ -156,29 +191,9 @@ fn outer() -> void {
 outer()
 ```
 
-### A lambda cannot assign to a captured variable
+Each run of a loop creates a new variable, so a lambda created inside a loop keeps the value from its own iteration.
 
-A lambda can read a copy of a variable, but it cannot change it:
-
-```javascript
-fn main() -> void {
-    let n = 0
-
-    let f = fn() -> void {
-        n = n + 1   // type error
-    }
-
-    f()
-}
-```
-
-The compiler reports:
-
-```
-a lambda cannot assign 'n': it is a copy of a variable from the function it was written in
-```
-
-Inside a lambda, you can still create and change its own variables:
+Inside a lambda, you can also create variables of its own:
 
 ```javascript
 let f = fn() -> int {
@@ -372,11 +387,10 @@ fn primeiro<T>(xs: array<T>) -> T? {
 print(primeiro([1, 2, 3]))   // 1
 ```
 
-### What is not in generic functions yet
+### What is not in generics yet
 
-- **Methods.** A method of a struct cannot have type parameters. This is a compile error, not a silent drop.
 - **Explicit types at the call.** `add<int>(3)` is not written; the type always comes from the arguments.
-- **Generic structs and enums.** Only functions take type parameters.
+- **Generic enums.** Only functions and structs take type parameters. See [Structs and enums](structs-and-enums.md#generic-structs).
 - **Generic as a value.** `let f = add` is an error: a generic needs its arguments to be a value. Call it, or write the function you need.
 - **Nesting.** A generic that keeps calling itself with a bigger type (such as wrapping its argument in an array each time) is an error after 32 levels.
 
@@ -384,4 +398,3 @@ print(primeiro([1, 2, 3]))   // 1
 
 - Functions cannot be compared with `==` or `!=` yet.
 - JSON cannot hold a function. Trying to convert one with `@json.stringify` reports `@json.stringify: a function has no JSON form`.
-- Lambdas capture by value only. There is no way to share a local between a lambda and the function that created it. Use a global for that.
