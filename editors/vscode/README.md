@@ -35,6 +35,5 @@ Lines that start with `#>` at the very top of the entry file change how the whol
 |---|---|
 | `#> strict` | int overflow, a name hiding another one, and code after `return`/`break`/`continue`/`throw` become errors |
 | `#> timeout <ms>` | stops the program after `<ms>` milliseconds (exit code 124); it also cuts `@time.sleep` and `@sys.readLine` |
-| `#> friendly-terminal` | error messages in a friendlier tone |
 
 The extension highlights these lines, completes the directive names after `#>` (skipping the ones already used), and the editor errors follow `#> strict`. A misspelled, repeated or misplaced directive is an error with a "did you mean" hint.

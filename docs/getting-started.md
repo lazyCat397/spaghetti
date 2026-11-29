@@ -174,8 +174,6 @@ print(n + "a")
 
 The message names the file, the line and the column. Read it from the top, and fix one error at a time. Each error includes what went wrong.
 
-For a friendlier tone, add `#> friendly-terminal` as the first line of a file. See [errors-and-debugging.md](standard-lib/errors-and-debugging.md) for details.
-
 ## Examples
 
 The installer copies the `examples` folder. Each file shows one part of the language, and the numbers give a good reading order:

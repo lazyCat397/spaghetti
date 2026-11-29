@@ -262,33 +262,11 @@ Like the other runtime errors, a stack overflow can be caught with `try`.
 
 A directive is a line that starts with `#>` at the top of a file. It changes how the file is run or checked. Directives apply to the file you run, not to the files it imports.
 
-Directives must come before any code. Blank lines and comments can come before them:
-
-```javascript
-// my program
-#> friendly-terminal
-print("hello")
-```
+Directives must come before any code. Blank lines and comments can come before them.
 
 The `#>` and the name can be written with or without a space: `#>strict` and `#> strict` mean the same thing.
 
 Each directive can appear only once.
-
-### `friendly-terminal`
-
-This directive changes the tone of the error messages. They start with `Oops!` and explain what to check:
-
-```javascript
-#> friendly-terminal
-let x = 10 / 0
-```
-
-```
-error: Oops! division by zero. The program stopped while running. Check the values involved at that point; a try/catch can handle this kind of error.
-  at <main> (main.spg:2)
-```
-
-The message has the same facts as the normal one. Only the tone and the hint change. Use it when you are learning, or when a plain message is hard to read.
 
 ### `timeout`
 
@@ -363,8 +341,8 @@ Whoever runs a file can also turn the limits on with `spg run --safe-party`, wit
 An unknown directive is an error. If the name is close to a real one, the message suggests it:
 
 ```javascript
-#> friendly-terminl
-// unknown directive '#> friendly-terminl' at line 1, column 1, did you mean '#> friendly-terminal'?
+#> strct
+// unknown directive '#> strct' at line 1, column 1, did you mean '#> strict'?
 ```
 
 Because the directive is not recognized, the message uses the plain tone.
