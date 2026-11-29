@@ -1,0 +1,9 @@
+struct Node {
+    value: int,
+    next: Node?
+}
+let a = Node { value: 1, next: Node { value: 2, next: none } }
+if (a.next != none) {
+    a.next = none
+    print(a.next.value)
+}

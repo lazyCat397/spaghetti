@@ -1,0 +1,38 @@
+// a range over u64: unsigned counting, up and down, with steps, and values above i64::MAX
+let a: u64 = 3
+let b: u64 = 7
+for (i in a..b) {
+    print(i)
+}
+
+let lo = @into.u64w(-3)
+let hi = @into.u64w(-1)
+for (i in lo..hi) {
+    print(@into.string(i))
+}
+
+// a step that carries the counter past 2^64 ends the range (no wrap back to the start)
+let big = @into.u64w(-10)
+let n = 0
+for (i in big..@into.u64w(-1) step 4) {
+    n += 1
+}
+print(n)
+
+let top: u64 = 10
+let s: u64 = 3
+for (i in 0..top step s) {
+    print(i)
+}
+
+// counting down, with a negative literal step
+let high: u64 = 20
+let to: u64 = 2
+for (i in high..to step -4) {
+    print(i)
+}
+let seven: u64 = 7
+let zero: u64 = 0
+for (i in seven..zero step -1) {
+    print(i)
+}

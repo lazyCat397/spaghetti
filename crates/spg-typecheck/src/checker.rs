@@ -213,7 +213,12 @@ pub struct Checker {
     in_nested_fn: bool,
     /// every local that some lambda captures, anywhere in the program. the compiler gives
     /// each of them a shared cell
-    captured_names: std::collections::HashSet<String>,
+    /// (owner, name) of every local some lambda or nested function captures. the owner is the function whose
+    /// body declares the variable (see `current_owner`), so the same name in another function is no capture
+    captured_names: std::collections::HashSet<(String, String)>,
+    /// the function whose body is being checked: `main` for the top level, a function's own name inside it. a
+    /// function declared inside another one, and a lambda, keep the owner of the function around them
+    current_owner: String,
     /// functions declared inside blocks (their unique names, see the renamer)
     nested_names: std::collections::HashSet<String>,
     /// nested functions whose declaration has been checked
@@ -367,6 +372,7 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
         scopes: vec![HashMap::new()],
         in_nested_fn: false,
         captured_names: std::collections::HashSet::new(),
+        current_owner: "main".to_string(),
         nested_names: std::collections::HashSet::new(),
         nested_declared: std::collections::HashSet::new(),
         nested_stack: Vec::new(),
@@ -809,7 +815,7 @@ impl Checker {
                 }
             }
             if self.lambdas.iter().any(|frame| scope < frame.base) {
-                self.captured_names.insert(name.to_string());
+                self.captured_names.insert((self.current_owner.clone(), name.to_string()));
             }
         }
         Some(ty)
@@ -902,12 +908,89 @@ impl Checker {
         }
     }
 
+    /// the type of a field path a condition has proved (`n.next` after `n.next != none`), if any
+    fn narrowed_path_ty(&self, key: &str) -> Option<Ty> {
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|s| s.get(key))
+            .filter(|info| info.narrowed_from.is_some())
+            .map(|info| info.ty.clone())
+    }
+
+    /// the type of a path like `n.next.value`, using the facts already proved for its prefixes
+    fn path_ty(&self, key: &str) -> Option<Ty> {
+        let mut parts = key.split('.');
+        let base = parts.next()?;
+        let mut ty = self.lookup_var(base)?.ty.clone();
+        let mut prefix = base.to_string();
+        for field in parts {
+            prefix.push('.');
+            prefix.push_str(field);
+            ty = match self.narrowed_path_ty(&prefix) {
+                Some(t) => t,
+                None => self.field_ty_quiet(&ty, field)?,
+            };
+        }
+        Some(ty)
+    }
+
+    /// a struct field's declared type, without reporting anything (used to look ahead at paths)
+    fn field_ty_quiet(&self, ty: &Ty, field: &str) -> Option<Ty> {
+        let Ty::Named(name) = ty else { return None };
+        self.struct_defs
+            .get(name)?
+            .iter()
+            .find(|p| p.name == field)
+            .map(|p| resolve_type_expr(&p.type_ann))
+    }
+
+    /// `if (n.next != none)`: inside the scope, `n.next` has the inner type of the optional
+    fn narrow_path(&mut self, key: &str) {
+        let Some(Ty::Optional(inner)) = self.path_ty(key) else { return };
+        let shadow = VarInfo {
+            ty: *inner.clone(),
+            mutable: false,
+            assigned: true,
+            origin: None,
+            narrowed_from: Some(Ty::Optional(inner)),
+        };
+        self.scopes.last_mut().expect("at least one scope always active").insert(key.to_string(), shadow);
+    }
+
+    /// forgets the field facts under `under` (the path itself and its fields), or all of them
+    fn drop_path_narrowings(&mut self, under: Option<&str>) {
+        for scope in self.scopes.iter_mut() {
+            scope.retain(|key, info| {
+                if info.narrowed_from.is_none() || !key.contains('.') {
+                    return true;
+                }
+                match under {
+                    None => false,
+                    Some(p) => !(key.as_str() == p || key.starts_with(&format!("{p}."))),
+                }
+            });
+        }
+    }
+
+    /// a call that can write to struct fields: a user function, a lambda, or any method
+    fn call_may_write(&self, callee: &Expr) -> bool {
+        match callee {
+            Expr::Ident(name, _) => self.functions.contains_key(name) || self.lookup_var(name).is_some(),
+            _ => true,
+        }
+    }
+
     /// inside the current scope, `names` (optionals a condition proved aren't
     /// `none`) get their inner type. the entry is a shadow of the real binding
     /// (or replaces it, when both live in this scope). either way, a later
     /// assignment ends it again (`unnarrow`). the narrowing gets forgotten.
     fn narrow(&mut self, names: &[String]) {
         for name in names {
+            if name.contains('.') {
+                self.narrow_path(name);
+                continue;
+            }
             let found = self.scopes.iter().enumerate().rev().find_map(|(i, s)| s.get(name).map(|info| (i, info.clone())));
             let Some((scope, info)) = found else { continue };
             let Ty::Optional(inner) = &info.ty else { continue };
@@ -1143,6 +1226,11 @@ impl Checker {
                 ty: Ty::String,
                 builtin: Some(BuiltinId::AnyToString),
             });
+        }
+        // `@math.max(x, 3)` with `x` an i32: the plain literal takes its sibling's sized type
+        let mut typed_args = typed_args;
+        if name.starts_with("@math.") {
+            type_literals_like_sibling(&mut typed_args);
         }
         let arg_types: Vec<&Ty> = typed_args.iter().map(|a| a.ty()).collect();
         let matched = overloads.iter().find(|sig| {
@@ -1848,6 +1936,28 @@ impl Checker {
     }
 
     fn check_stmt(&mut self, stmt: &Stmt) -> Option<TypedStmt> {
+        let result = self.check_stmt_inner(stmt);
+        match stmt {
+            // a name written to ends the facts about its fields (`n.next`)
+            Stmt::Assign { name, .. } => self.drop_path_narrowings(Some(name)),
+            Stmt::FieldAssign { object, field, .. } | Stmt::FieldCompoundAssign { object, field, .. } => {
+                if let Some(p) = field_path_of(object) {
+                    self.drop_path_narrowings(Some(&format!("{p}.{field}")));
+                }
+            }
+            Stmt::ExprStmt(Expr::IncDec { target, .. }) => {
+                if let Expr::Field { object, field, .. } = &**target {
+                    if let Some(p) = field_path_of(object) {
+                        self.drop_path_narrowings(Some(&format!("{p}.{field}")));
+                    }
+                }
+            }
+            _ => {}
+        }
+        result
+    }
+
+    fn check_stmt_inner(&mut self, stmt: &Stmt) -> Option<TypedStmt> {
         set_pos_for(stmt);
         self.settle_generic_requests();
         match stmt {
@@ -2266,7 +2376,7 @@ impl Checker {
                         typed_end = self.check_operand_expecting(end, &range_ty);
                     }
                 }
-                let range_ok_ty = |t: &Ty| *t == range_ty && (range_ty == Ty::Int || range_ty != Ty::U64);
+                let range_ok_ty = |t: &Ty| *t == range_ty;
 
                 let mut ok = true;
                 for (which, e) in [("start", &mut typed_start), ("end", &mut typed_end)] {
@@ -2420,6 +2530,12 @@ impl Checker {
                     self.namespace_ctx = Some((ns.to_string(), self.scopes.len()));
                 }
                 let saved_nested_fn = std::mem::replace(&mut self.in_nested_fn, spg_parser::ast::is_lifted_fn(name));
+                // a function owns its variables. one declared inside another (lifted out of it) shares the
+                // owner of the function around it: it reads that function's locals as captures
+                let saved_owner = self.current_owner.clone();
+                if !spg_parser::ast::is_lifted_fn(name) {
+                    self.current_owner = name.clone();
+                }
                 self.push_scope();
                 for p in params {
                     self.declare(&p.name, resolve_type_expr(&p.type_ann), true, pos);
@@ -2445,6 +2561,8 @@ impl Checker {
                 self.in_nested_fn = saved_nested_fn;
                 self.namespace_ctx = saved_namespace;
                 self.guard_body_of = saved_guard_body;
+                // the owner that was active while the body was checked is the one the node carries
+                let owner = std::mem::replace(&mut self.current_owner, saved_owner);
 
                 Some(TypedStmt::FunctionDecl {
                     name: name.clone(),
@@ -2453,6 +2571,7 @@ impl Checker {
                     body: typed_body,
                     exported: *exported,
                     captures: Vec::new(),
+                    owner,
                 })
             }
 
@@ -3947,6 +4066,18 @@ impl Checker {
     }
 
     fn check_expr(&mut self, expr: &Expr) -> Option<TypedExpr> {
+        let result = self.check_expr_inner(expr);
+        // a user function or method can write to any struct field it reaches, so the
+        // field facts go once the call's arguments have been checked (builtins like `print` keep them)
+        if let Expr::Call { callee, .. } = expr {
+            if self.call_may_write(callee) {
+                self.drop_path_narrowings(None);
+            }
+        }
+        result
+    }
+
+    fn check_expr_inner(&mut self, expr: &Expr) -> Option<TypedExpr> {
         self.settle_generic_requests();
         match expr {
             Expr::TypeProp { ty, name, pos } => self.check_type_prop(ty, name, pos),
@@ -4507,6 +4638,10 @@ impl Checker {
                     return self.native_field_read(module, object, typed_object, field, pos);
                 }
                 let (_struct_name, field_ty) = self.resolve_field(typed_object.ty(), field, pos)?;
+                // a field a condition proved isn't `none` (`if (n.next != none)`) has its inner type here
+                let field_ty = field_path_of(object)
+                    .and_then(|p| self.narrowed_path_ty(&format!("{p}.{field}")))
+                    .unwrap_or(field_ty);
                 Some(TypedExpr::Field { object: Box::new(typed_object), field: field.clone(), ty: field_ty })
             }
 
@@ -5516,12 +5651,47 @@ fn type_test_arm(subject: &Expr, values: &[Expr]) -> Option<(String, Ty)> {
     Some((var, ty))
 }
 
+/// a plain int literal among the args of a call, next to a sized int: the literal becomes that
+/// sized int, if its value fits. (a literal of another value is left alone: the call reports it)
+fn type_literals_like_sibling(args: &mut [TypedExpr]) {
+    let Some(target) = args.iter().map(|a| a.ty().clone()).find(|t| t.sized_bounds().is_some()) else {
+        return;
+    };
+    let Some((lo, hi)) = target.sized_bounds() else { return };
+    for arg in args.iter_mut() {
+        // a plain literal, or a negated one (`-10` is a unary node over the literal)
+        let value = match arg {
+            TypedExpr::IntLit(n) => Some(*n),
+            TypedExpr::Unary { op: UnaryOp::Neg, expr, .. } => match &**expr {
+                TypedExpr::IntLit(n) => n.checked_neg(),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(value) = value.filter(|v| (lo..=hi).contains(v)) {
+            *arg = TypedExpr::SizedIntLit { value, ty: target.clone() };
+        }
+    }
+}
+
+/// the dotted path of a name or field chain (`n`, `n.next`, `n.next.value`), if the expression is one
+fn field_path_of(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Ident(name, _) => Some(name.clone()),
+        Expr::Field { object, field, .. } => Some(format!("{}.{}", field_path_of(object)?, field)),
+        _ => None,
+    }
+}
+
 fn narrowing(cond: &Expr) -> (Vec<String>, Vec<String>) {
     match cond {
         Expr::Binary { left, op, right, .. } => match op {
             BinaryOp::Eq | BinaryOp::NotEq => {
                 let name = match (&**left, &**right) {
-                    (Expr::Ident(n, _), Expr::NoneLit(_)) | (Expr::NoneLit(_), Expr::Ident(n, _)) => n.clone(),
+                    (a, Expr::NoneLit(_)) | (Expr::NoneLit(_), a) => match field_path_of(a) {
+                        Some(n) => n,
+                        None => return (Vec::new(), Vec::new()),
+                    },
                     _ => return (Vec::new(), Vec::new()),
                 };
                 if matches!(op, BinaryOp::NotEq) {

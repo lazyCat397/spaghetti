@@ -1,0 +1,3 @@
+// |-128| is not an i8: the abs result is checked against the type's range
+let m: i8 = -128
+print(@math.abs(m))

@@ -1,0 +1,95 @@
+struct Point {
+    x: int,
+    y: int
+}
+// a parameter captured by a lambda and by a function declared inside
+fn param_capture(n: int) -> int {
+    let add = fn(k: int) -> int {
+        n += k
+        return n
+    }
+    fn twice() {
+        n = n * 2
+    }
+    add(3)
+    twice()
+    add(1)
+    return n
+}
+// a function declared inside a function declared inside another one
+fn deep(start: int) -> int {
+    let acc = start
+    fn level1(a: int) {
+        fn level2(b: int) {
+            acc += b
+        }
+        level2(a)
+        level2(a)
+    }
+    level1(5)
+    level1(1)
+    return acc
+}
+// a lambda inside a nested function, reading the variables of both
+fn lambda_in_nested(base: int) -> int {
+    let total = base
+    fn work(k: int) {
+        let local = 0
+        let step = fn() {
+            local += k
+            total += local
+        }
+        step()
+        step()
+    }
+    work(2)
+    work(3)
+    return total
+}
+// an associated function with a closure
+fn Point.walk(n: int) -> int {
+    let steps = 0
+    let go = fn() {
+        steps += n
+    }
+    go()
+    go()
+    return steps
+}
+// a generic function with a closure, instantiated for two types
+fn apply_n<T>(x: T, n: int) -> int {
+    let count = 0
+    let tick = fn() {
+        count += n
+    }
+    tick()
+    tick()
+    return count
+}
+// the same names, no closure anywhere in it
+fn plain2(n: int) -> int {
+    let count = 0
+    let steps = 0
+    let acc = 0
+    let local = 0
+    let total = 0
+    for (i in 0..n) {
+        count += 1
+        steps += 2
+        acc += 3
+        local += 4
+        total += 5
+    }
+    return count + steps + acc + local + total
+}
+let total = 0
+for (i in 0..60) {
+    total += param_capture(2)
+    total += deep(1)
+    total += lambda_in_nested(100)
+    total += Point.walk(4)
+    total += apply_n(5, 3)
+    total += apply_n("s", 4)
+    total += plain2(i)
+}
+print(total)

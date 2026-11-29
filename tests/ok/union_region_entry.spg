@@ -1,0 +1,58 @@
+fn make(n: int) -> int or float {
+    if (n % 2 == 0) {
+        return n
+    }
+    return 1.5
+}
+fn three(n: int) -> int or float or bool {
+    if (n % 3 == 0) {
+        return true
+    }
+    if (n % 3 == 1) {
+        return n
+    }
+    return 2.5
+}
+let ints = 0
+let floats = 0
+// the variable is read before the loop assigns it, and holds another member at each entry of the inner loop
+let u: int or float = 0
+for (a in 0..120) {
+    for (b in 0..60) {
+        if (type(u) == "int") {
+            ints += 1
+        } else {
+            floats += 1
+        }
+        u = make(b + a)
+    }
+}
+print(ints)
+print(floats)
+// three members, read before assigned, entered many times
+let w: int or float or bool = 5
+let bools = 0
+let others = 0
+for (a in 0..80) {
+    for (b in 0..50) {
+        if (type(w) == "bool") {
+            bools += 1
+        } else {
+            others += 1
+        }
+        w = three(a * b)
+    }
+}
+print(bools)
+print(others)
+print(type(w))
+// the narrowed value is used in arithmetic, inside the loop
+let sum = 0
+let v: int or float = 1
+for (i in 0..3000) {
+    v = make(i)
+    if (type(v) == "int") {
+        sum += v
+    }
+}
+print(sum)

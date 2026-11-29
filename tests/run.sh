@@ -147,7 +147,29 @@ exact1 print_before_error.spg 'a\nE1\nb\nerror[E0301]: division by zero\n  --> e
 # fused array-index ops (hand-verified values; the OOB errors must keep the exact message)
 # struct guard blocks: checked after every write (and rolled back on throw)
 ok guard_basic.spg       '7.5\n9.5\nrefused: grade must be between 0 and 10\nafter refusal: 9.5\ncompound: 10.0\nglobal refused: a top grade needs a name\nb unchanged: 5.0\nliteral refused: grade must be between 0 and 10\narray elem: 8.0'
+ok field_narrowing.spg       '3\n2\n3\n2\n12000\n1000'
+ok union_params_1a.spg           '1002600'
+ok union_narrow.spg              '161325\n450.0'
+ok union_narrow_edge.spg         '48420'
+ok union_locals.spg              '114240\n360.0'
+ok union_locals_edge.spg         '256170'
+ok union_locals_region.spg       '90000.0'
+ok union_mutation.spg            '102432'
+ok union_return.spg              '84053\n1277.125'
+ok union_return_edge.spg         '21415\n15.0'
+ok union_return_fail.spg         '200\n-9223372036854775726\nint\n9223372036854775800'
+ok union_args.spg                '181500\nint\n2.5'
+ok union_region.spg              '3872750\n6600.0\nfloat'
+ok union_region_entry.spg        '3600\n3600\n2251\n1749\nint\n2248500'
+ok capture_owner_1.spg           '321892'
+ok capture_owner_2.spg           '36210'
+ok capture_each.spg              '6\n3\n14\n17\n69\n10\n111\n10'
+ok union_params_1a_full.spg     '142860'
+ok type_is.spg                'int\nfloat\nbool\nstring\narray\nmap\nint\nPoint\nColor\nnone\n--\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\nfalse\ntrue\ntrue'
+ok math_sized.spg             '127\n7\n10\n5\n-10\n-1\n100\n9000000000\n200\n-128\n-100'
+ok range_u64.spg               '3\n4\n5\n6\n18446744073709551613\n18446744073709551614\n3\n0\n3\n6\n9\n20\n16\n12\n8\n4\n7\n6\n5\n4\n3\n2\n1'
 ok guard_incdec.spg     'after ++ twice: 100\nrefused: reading above 100\nkept: 100\nminus: 99\nbalance: 6\nwithdraw refused: negative balance\nfinal balance: 6'
+err math_sized_abs_overflow.spg 'addition in i8'
 err guard_reentry_static.spg 'again: guard of Box -> reset (line 6)'
 err guard_reentry_chain.spg 'guard of Node -> step_one (line 6) -> step_two (line 12) -> write to Node (line 16)'
 err guard_reentry_alias.spg 'guard of Box -> reset (line 7) -> write to Box (line 13)'
@@ -435,6 +457,9 @@ diag() {  # diag <file> <error count> <fragment> [<fragment>...] — ALL must ap
         fail=$((fail+1)); tick; say "FAIL diag/$f (exit=$code, errors=$n, expected=$n_esperado)"; [ -n "$bad" ] && echo "  vazou: $bad"; [ -n "$miss" ] && echo "  faltou: $miss"; echo "  got: $got"; fi
 }
 
+diag field_narrowing_call.spg   1 "has no fields"
+diag field_narrowing_assign.spg 1 "has no fields"
+diag field_narrowing_rebind.spg 1 "has no fields"
 diag dup_field.spg      1 "struct 'P' has no field 'y'"
 diag dup_undef.spg      1 "undefined variable 'doesNotExist'"
 diag dup_op.spg         1 "operator '+' not supported for int and string"

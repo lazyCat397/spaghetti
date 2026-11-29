@@ -1,6 +1,6 @@
 // `attach #cmp`: tolerant comparisons. the tolerance is always an argument, never hidden
 public namespace cmp {
-    // numbers. the suffix says the type; Rel means the tolerance is a percent of the larger value
+    // numbers: the suffix says the type; Rel means the tolerance is a percent of the larger value
 
     // float: true when |a - b| <= tol
     public fn nearFloat(a: float, b: float, tol: float) -> bool {
@@ -128,7 +128,7 @@ public namespace cmp {
                 let up = prev[j] + 1
                 let left = cur[j - 1] + 1
                 let diag = prev[j - 1] + cost
-                @array.push(cur, @math.min(@math.min(up, left), diag)) // gosh I hate these namespaces
+                @array.push(cur, @math.min(@math.min(up, left), diag)) // gosh, I hate these namespaces
                 j += 1
             }
             prev = cur

@@ -1,0 +1,50 @@
+struct P {
+    x: int
+}
+// each alternative of an int/float/bool union, through a type() test
+fn kind_iff(x: int or float or bool) -> int {
+    if (type(x) == "int") { return 0 }
+    if (type(x) == "float") { return 1 }
+    if (type(x) == "bool") { return 2 }
+    return 9
+}
+fn not_string(x: int or bool) -> bool {
+    return type(x) != "string"
+}
+// a union whose member is outside int/float/bool: stays on the VM
+fn with_string(x: int or string) -> int {
+    if (type(x) == "string") { return 7 }
+    return 3
+}
+fn with_array(x: int or array<int>) -> int {
+    if (type(x) == "array") { return 5 }
+    return 4
+}
+fn with_struct(x: int or P) -> int {
+    if (type(x) == "P") { return 6 }
+    return 8
+}
+// plain int functions, unchanged by the union work
+fn plain(a: int, b: float, c: bool) -> int {
+    if (c) { return a }
+    return 0
+}
+
+let total = 0
+let f: float = 1.5
+let t = true
+let p = P { x: 1 }
+for (i in 0..120) {
+    total += kind_iff(i)
+    total += kind_iff(f)
+    total += kind_iff(t)
+    if (not_string(i)) { total += 100 }
+    if (not_string(t)) { total += 1000 }
+    total += with_string(i)
+    total += with_string("s")
+    total += with_array(i)
+    total += with_struct(p)
+    total += with_struct(i)
+    total += plain(i, f, t)
+}
+print(total)

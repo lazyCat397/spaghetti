@@ -33,6 +33,12 @@ pub enum OpCode {
     // ---- locals (where the real work lives) ----
     /// push the value in local slot `idx`. good luck finding it.
     GetLocal(usize),
+    /// push local `slot` read as one of its union's members, after a `type(x)` test narrowed it: `code` is that
+    /// member's type code (0 int, 1 float, 2 bool). the native code checks the tag and reads the bits as that member
+    GetUnionAs { slot: usize, code: u8 },
+    /// `let y = x` where `x` is a union local or param (in a function body): `y` gets `x`'s value, tag and bits
+    /// together in native code, with nothing on the stack. the VM just copies the value
+    CopyUnion { from: usize, to: usize },
     /// pop the stack top into local slot `idx` (slot stays on the stack,
     /// for `let x = ...` as a statement. compiler pops it after. messy, works.
     SetLocal(usize),
@@ -110,6 +116,9 @@ pub enum OpCode {
     NotEqFloat,
     NotEqBool,
     NotEqString,
+    /// `type(x) == "name"` without the string: `code` is `type_code_of_name(name)`, `name` the constant
+    /// holding the name (a struct or an enum compares it). see `value::type_is`
+    TypeIs { code: u8, name: usize },
     LtInt,
     GtInt,
     LtEqInt,
@@ -455,6 +464,9 @@ pub struct Chunk {
     /// param and return kinds, when all of them are `int`, `float` or `bool`
     /// (set by the compiler). only these can run as native (spg-jit). the rest suffer in the VM.
     pub native_sig: Option<(Vec<NativeKind>, NativeKind)>,
+    /// the slots a named function's body declares with a union type (`let y: int or float = ...`). native code
+    /// holds them as unions from the start, so they can take any member later. empty for `main` and lambdas
+    pub union_locals: Vec<usize>,
     /// for the optimized chunk: the index, in the unfused (plain) code, where each\n    /// instruction starts. one extra entry at the end (the exit door). empty means identity.
     pub origin: Vec<usize>,
     /// a `-> task<T>` function: its call hands back a task (see `TaskCell`), not the T
@@ -472,6 +484,7 @@ impl Chunk {
             cur_loc: Loc::default(),
             constants: Vec::new(),
             num_locals: 0,
+            union_locals: Vec::new(),
             arity: 0,
             native_sig: None,
             slot_types: Vec::new(),
@@ -555,6 +568,10 @@ pub enum NativeKind {
     /// an enum of the type `Program.enum_defs[index]`. native holds only the variant
     /// index (`Value::Enum(index, variant)`), a plain i64 with no refcount.
     Enum(usize),
+    /// a union of int, float and bool (`int or float`, ...). `mask` has a MEMBER_* bit for each member.
+    /// in a native call it takes two words: the tag (the value's `type_code()`: 0 int, 1 float, 2 bool),
+    /// then the bits. the tag is validated before the call (see `Vm::try_native`)
+    Union(u8),
 }
 
 /// element kinds an array can have in native (no nested arrays, we're not insane)
@@ -594,4 +611,26 @@ mod size_tests {
         let call = OpCode::CallBuiltin { id: spg_typecheck::BuiltinId::Lib(0), argc: 0 };
         assert!(matches!(call, OpCode::CallBuiltin { .. }));
     }
+}
+
+/// the mask bit of `int` in a `NativeKind::Union`
+pub const MEMBER_INT: u8 = 1;
+/// the mask bit of `float` in a `NativeKind::Union`
+pub const MEMBER_FLOAT: u8 = 2;
+/// the mask bit of `bool` in a `NativeKind::Union`
+pub const MEMBER_BOOL: u8 = 4;
+
+impl NativeKind {
+    /// how many 64-bit words a param of this kind takes in a native call: a union takes two
+    pub fn words(self) -> usize {
+        match self {
+            NativeKind::Union(_) => 2,
+            _ => 1,
+        }
+    }
+}
+
+/// the words a native call takes for these params, in order
+pub fn params_words(params: &[NativeKind]) -> usize {
+    params.iter().map(|k| k.words()).sum()
 }

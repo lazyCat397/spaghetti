@@ -1,0 +1,12 @@
+struct Node {
+    value: int,
+    next: Node?
+}
+fn cut(n: Node) {
+    n.next = none
+}
+let a = Node { value: 1, next: Node { value: 2, next: none } }
+if (a.next != none) {
+    cut(a)
+    print(a.next.value)
+}

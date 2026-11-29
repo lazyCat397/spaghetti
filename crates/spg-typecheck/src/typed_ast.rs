@@ -491,6 +491,10 @@ pub enum TypedStmt {
         /// outer locals this function reads or writes (a function declared inside a block).
         /// they arrive as cells before the params, like a lambda's captures
         captures: Vec<String>,
+        /// the function that owns the variables of this body: itself, or for a function declared inside
+        /// another one (lifted out of it), the one it sits in. a captured variable is told apart by this and its
+        /// name (see `TypedProgram::captured`)
+        owner: String,
     },
 
     StructDecl { name: String, fields: Vec<Param>, exported: bool },
@@ -521,5 +525,5 @@ pub struct TypedProgram {
     /// one location per entry of `stmts`, same order. again. don't shuffle.
     pub locs: Vec<SrcLoc>,
     /// names of the locals that some lambda captures (see `Checker::captured_names`)
-    pub captured: std::collections::HashSet<String>,
+    pub captured: std::collections::HashSet<(String, String)>,
 }

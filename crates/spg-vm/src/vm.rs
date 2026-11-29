@@ -133,6 +133,10 @@ pub trait NativeCalls {
         false
     }
     fn call(&self, func_index: usize, args: &[i64]) -> Option<i64>;
+    /// the bits of a union the last successful `call` returned: its tag came back as the call's value
+    fn ret_bits(&self) -> i64 {
+        0
+    }
     /// runs the loop that the instruction at `entry` (plain code) belongs to, up to `exit` (plain code),
     /// natively. `chunk` is the chunk's index (`functions.len()` for main). true when the loop ran
     /// to its exit and wrote its locals back; false leaves everything as it was.
@@ -237,15 +241,31 @@ impl<'p> Vm<'p> {
             ) || matches!((v, k), (Value::Struct(s), NativeKind::Struct(d))
                 if Rc::ptr_eq(&s.borrow().0, &self.program.struct_defs[*d]))
                 || matches!((v, k), (Value::Enum(def, _), NativeKind::Enum(d)) if *def as usize == *d)
+                // a union takes a value only when its member bit is in the mask: the tag is the value's own kind
+                || matches!((v, k), (Value::Int(_) | Value::Float(_) | Value::Bool(_), NativeKind::Union(m)) if *m & union_bit(v) != 0)
         });
         if !fits {
             return false;
         }
         // native takes every value as its 64-bit pattern: floats as their
         // bits, strings as an owned pointer (one extra ref, native releases it)
-        let mut buf = [0i64; 4];
-        for (i, v) in frame.value_stack[at..].iter().enumerate() {
-            buf[i] = match v {
+        // every param is one word, a union two (its tag, then its bits). a string arg hands native an
+        // owned pointer, as before
+        let mut buf = [0i64; MAX_WORDS];
+        let mut w = 0;
+        for (v, k) in frame.value_stack[at..].iter().zip(params) {
+            if let NativeKind::Union(_) = k {
+                buf[w] = v.type_code() as i64;
+                buf[w + 1] = match v {
+                    Value::Int(n) => *n,
+                    Value::Bool(b) => *b as i64,
+                    Value::Float(f) => f.to_bits() as i64,
+                    _ => unreachable!("kinds were checked above"),
+                };
+                w += 2;
+                continue;
+            }
+            buf[w] = match v {
                 Value::Int(n) => *n,
                 Value::Bool(b) => *b as i64,
                 Value::Float(f) => f.to_bits() as i64,
@@ -255,8 +275,9 @@ impl<'p> Vm<'p> {
                 Value::Enum(_, variant) => *variant as i64,
                 _ => unreachable!("kinds were checked above"),
             };
+            w += 1;
         }
-        match native.call(func_index, &buf[..argc]) {
+        match native.call(func_index, &buf[..crate::chunk::params_words(params)]) {
             Some(r) => {
                 frame.value_stack.truncate(at);
                 frame.push(match ret {
@@ -272,6 +293,13 @@ impl<'p> Vm<'p> {
                     }
                     NativeKind::Struct(_) => return false,
                     NativeKind::Enum(def) => Value::Enum(*def as u32, r as u32),
+                    // a union comes back as its tag (the call's value) and its bits (taken from the table)
+                    NativeKind::Union(_) => match r {
+                        0 => Value::Int(native.ret_bits()),
+                        1 => Value::Float(f64::from_bits(native.ret_bits() as u64)),
+                        2 => Value::Bool(native.ret_bits() != 0),
+                        _ => return false,
+                    },
                     NativeKind::Void => Value::Void,
                     NativeKind::String if r != 0 => {
                         // SAFETY: native returns an owned ref made by Rc::into_raw. trust me bro.
@@ -555,6 +583,18 @@ impl<'p> Vm<'p> {
             }
 
             OpCode::GetLocal(slot) => frame.push(frame.locals[slot].clone()),
+            OpCode::CopyUnion { from, to } => {
+                let v = frame.locals[from].clone();
+                frame.locals[to] = v;
+            }
+            OpCode::GetUnionAs { slot, code } => {
+                let v = frame.locals[slot].clone();
+                // the checker narrowed the union to this member: the value must carry its code
+                if v.type_code() != code {
+                    return Err(RuntimeError::TypeMismatch { expected: "the narrowed union member", found: v.type_name() });
+                }
+                frame.push(v);
+            }
             OpCode::MakeCell => {
                 let v = frame.pop()?;
                 frame.push(Value::Cell(Rc::new(std::cell::RefCell::new(v))));
@@ -642,6 +682,14 @@ impl<'p> Vm<'p> {
                 let b = expect_string(frame.pop()?)?;
                 let a = expect_string(frame.pop()?)?;
                 frame.push(Value::Bool(a == b));
+            }
+            OpCode::TypeIs { code, name } => {
+                let v = frame.pop()?;
+                let answer = match &frame.chunk.constants[name] {
+                    Value::String(s) => crate::value::type_is(&v, code, s),
+                    _ => false,
+                };
+                frame.push(Value::Bool(answer));
             }
             OpCode::NotEqInt => binary_int_cmp(frame, |a, b| a != b)?,
             OpCode::NotEqFloat => binary_float_cmp(frame, |a, b| a != b)?,
@@ -1579,4 +1627,17 @@ fn loop_tops(program: &Program) -> Vec<Vec<Option<(usize, usize, usize)>>> {
             tops
         })
         .collect()
+}
+
+/// the words a native call can take in all: 4 params, a union taking two of them
+const MAX_WORDS: usize = 8;
+
+/// the member bit of a value's kind, for the union check in `try_native`. 0 for a kind no union takes
+fn union_bit(v: &Value) -> u8 {
+    match v {
+        Value::Int(_) => crate::chunk::MEMBER_INT,
+        Value::Float(_) => crate::chunk::MEMBER_FLOAT,
+        Value::Bool(_) => crate::chunk::MEMBER_BOOL,
+        _ => 0,
+    }
 }

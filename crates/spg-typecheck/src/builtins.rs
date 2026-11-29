@@ -694,6 +694,26 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
     add("@math.tau", BuiltinSig { id: BuiltinId::TauDecimals, params: vec![Ty::Int], return_type: Ty::Float });
     add("@math.tau", BuiltinSig { id: BuiltinId::TauDefault, params: vec![], return_type: Ty::Float });
 
+    // the sized ints (i8..u64): the same functions, and the result has the argument's own type.
+    // at run time a sized int is an int, so the ids are the int ones. a signed `abs` can leave its
+    // range (|-128| is not an i8): the compiler checks that (see `compile_expr`'s call arm)
+    for t in [Ty::I8, Ty::I16, Ty::I32, Ty::U8, Ty::U16, Ty::U32, Ty::U64] {
+        add("@math.abs", BuiltinSig { id: BuiltinId::Abs, params: vec![t.clone()], return_type: t.clone() });
+        add("@math.sign", BuiltinSig { id: BuiltinId::SignInt, params: vec![t.clone()], return_type: t.clone() });
+        add(
+            "@math.min",
+            BuiltinSig { id: BuiltinId::MinInt, params: vec![t.clone(), t.clone()], return_type: t.clone() },
+        );
+        add(
+            "@math.max",
+            BuiltinSig { id: BuiltinId::MaxInt, params: vec![t.clone(), t.clone()], return_type: t.clone() },
+        );
+        add(
+            "@math.clamp",
+            BuiltinSig { id: BuiltinId::ClampInt, params: vec![t.clone(), t.clone(), t.clone()], return_type: t.clone() },
+        );
+    }
+
     // ---- @into: the three conversions (the target type is the member name) ----
     // `@into.int`: float → int truncates toward zero. string → int parses
     // (and blows up at runtime with InvalidNumberFormat if it's garbage)

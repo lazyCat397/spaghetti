@@ -1,0 +1,61 @@
+// a union param copied into a union local, then narrowed
+fn copy_one(x: int or float) -> int {
+    let y: int or float = x
+    if (type(y) == "int") {
+        return y + 1
+    }
+    return 0
+}
+// a copy of a copy
+fn copy_chain(x: int or float) -> int {
+    let a: int or float = x
+    let b: int or float = a
+    if (type(b) == "int") {
+        return b * 2
+    }
+    return -1
+}
+// no annotation: the local gets the param's union type
+fn copy_infer(x: float or bool) -> float {
+    let y = x
+    if (type(y) == "float") {
+        return y * 2.0
+    }
+    return 0.0
+}
+// a union local given a plain int: it holds one member the whole function
+fn scalar_init(n: int) -> int {
+    let v: int or float = n
+    if (type(v) == "int") {
+        return v * 3
+    }
+    return -1
+}
+// the local is made inside a loop, from the param
+fn in_loop(x: int or float) -> int {
+    let s = 0
+    for (i in 0..10) {
+        let y: int or float = x
+        if (type(y) == "int") {
+            s += y
+        }
+    }
+    return s
+}
+let total = 0
+let acc = 0.0
+let f: float = 1.5
+let t = true
+for (i in 0..120) {
+    total += copy_one(i)
+    total += copy_one(f)
+    total += copy_chain(i)
+    total += copy_chain(f)
+    acc += copy_infer(f)
+    acc += copy_infer(t)
+    total += scalar_init(i)
+    total += in_loop(i)
+    total += in_loop(f)
+}
+print(total)
+print(acc)

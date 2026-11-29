@@ -1,0 +1,101 @@
+// a union comes back: one member or another, by branch
+fn make(n: int) -> int or float {
+    if (n % 2 == 0) {
+        return n
+    }
+    return 1.5
+}
+// the union param itself comes back
+fn pass_through(x: int or float) -> int or float {
+    return x
+}
+// all three members
+fn pick(n: int) -> int or float or bool {
+    if (n % 3 == 0) {
+        return true
+    }
+    if (n % 3 == 1) {
+        return n
+    }
+    return 2.5
+}
+// a union local comes back
+fn from_local(x: int or float, flag: bool) -> int or float {
+    let y: int or float = x
+    if (flag) {
+        y = 7
+    }
+    return y
+}
+// a native function that takes the union another one returns
+fn use_make(n: int) -> int {
+    let r = make(n)
+    if (type(r) == "int") {
+        return r + 100
+    }
+    return -1
+}
+// a loop does the work, and a union comes out of it
+fn total_or_half(n: int) -> int or float {
+    let s = 0
+    for (i in 0..n) {
+        s += i
+    }
+    if (s > 100) {
+        return s
+    }
+    return 0.5
+}
+// the union a call returns is returned again
+fn relay(n: int) -> int or float {
+    return make(n)
+}
+
+let total = 0
+let acc = 0.0
+let f: float = 4.5
+for (i in 0..150) {
+    let a = make(i)
+    if (type(a) == "int") {
+        total += a
+    } else {
+        acc += 1.0
+    }
+    let p = pass_through(i)
+    if (type(p) == "int") {
+        total += p
+    }
+    let q = pass_through(f)
+    if (type(q) == "float") {
+        acc += q
+    }
+    let k = pick(i)
+    if (type(k) == "bool") {
+        total += 1000
+    } else {
+        if (type(k) == "int") {
+            total += k
+        } else {
+            acc += 10.0
+        }
+    }
+    let l = from_local(f, i > 100)
+    if (type(l) == "int") {
+        total += l
+    } else {
+        acc += 0.25
+    }
+    total += use_make(i)
+    let t = total_or_half(i)
+    if (type(t) == "int") {
+        total += 1
+    } else {
+        acc += 0.125
+    }
+    let r = relay(i)
+    if (type(r) == "int") {
+        total += 2
+    }
+}
+print(total)
+print(acc)

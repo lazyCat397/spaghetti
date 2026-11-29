@@ -45,15 +45,19 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
 use spg_typecheck::builtins::BuiltinId;
-use spg_vm::chunk::{Chunk, ElemKind, NativeKind as K, OpCode, Program};
+use spg_vm::chunk::{params_words, Chunk, ElemKind, NativeKind as K, OpCode, Program};
 use spg_vm::value::Value;
 use spg_vm::vm::LoopOutcome;
 use spg_vm::{call_depth_limit, NativeCalls};
 
 /// offset of the "failed" flag in the context block: [failed, unused]
 const CTX_FAILED: i32 = 0;
+/// where a function that returns a union leaves its bits (the tag is the call's value)
+const CTX_RET_BITS: i32 = 16;
 /// args up to this count are supported (keeps the Rust call shim small)
 const MAX_ARITY: usize = 4;
+/// the words a native call takes in all (a union param takes two): the widest call the code builds
+const MAX_WORDS: usize = 8;
 
 // ---- runtime helpers, called from native code (the Rust side of the deal) ------
 // these run the same Rust ops as the VM, so the results match exactly.
@@ -1010,6 +1014,8 @@ fn owned_of(k: K) -> Owned {
 
 /// `Some(ptr, arity)` for every function that has native code
 pub struct NativeTable {
+    /// the bits of the union the last successful call returned (its tag was the call's value)
+    last_bits: Cell<i64>,
     module: RefCell<JITModule>,
     /// the plain program: loop regions are compiled from it, at run time
     plain: Program,
@@ -1054,6 +1060,10 @@ pub struct NativeTable {
 }
 
 impl NativeCalls for NativeTable {
+    fn ret_bits(&self) -> i64 {
+        self.last_bits.get()
+    }
+
     fn report_lines(&self) -> Vec<String> {
         self.build_report()
     }
@@ -1123,8 +1133,21 @@ impl NativeCalls for NativeTable {
         if entry < region.head || entry >= exit || locals.len() != region.nlocals {
             return LoopOutcome::Skipped;
         }
-        let mut buf = vec![0i64; region.nlocals];
+        // one word per slot, and a second block of words after them for the bits of a slot that holds a union
+        let mut buf = vec![0i64; 2 * region.nlocals];
         for &(s, k) in &region.loads {
+            if let K::Union(_) = k {
+                // a union slot takes whatever scalar the local holds: its kind is the tag (0 int, 1 float, 2 bool)
+                let (tag, bits) = match &locals[s] {
+                    Value::Int(n) => (0, *n),
+                    Value::Float(f) => (1, f.to_bits() as i64),
+                    Value::Bool(b) => (2, *b as i64),
+                    _ => return LoopOutcome::Skipped,
+                };
+                buf[s] = tag;
+                buf[region.nlocals + s] = bits;
+                continue;
+            }
             buf[s] = match (k, &locals[s]) {
                 (K::Int, Value::Int(n)) => *n,
                 (K::Float, Value::Float(f)) => f.to_bits() as i64,
@@ -1165,7 +1188,7 @@ impl NativeCalls for NativeTable {
                 buf[s] = Rc::into_raw(a.clone()) as i64;
             }
         }
-        let mut ctx = [0i64; 2];
+        let mut ctx = [0i64; 3];
         let cp = ctx.as_mut_ptr() as i64;
         let run = unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64) -> i64>(region.ptr) };
         run(cp, 0, buf.as_mut_ptr() as i64);
@@ -1196,6 +1219,15 @@ impl NativeCalls for NativeTable {
             locals[s] = match k {
                 K::Float => Value::Float(f64::from_bits(buf[s] as u64)),
                 K::Bool => Value::Bool(buf[s] != 0),
+                // a union: the tag is its type code (0 int, 1 float, 2 bool), the bits are in the second block
+                K::Union(_) => {
+                    let bits = buf[region.nlocals + s];
+                    match buf[s] {
+                        1 => Value::Float(f64::from_bits(bits as u64)),
+                        2 => Value::Bool(bits != 0),
+                        _ => Value::Int(bits),
+                    }
+                }
                 _ => Value::Int(buf[s]),
             };
         }
@@ -1217,18 +1249,24 @@ impl NativeCalls for NativeTable {
             }
             return None;
         }
-        let mut ctx = [0i64; 2];
+        let mut ctx = [0i64; 3];
         let cp = ctx.as_mut_ptr() as i64;
         // every native function takes (ctx, depth, args...). the top call starts at depth 0
+        // every word of the call, a union's two included: pad the args out to the widest call
+        let mut w = [0i64; MAX_WORDS];
+        w[..args.len()].copy_from_slice(args);
         let r = unsafe {
             match arity {
                 0 => std::mem::transmute::<usize, extern "C" fn(i64, i64) -> i64>(ptr)(cp, 0),
-                1 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64) -> i64>(ptr)(cp, 0, args[0]),
-                2 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64) -> i64>(ptr)(cp, 0, args[0], args[1]),
-                3 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64) -> i64>(ptr)(cp, 0, args[0], args[1], args[2]),
-                _ => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64) -> i64>(ptr)(
-                    cp, 0, args[0], args[1], args[2], args[3],
-                ),
+                1 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64) -> i64>(ptr)(cp, 0, w[0]),
+                2 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64) -> i64>(ptr)(cp, 0, w[0], w[1]),
+                3 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64) -> i64>(ptr)(cp, 0, w[0], w[1], w[2]),
+                4 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64) -> i64>(ptr)(cp, 0, w[0], w[1], w[2], w[3]),
+                5 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64) -> i64>(ptr)(cp, 0, w[0], w[1], w[2], w[3], w[4]),
+                6 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(ptr)(cp, 0, w[0], w[1], w[2], w[3], w[4], w[5]),
+                7 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(ptr)(cp, 0, w[0], w[1], w[2], w[3], w[4], w[5], w[6]),
+                8 => std::mem::transmute::<usize, extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64>(ptr)(cp, 0, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]),
+                _ => unreachable!("eligibility caps a native call at MAX_WORDS words"),
             }
         };
         // on failure the native code has already released everything it owned,
@@ -1242,6 +1280,7 @@ impl NativeCalls for NativeTable {
         } else {
             UNDO.with(|u| u.borrow_mut().finish(true));
             settle_output(true);
+            self.last_bits.set(ctx[2]);
             Some(r)
         }
     }
@@ -1283,6 +1322,8 @@ pub enum Reason {
     Signature,
     /// more params than a native call takes
     Arity,
+    /// a union param: its loops can't be typed as regions (a region keeps the kinds it was built with), so only the whole function is native
+    Union,
     /// the code doesn't end with a return or a jump
     NoEnd,
     /// a jump lands outside the code
@@ -1346,7 +1387,16 @@ fn at(pc: usize, op: &OpCode, reason: Reason) -> Refusal {
 /// a local that changes kind, values left on the stack across a jump, or a
 /// return of the wrong kind. the bouncer, basically.
 fn check(chunk: &Chunk, own: &Sig, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::StructDef>], typed: bool) -> Result<Vec<K>, Refusal> {
-    let init: Vec<Option<K>> = own.0.iter().map(|k| Some(*k)).collect();
+    let mut init: Vec<Option<K>> = own.0.iter().map(|k| Some(*k)).collect();
+    // a union local (a `let` of a union type) is a union slot from the start: it can take any member later
+    for &s in &chunk.union_locals {
+        if s >= init.len() {
+            init.resize(s + 1, None);
+        }
+        if init[s].is_none() {
+            init[s] = Some(K::Union(spg_vm::chunk::MEMBER_INT | spg_vm::chunk::MEMBER_FLOAT | spg_vm::chunk::MEMBER_BOOL));
+        }
+    }
     check_init(chunk, &init, own.1, sigs, structs, typed)
 }
 
@@ -1383,14 +1433,57 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
             Value::Enum(def, _) => K::Enum(*def as usize),
             _ => return Err(Reason::Constant),
         }),
+        OpCode::GetUnionAs { slot, code } => {
+            let k = (*slots.get(*slot).ok_or(Reason::LocalKind)?).ok_or(Reason::LocalKind)?;
+            let (member, scalar) = match code {
+                0 => (spg_vm::chunk::MEMBER_INT, K::Int),
+                1 => (spg_vm::chunk::MEMBER_FLOAT, K::Float),
+                2 => (spg_vm::chunk::MEMBER_BOOL, K::Bool),
+                _ => return Err(Reason::Operands),
+            };
+            match k {
+                K::Union(mask) if mask & member != 0 => st.push(scalar),
+                // a union local the function only ever gave one member is a plain scalar slot: a plain read
+                k if k == scalar => st.push(scalar),
+                _ => return Err(Reason::Operands),
+            }
+        }
+        // `let y = x`: y gets x's kind. a union copies as a union (the widest mask: the tag guard of each
+        // narrowed read decides, not the mask); a scalar copies as itself. one kind per slot, like SetLocal
+        OpCode::CopyUnion { from, to } => {
+            let kf = (*slots.get(*from).ok_or(Reason::LocalKind)?).ok_or(Reason::LocalKind)?;
+            let kind = match kf {
+                K::Union(_) => K::Union(spg_vm::chunk::MEMBER_INT | spg_vm::chunk::MEMBER_FLOAT | spg_vm::chunk::MEMBER_BOOL),
+                K::Int | K::Float | K::Bool => kf,
+                _ => return Err(Reason::Operands),
+            };
+            match (*slots.get(*to).ok_or(Reason::LocalKind)?, kind) {
+                // a union slot is copied over by another union (a scalar source would need its tag made: refused)
+                (Some(K::Union(_)), K::Union(_)) => {}
+                (Some(K::Union(_)), _) => return Err(Reason::Operands),
+                (Some(old), kind) if old != kind => return Err(Reason::LocalKind),
+                _ => slots[*to] = Some(kind),
+            }
+        }
+        // a union's tag, or a scalar's own kind (a constant): no value to release
+        OpCode::TypeIs { .. } => match st.pop().ok_or(Reason::Stack)? {
+            K::Union(_) | K::Int | K::Float | K::Bool => st.push(K::Bool),
+            _ => return Err(Reason::Operands),
+        },
         OpCode::GetLocal(s) => {
             let k = (*slots.get(*s).ok_or(Reason::LocalKind)?).ok_or(Reason::LocalKind)?;
             st.push(k);
         }
         OpCode::SetLocal(s) => {
             let k = *st.last().ok_or(Reason::Stack)?;
-            match slots.get(*s).ok_or(Reason::LocalKind)? {
-                Some(old) if *old != k => return Err(Reason::LocalKind),
+            match (*slots.get(*s).ok_or(Reason::LocalKind)?, k) {
+                // a union slot takes a union, or a scalar that is one of its members (its tag is set from the scalar's kind)
+                (Some(K::Union(_)), K::Union(_)) => {}
+                (Some(K::Union(m)), K::Int) if m & spg_vm::chunk::MEMBER_INT != 0 => {}
+                (Some(K::Union(m)), K::Float) if m & spg_vm::chunk::MEMBER_FLOAT != 0 => {}
+                (Some(K::Union(m)), K::Bool) if m & spg_vm::chunk::MEMBER_BOOL != 0 => {}
+                (Some(K::Union(_)), _) => return Err(Reason::LocalKind),
+                (Some(old), k) if old != k => return Err(Reason::LocalKind),
                 _ => slots[*s] = Some(k),
             }
         }
@@ -1517,8 +1610,19 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
                 return Err(Reason::Operands);
             }
             let base = st.len() - *argc;
-            if st[base..] != ps[..] {
-                return Err(Reason::Operands);
+            for (have, want) in st[base..].iter().zip(ps) {
+                // a union param takes a union, or a scalar that is one of its members (lowering makes its tag)
+                let fits = match (*have, *want) {
+                    (h, w) if h == w => true,
+                    (K::Union(_), K::Union(_)) => true,
+                    (K::Int, K::Union(m)) => m & spg_vm::chunk::MEMBER_INT != 0,
+                    (K::Float, K::Union(m)) => m & spg_vm::chunk::MEMBER_FLOAT != 0,
+                    (K::Bool, K::Union(m)) => m & spg_vm::chunk::MEMBER_BOOL != 0,
+                    _ => false,
+                };
+                if !fits {
+                    return Err(Reason::Operands);
+                }
             }
             st.truncate(base);
             st.push(*r);
@@ -1608,7 +1712,17 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
             st.push(out);
         }
         OpCode::Return => {
-            if st.pop().ok_or(Reason::Stack)? != ret {
+            let top = st.pop().ok_or(Reason::Stack)?;
+            // a function that returns a union may return the union itself, or a scalar that is one of its members
+            let fits = match (top, ret) {
+                (t, r) if t == r => true,
+                (K::Union(_), K::Union(_)) => true,
+                (K::Int, K::Union(m)) => m & spg_vm::chunk::MEMBER_INT != 0,
+                (K::Float, K::Union(m)) => m & spg_vm::chunk::MEMBER_FLOAT != 0,
+                (K::Bool, K::Union(m)) => m & spg_vm::chunk::MEMBER_BOOL != 0,
+                _ => false,
+            };
+            if !fits {
                 return Err(Reason::ReturnKind);
             }
             st.clear();
@@ -1716,7 +1830,7 @@ fn eligible(program: &Program) -> (Vec<bool>, Vec<Option<Vec<K>>>, Vec<bool>, Ve
     for (i, c) in program.functions.iter().enumerate() {
         if c.native_sig.is_none() {
             reasons[i] = Some(refusal(Reason::Signature));
-        } else if c.arity > MAX_ARITY {
+        } else if c.arity > MAX_ARITY || params_words(c.native_sig.as_ref().unwrap().0.as_slice()) > MAX_WORDS {
             reasons[i] = Some(refusal(Reason::Arity));
         } else {
             elig[i] = true;
@@ -2207,7 +2321,18 @@ fn struct_tag(k: K) -> i64 {
 fn cl_type(k: K) -> Type {
     match k {
         K::Float => F64,
+        // a union is one value: its bits in the low half, its tag (the type code) in the high half
+        K::Union(_) => I128,
         _ => I64,
+    }
+}
+
+/// the 64 bits and the tag a scalar becomes when it is stored into a union
+fn scalar_union_parts(b: &mut FunctionBuilder, v: IrValue, k: K) -> (IrValue, i64) {
+    match k {
+        K::Float => (bitcast_plain(b, I64, v), 1),
+        K::Bool => (v, 2),
+        _ => (v, 0),
     }
 }
 
@@ -2242,7 +2367,35 @@ fn lower(
     let ctx = params[0];
     let depth = params[1];
     // params arrive owned. the other locals start empty (null / zero)
+    // where each param's words start: a union takes two (tag, bits)
+    let mut word_of: Vec<usize> = Vec::new();
+    let mut next_word = 0;
+    for k in slot_kinds.iter().take(chunk.arity) {
+        word_of.push(next_word);
+        next_word += k.words();
+    }
     for (i, (v, k)) in vars.iter().zip(slot_kinds).enumerate() {
+        if let K::Union(_) = k {
+            // a union is one 128-bit value (bits low, tag high). a param's two words come with the call
+            let (tag, bits) = if let Some((loads, _)) = region {
+                // a loop region: the slot's two words, if it is read before it is assigned
+                if loads.get(i).copied().unwrap_or(false) {
+                    (
+                        load_trusted(b, I64, params[2], (8 * i) as i32),
+                        load_trusted(b, I64, params[2], (8 * (slot_kinds.len() + i)) as i32),
+                    )
+                } else {
+                    (b.ins().iconst(I64, 0), b.ins().iconst(I64, 0))
+                }
+            } else if i < chunk.arity {
+                (params[word_of[i] + 2], params[word_of[i] + 3])
+            } else {
+                (b.ins().iconst(I64, 0), b.ins().iconst(I64, 0))
+            };
+            let u = b.ins().iconcat(bits, tag);
+            b.def_var(*v, u);
+            continue;
+        }
         let raw = if let Some((loads, _)) = region {
             if loads.get(i).copied().unwrap_or(false) {
                 load_trusted(b, I64, params[2], (8 * i) as i32)
@@ -2250,12 +2403,21 @@ fn lower(
                 b.ins().iconst(I64, 0)
             }
         } else if i < chunk.arity {
-            params[i + 2]
+            params[word_of[i] + 2]
         } else {
             b.ins().iconst(I64, 0)
         };
         let val = if *k == K::Float { bitcast_plain(b, F64, raw) } else { raw };
         b.def_var(*v, val);
+    }
+    // a union's tag must be one the VM gives (0 int, 1 float, 2 bool). any other tag is no value of this
+    // function's type: fail the call, and the VM runs it, instead of reading it as one of them
+    for (i, k) in slot_kinds.iter().enumerate().take(chunk.arity) {
+        if let K::Union(_) = k {
+            let tag = params[word_of[i] + 2];
+            let bad = b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, tag, 2);
+            guard(b, h, bad, fail, Vec::new());
+        }
     }
 
     // depth limit, like the VM's MAX_CALL_DEPTH. deeper calls fall back to the VM.
@@ -2334,6 +2496,49 @@ fn lower(
                 };
                 stack.push(entry);
             }
+            OpCode::GetUnionAs { slot, .. } if !matches!(slot_kinds[*slot], K::Union(_)) => {
+                // a union local that holds one member the whole function: the analysis checked the kind
+                // is the member's, so this is a plain read
+                stack.push((b.use_var(vars[*slot]), slot_kinds[*slot]));
+            }
+            OpCode::CopyUnion { from, to } => {
+                let v = b.use_var(vars[*from]);
+                b.def_var(vars[*to], v);
+            }
+            OpCode::GetUnionAs { slot, code } => {
+                // the narrowed read: the tag must be the member's code, or the call falls back to the VM
+                let u = b.use_var(vars[*slot]);
+                let (bits, tag) = b.ins().isplit(u);
+                let bad = b.ins().icmp_imm_u(IntCC::NotEqual, tag, *code as i64);
+                guard(b, h, bad, fail, heap_temps(&stack));
+                let (val, k) = match code {
+                    1 => (bitcast_plain(b, F64, bits), K::Float),
+                    0 => (bits, K::Int),
+                    _ => (bits, K::Bool),
+                };
+                stack.push((val, k));
+            }
+            OpCode::TypeIs { code, .. } => {
+                let (v, k) = stack.pop().unwrap();
+                let r = match k {
+                    // a union value's tag is its type code: `type(x) == name` is a comparison of tags
+                    K::Union(_) => {
+                        let (_, tag) = b.ins().isplit(v);
+                        let c = b.ins().icmp_imm_u(IntCC::Equal, tag, *code as i64);
+                        b.ins().uextend(I64, c)
+                    }
+                    // a scalar is what its kind says (0 int, 1 float, 2 bool): the test is a constant
+                    _ => {
+                        let own = match k {
+                            K::Int => 0,
+                            K::Float => 1,
+                            _ => 2,
+                        };
+                        b.ins().iconst(I64, (own == *code) as i64)
+                    }
+                };
+                stack.push((r, K::Bool));
+            }
             OpCode::GetLocal(s) => {
                 let v = b.use_var(vars[*s]);
                 let k = slot_kinds[*s];
@@ -2358,7 +2563,20 @@ fn lower(
                     let old = b.use_var(vars[*s]);
                     h.release(b, slot_kinds[*s], old);
                 }
-                b.def_var(vars[*s], v);
+                if let K::Union(_) = slot_kinds[*s] {
+                    // a union slot: a scalar becomes its member (the tag from the scalar's kind), a union is stored whole
+                    let u = match k {
+                        K::Union(_) => v,
+                        _ => {
+                            let (bits, code) = scalar_union_parts(b, v, k);
+                            let tag = b.ins().iconst(I64, code);
+                            b.ins().iconcat(bits, tag)
+                        }
+                    };
+                    b.def_var(vars[*s], u);
+                } else {
+                    b.def_var(vars[*s], v);
+                }
             }
             OpCode::Pop => {
                 let (v, k) = stack.pop().unwrap();
@@ -2862,8 +3080,21 @@ fn lower(
                 let (callee_ps, callee_r) = sigs[*func_index].clone().unwrap();
                 // callees take every arg as its 64-bit pattern. the args get eaten
                 let mut call_args = vec![ctx, deeper];
-                for ((v, _), k) in args.iter().zip(callee_ps) {
-                    call_args.push(if k == K::Float { bitcast_plain(b, I64, *v) } else { *v });
+                for ((v, have), k) in args.iter().zip(callee_ps) {
+                    if let K::Union(_) = k {
+                        // a union param is two words, the tag then the bits. a scalar member gets its tag made here
+                        let (bits, tag) = match have {
+                            K::Union(_) => b.ins().isplit(*v),
+                            _ => {
+                                let (bits, code) = scalar_union_parts(b, *v, *have);
+                                (bits, b.ins().iconst(I64, code))
+                            }
+                        };
+                        call_args.push(tag);
+                        call_args.push(bits);
+                    } else {
+                        call_args.push(if k == K::Float { bitcast_plain(b, I64, *v) } else { *v });
+                    }
                 }
                 let fref = refs[func_index];
                 let inst = b.ins().call(fref, &call_args);
@@ -2871,7 +3102,15 @@ fn lower(
                 // a callee that failed left its flag set. its result is meaningless. ignore it.
                 let failed = load_trusted(b, I64, ctx, CTX_FAILED);
                 guard(b, h, failed, fail, heap_temps(&stack));
-                let val = if callee_r == K::Float { bitcast_plain(b, F64, raw) } else { raw };
+                let val = match callee_r {
+                    K::Float => bitcast_plain(b, F64, raw),
+                    // a union callee returned its tag, and left its bits in the ctx
+                    K::Union(_) => {
+                        let bits = load_trusted(b, I64, ctx, CTX_RET_BITS);
+                        b.ins().iconcat(bits, raw)
+                    }
+                    _ => raw,
+                };
                 stack.push((val, callee_r));
             }
             OpCode::CallBuiltin { id, argc } => {
@@ -3007,7 +3246,7 @@ fn lower(
                 stack.push((b.inst_results(inst)[0], out));
             }
             OpCode::Return => {
-                let (v, _) = stack.pop().unwrap();
+                let (v, vk) = stack.pop().unwrap();
                 // the value gets handed to the caller. everything else we still own goes
                 for (var, k) in &heap_vars {
                     let x = b.use_var(*var);
@@ -3016,7 +3255,22 @@ fn lower(
                 for (t, k) in heap_temps(&stack) {
                     h.release(b, k, t);
                 }
-                let v = if own.1 == K::Float { bitcast_plain(b, I64, v) } else { v };
+                let v = if let K::Union(_) = own.1 {
+                    // a union comes back as its tag. its bits are left in the ctx for the caller to take
+                    let (bits, tag) = match vk {
+                        K::Union(_) => b.ins().isplit(v),
+                        _ => {
+                            let (bits, code) = scalar_union_parts(b, v, vk);
+                            (bits, b.ins().iconst(I64, code))
+                        }
+                    };
+                    store_trusted(b, bits, ctx, CTX_RET_BITS);
+                    tag
+                } else if own.1 == K::Float {
+                    bitcast_plain(b, I64, v)
+                } else {
+                    v
+                };
                 b.ins().return_(&[v]);
                 terminated = true;
             }
@@ -3076,8 +3330,15 @@ fn lower(
         for (i, store) in stores.iter().enumerate() {
             if *store {
                 let v = b.use_var(vars[i]);
-                let raw = if slot_kinds[i] == K::Float { bitcast_plain(b, I64, v) } else { v };
-                store_trusted(b, raw, params[2], (8 * i) as i32);
+                if let K::Union(_) = slot_kinds[i] {
+                    // the tag in the slot's word, the bits in the same slot of the second block
+                    let (bits, tag) = b.ins().isplit(v);
+                    store_trusted(b, tag, params[2], (8 * i) as i32);
+                    store_trusted(b, bits, params[2], (8 * (slot_kinds.len() + i)) as i32);
+                } else {
+                    let raw = if slot_kinds[i] == K::Float { bitcast_plain(b, I64, v) } else { v };
+                    store_trusted(b, raw, params[2], (8 * i) as i32);
+                }
             }
         }
         for (var, k) in &heap_vars {
@@ -3263,12 +3524,12 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
     let abi = |arity: usize| native_abi(call_conv, arity);
 
     let mut ids: HashMap<usize, FuncId> = HashMap::new();
-    for (i, chunk) in program.functions.iter().enumerate() {
+    for (i, _) in program.functions.iter().enumerate() {
         if !elig[i] {
             continue;
         }
         let id = module
-            .declare_function(&format!("spg_fn_{i}"), Linkage::Local, &abi(chunk.arity))
+            .declare_function(&format!("spg_fn_{i}"), Linkage::Local, &abi(params_words(&sigs[i].as_ref().unwrap().0)))
             .map_err(|e| e.to_string())?;
         ids.insert(i, id);
     }
@@ -3278,7 +3539,7 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
     let n = program.functions.len();
     let mut arg_owned = vec![Vec::new(); n];
     for &i in ids.keys() {
-        arg_owned[i] = sigs[i].as_ref().unwrap().0.iter().map(|k| owned_of(*k)).collect();
+        arg_owned[i] = sigs[i].as_ref().unwrap().0.iter().flat_map(|k| (0..k.words()).map(move |_| owned_of(*k))).collect();
     }
     let disabled = (0..n).map(|_| Cell::new(false)).collect();
     let compiled = ids.len();
@@ -3301,6 +3562,7 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         typed,
         defined: RefCell::new(vec![false; n]),
         fn_calls: RefCell::new(vec![0; n]),
+        last_bits: Cell::new(0),
         broken: Cell::new(false),
         may: elig,
         disabled,
@@ -3432,6 +3694,11 @@ impl NativeTable {
     /// Err says why the loop can't be native
     fn compile_region(&self, chunk: usize, exit: usize, locals: &[Value], typed: bool) -> Result<Region, Refusal> {
         let plain = self.plain_chunk(chunk).ok_or_else(|| refusal(Reason::Internal))?;
+        if let Some(Some((ps, _))) = self.sigs.get(chunk) {
+            if ps.iter().any(|k| matches!(k, K::Union(_))) {
+                return Err(refusal(Reason::Union));
+            }
+        }
         let nlocals = plain.num_locals;
         if locals.len() != nlocals || exit == 0 || exit > plain.code.len() {
             return Err(refusal(Reason::Internal));
@@ -3445,12 +3712,17 @@ impl NativeTable {
         let mut assigned: BTreeSet<usize> = BTreeSet::new();
         for op in &plain.code[head..exit] {
             match op {
-                OpCode::GetLocal(s) => {
+                OpCode::GetLocal(s) | OpCode::GetUnionAs { slot: s, .. } => {
                     touched.insert(*s);
                 }
                 OpCode::SetLocal(s) => {
                     touched.insert(*s);
                     assigned.insert(*s);
+                }
+                OpCode::CopyUnion { from, to } => {
+                    touched.insert(*from);
+                    touched.insert(*to);
+                    assigned.insert(*to);
                 }
                 _ => {}
             }
@@ -3483,10 +3755,37 @@ impl NativeTable {
             loads.push((s, k));
         }
         let rc = region_chunk(plain, head, exit).map_err(|pc| at(pc, &plain.code[pc], Reason::JumpOutOfLoop))?;
-        let slots = check_init(&rc, &init, K::Int, &self.sigs, &self.structs, false).map_err(|r| Refusal {
-            pc: r.pc.map(|p| head + p),
-            ..r
-        })?;
+        let slots = loop {
+            match check_init(&rc, &init, K::Int, &self.sigs, &self.structs, false) {
+                Ok(slots) => break slots,
+                Err(r) => {
+                    // a slot that enters as a scalar but is given another member (or a union) by the loop enters as a
+                    // union: the int, float or bool it holds now is a union of that member, and goes back as the same
+                    let reseed = match (&r.reason, r.pc.and_then(|p| rc.code.get(p))) {
+                        (Reason::LocalKind, Some(OpCode::SetLocal(s)))
+                        | (Reason::LocalKind, Some(OpCode::CopyUnion { to: s, .. })) => match init[*s] {
+                            Some(K::Int | K::Float | K::Bool) => Some(*s),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    match reseed {
+                        Some(s) => {
+                            let u = K::Union(spg_vm::chunk::MEMBER_INT | spg_vm::chunk::MEMBER_FLOAT | spg_vm::chunk::MEMBER_BOOL);
+                            init[s] = Some(u);
+                            for l in loads.iter_mut() {
+                                if l.0 == s {
+                                    l.1 = u;
+                                }
+                            }
+                        }
+                        None => {
+                            return Err(Refusal { pc: r.pc.map(|p| head + p), ..r });
+                        }
+                    }
+                }
+            }
+        };
         let mut stores = Vec::new();
         for &s in &touched {
             let k = slots[s];
@@ -3497,7 +3796,7 @@ impl NativeTable {
                 }
                 continue;
             }
-            if !matches!(k, K::Int | K::Float | K::Bool) {
+            if !matches!(k, K::Int | K::Float | K::Bool | K::Union(_)) {
                 return Err(refusal(Reason::LocalKind));
             }
             stores.push((s, k));
@@ -3566,7 +3865,7 @@ impl NativeTable {
             let id = self.ids[&i];
             let chunk = &self.plain.functions[i];
             fctx.clear();
-            fctx.func.signature = native_abi(self.call_conv, chunk.arity);
+            fctx.func.signature = native_abi(self.call_conv, params_words(&self.sigs[i].as_ref().unwrap().0));
             fctx.func.name = UserFuncName::user(0, id.as_u32());
             // references must be declared in this function before its builder starts
             let mut refs: HashMap<usize, FuncRef> = HashMap::new();
@@ -3591,7 +3890,7 @@ impl NativeTable {
         let mut defined = self.defined.borrow_mut();
         for &i in batch {
             let ptr = module.get_finalized_function(self.ids[&i]) as usize;
-            entries[i] = Some((ptr, self.plain.functions[i].arity));
+            entries[i] = Some((ptr, params_words(&self.sigs[i].as_ref().unwrap().0)));
             defined[i] = true;
         }
         Ok(())
@@ -3741,6 +4040,7 @@ pub fn explain_refusal(program: &Program, r: &Refusal) -> String {
     match &r.reason {
         Reason::Signature => "a param or the return type is not int, float, bool, string, or an array of those".to_string(),
         Reason::Arity => format!("takes more than {MAX_ARITY} params"),
+        Reason::Union => "takes a union param: its loops run inside the whole function, not as loop regions".to_string(),
         Reason::NoEnd => "does not end with a return or a jump".to_string(),
         Reason::BadJump => "jumps outside its code".to_string(),
         Reason::StackAcrossJump => "leaves a value on the stack across a jump".to_string(),

@@ -1,0 +1,44 @@
+fn inner(n: int) -> int or float {
+    if (n > 0) {
+        return n
+    }
+    return 0.25
+}
+// two union-returning calls in a row: the second must not take the first one's bits
+fn mid(n: int) -> int or float {
+    let a = inner(n)
+    let b = inner(n - 1)
+    if (type(a) == "int") {
+        return a
+    }
+    return b
+}
+fn chain(n: int) -> int {
+    let m = mid(n)
+    if (type(m) == "int") {
+        return m * 2
+    }
+    return -5
+}
+// a union argument: not native yet, so it runs in the VM
+fn rec(n: int, x: int or float) -> int or float {
+    if (n == 0) {
+        return x
+    }
+    return rec(n - 1, x)
+}
+let total = 0
+let acc = 0.0
+for (i in 0..120) {
+    total += chain(i)
+    let r = rec(3, i)
+    if (type(r) == "int") {
+        total += r
+    }
+    let m2 = mid(i % 2)
+    if (type(m2) == "float") {
+        acc += m2
+    }
+}
+print(total)
+print(acc)

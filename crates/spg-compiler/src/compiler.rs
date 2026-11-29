@@ -218,6 +218,8 @@ fn compile_body(
             .collect(),
     }));
     let mut main_fc = FunctionCompiler::new("main", &name_to_index, &struct_table, &global_slots, true);
+    main_fc.native_fn = true;
+    main_fc.owner = "main".to_string();
     main_fc.sink = sink.clone();
     main_fc.begin_scope();
 
@@ -225,8 +227,9 @@ fn compile_body(
         let loc = to_loc(&program.locs[i]);
         main_fc.chunk.cur_loc = loc.clone();
         match stmt {
-            TypedStmt::FunctionDecl { name, params, return_type, body, captures, .. } => {
+            TypedStmt::FunctionDecl { name, params, return_type, body, captures, owner, .. } => {
                 let mut fc = FunctionCompiler::new(name.clone(), &name_to_index, &struct_table, &global_slots, false);
+                fc.owner = owner.clone();
                 fc.sink = sink.clone();
                 fc.chunk.cur_loc = loc;
                 fc.chunk.arity = params.len();
@@ -256,6 +259,19 @@ fn compile_body(
                         TypeExpr::Bool => Some(NativeKind::Bool),
                         TypeExpr::String => Some(NativeKind::String),
                         TypeExpr::Array(inner) => elem(inner).map(NativeKind::Array),
+                        // `int or float`: a union of int, float and bool only. any other member is no native kind
+                        TypeExpr::Union(members) => {
+                            let mut mask = 0u8;
+                            for m in members {
+                                mask |= match m {
+                                    TypeExpr::Int => spg_vm::chunk::MEMBER_INT,
+                                    TypeExpr::Float => spg_vm::chunk::MEMBER_FLOAT,
+                                    TypeExpr::Bool => spg_vm::chunk::MEMBER_BOOL,
+                                    _ => return None,
+                                };
+                            }
+                            Some(NativeKind::Union(mask))
+                        }
                         TypeExpr::Named(n) => struct_idx
                             .get(n)
                             .map(|i| NativeKind::Struct(*i))
@@ -263,6 +279,19 @@ fn compile_body(
                         _ => None,
                     };
                     let kind_r = |t: &Ty| match t {
+                        // a union of int, float and bool comes back as a tag and its bits (see `NativeKind::Union`)
+                        Ty::Union(members) => {
+                            let mut mask = 0u8;
+                            for m in members {
+                                mask |= match m {
+                                    Ty::Int => spg_vm::chunk::MEMBER_INT,
+                                    Ty::Float => spg_vm::chunk::MEMBER_FLOAT,
+                                    Ty::Bool => spg_vm::chunk::MEMBER_BOOL,
+                                    _ => return None,
+                                };
+                            }
+                            Some(NativeKind::Union(mask))
+                        }
                         t if t.sized_bounds().is_some() => Some(NativeKind::Int),
                         Ty::Int => Some(NativeKind::Int),
                         Ty::Float | Ty::F32 => Some(NativeKind::Float),
@@ -283,12 +312,16 @@ fn compile_body(
                     }
                 };
                 fc.begin_scope();
+                fc.native_fn = true;
                 for c in captures {
                     fc.declare_local(c);
                 }
                 for p in params {
                     let slot = fc.declare_local(&p.name);
                     fc.set_slot_ty(slot, slot_ty_expr(&p.type_ann));
+                    if let TypeExpr::Union(_) = p.type_ann {
+                        fc.union_slots.insert(slot);
+                    }
                     if fc.boxed_slots.contains(&slot) {
                         fc.chunk.emit(OpCode::WrapCell(slot));
                     }
@@ -370,8 +403,9 @@ struct StructTable {
 struct LambdaSink {
     base: usize,
     chunks: Vec<Chunk>,
-    /// names captured by some lambda: their locals live in shared cells (see OpCode::MakeCell)
-    boxed: std::collections::HashSet<String>,
+    /// (owner, name) of the locals some lambda or nested function captures: they live in shared cells (see
+    /// OpCode::MakeCell). the owner is the function whose body declares the variable
+    boxed: std::collections::HashSet<(String, String)>,
     /// the outer locals each function declared inside a block captures, in order
     fn_captures: HashMap<String, Vec<String>>,
 }
@@ -393,6 +427,14 @@ struct FunctionCompiler<'a> {
     logic_temp: Option<usize>,
     /// slots of this function whose locals are shared cells (captured by a lambda)
     boxed_slots: std::collections::HashSet<usize>,
+    /// params declared as a union: a read of one as a member is a `GetUnionAs`
+    union_slots: std::collections::HashSet<usize>,
+    /// the function that owns this body's variables (see `TypedProgram::captured`): `main`, a function's `owner`,
+    /// or for a lambda the owner of the function it sits in
+    owner: String,
+    /// true in a named function's body and in `main`: where union locals are tracked (their narrowed reads
+    /// are typed reads, `let y = x` is a copy of both words). lambdas keep the plain reads
+    native_fn: bool,
     function_index: &'a HashMap<String, usize>,
     struct_table: &'a StructTable,
     /// name -> global slot for every root-scope variable of the program
@@ -440,6 +482,9 @@ impl<'a> FunctionCompiler<'a> {
             next_slot: 0,
             logic_temp: None,
             boxed_slots: std::collections::HashSet::new(),
+            union_slots: std::collections::HashSet::new(),
+            native_fn: false,
+            owner: String::new(),
             function_index,
             struct_table,
             globals,
@@ -771,12 +816,17 @@ impl<'a> FunctionCompiler<'a> {
         self.chunk.slot_types[slot] = ty;
     }
 
+    /// is a local of this name a cell? a captured variable is told apart by its owner and its name
+    fn name_is_boxed(&self, name: &str) -> bool {
+        self.sink.borrow().boxed.contains(&(self.owner.clone(), name.to_string()))
+    }
+
     fn declare_local(&mut self, name: &str) -> usize {
         let slot = self.next_slot;
         self.next_slot += 1;
         self.chunk.num_locals = self.chunk.num_locals.max(self.next_slot);
         self.scopes.last_mut().expect("at least one scope active").insert(name.to_string(), slot);
-        if self.sink.borrow().boxed.contains(name) {
+        if self.name_is_boxed(name) {
             self.boxed_slots.insert(slot);
         }
         slot
@@ -808,7 +858,7 @@ impl<'a> FunctionCompiler<'a> {
         matches!(stmt, TypedStmt::Let { .. })
             && matches!(value, TypedExpr::Lambda { .. })
             && !(self.at_root_scope() && self.globals.contains_key(name))
-            && self.sink.borrow().boxed.contains(name)
+            && self.name_is_boxed(name)
     }
 
     /// stores a value into a slot that starts a new variable (a `let`, a loop variable, a
@@ -957,6 +1007,34 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             TypedStmt::Let { name, value, ty, .. } | TypedStmt::Const { name, value, ty, .. } => {
+                // `let y = x` with `x` a union local or param, in a function body: native code copies the
+                // tag and the bits together (see `OpCode::CopyUnion`). a captured name stays on the plain path
+                let copy_from = match (stmt, value) {
+                    (TypedStmt::Let { .. }, TypedExpr::Ident { name: src, ty: src_ty })
+                        if self.native_fn
+                            && matches!(ty, Ty::Union(_))
+                            && matches!(src_ty, Ty::Union(_))
+                            && !self.name_is_boxed(name) =>
+                    {
+                        match self.resolve_var(src) {
+                            Some(VarSlot::Local(from))
+                                if self.union_slots.contains(&from) && !self.boxed_slots.contains(&from) =>
+                            {
+                                Some(from)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(from) = copy_from {
+                    let to = self.declare_local(name);
+                    self.set_slot_ty(to, None);
+                    self.union_slots.insert(to);
+                    self.chunk.union_locals.push(to);
+                    self.chunk.emit(OpCode::CopyUnion { from, to });
+                    return Ok(());
+                }
                 self.compile_expr(value)?;
                 if matches!(stmt, TypedStmt::Const { .. }) {
                     self.chunk.emit(OpCode::FreezeConst);
@@ -972,12 +1050,39 @@ impl<'a> FunctionCompiler<'a> {
                 } else {
                     let slot = self.declare_local(name);
                     self.set_slot_ty(slot, slot_ty(ty));
+                    // a union local of a function body: its narrowed reads are typed reads (see `GetUnionAs`)
+                    if self.native_fn {
+                        if matches!(ty, Ty::Union(_)) {
+                            self.union_slots.insert(slot);
+                            if !self.boxed_slots.contains(&slot) {
+                                self.chunk.union_locals.push(slot);
+                            }
+                        } else {
+                            self.union_slots.remove(&slot);
+                        }
+                    }
                     self.set_new_local(slot);
                 }
                 self.chunk.emit(OpCode::Pop);
             }
 
             TypedStmt::Assign { name, value } => {
+                // `y = x` with both a union (function body): the tag and the bits are copied together
+                if self.native_fn {
+                    if let TypedExpr::Ident { name: src, ty: Ty::Union(_) } = value {
+                        if let (Some(VarSlot::Local(from)), Some(VarSlot::Local(to))) =
+                            (self.resolve_var(src), self.resolve_var(name))
+                        {
+                            if self.union_slots.contains(&from)
+                                && !self.boxed_slots.contains(&from)
+                                && !self.boxed_slots.contains(&to)
+                            {
+                                self.chunk.emit(OpCode::CopyUnion { from, to });
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
                 self.compile_expr(value)?;
                 match self.resolve_var(name).expect(
                     "compiler bug: assign target not found in any scope (should've been caught by typecheck)",
@@ -1339,6 +1444,12 @@ impl<'a> FunctionCompiler<'a> {
     ) -> Result<(), CompileError> {
         self.begin_scope();
 
+        // a u64 range compares and counts as unsigned (its values can have the top bit set)
+        let unsigned = start.ty() == &Ty::U64 || end.ty() == &Ty::U64;
+        // a u64 step that carries the counter past 2^64 wraps it to a small number, which would
+        // pass the `< stop` test again: the next value goes through this slot and a wrap ends the loop
+        let next_slot = if unsigned { Some(self.declare_local("<range-next>")) } else { None };
+
         self.compile_expr(start)?;
         let counter = self.declare_local("<range-counter>");
         self.chunk.emit(OpCode::SetLocal(counter));
@@ -1364,7 +1475,7 @@ impl<'a> FunctionCompiler<'a> {
         // per-iteration copy. 2 instructions less in a 3-instruction loop).
         // the name only gets bound now, after start/end/step compiled, so
         // they still see any OUTER variable called `i`. no mixups.
-        let var_copied = var_assigned || self.sink.borrow().boxed.contains(var_name);
+        let var_copied = var_assigned || self.name_is_boxed(var_name);
         if !var_copied {
             self.scopes
                 .last_mut()
@@ -1375,12 +1486,13 @@ impl<'a> FunctionCompiler<'a> {
         let loop_start = self.chunk.next_index();
         let mut exit_jumps: Vec<usize> = Vec::new();
 
+        let (lt, gt) = if unsigned { (OpCode::LtU64, OpCode::GtU64) } else { (OpCode::LtInt, OpCode::GtInt) };
         match step {
-            RangeStep::One => self.emit_range_test(counter, stop, OpCode::LtInt, &mut exit_jumps),
-            RangeStep::Const(n) if *n > 0 => {
-                self.emit_range_test(counter, stop, OpCode::LtInt, &mut exit_jumps)
-            }
-            RangeStep::Const(_) => self.emit_range_test(counter, stop, OpCode::GtInt, &mut exit_jumps),
+            RangeStep::One => self.emit_range_test(counter, stop, lt, &mut exit_jumps),
+            RangeStep::Const(n) if *n > 0 => self.emit_range_test(counter, stop, lt, &mut exit_jumps),
+            RangeStep::Const(_) => self.emit_range_test(counter, stop, gt, &mut exit_jumps),
+            // a u64 step is never negative: the range always counts up
+            RangeStep::Dynamic(_) if unsigned => self.emit_range_test(counter, stop, lt, &mut exit_jumps),
             RangeStep::Dynamic(_) => {
                 let step_slot = step_slot.expect("dynamic step has a slot");
                 // step > 0 ?
@@ -1427,16 +1539,40 @@ impl<'a> FunctionCompiler<'a> {
                 self.chunk.emit(OpCode::Const(one));
             }
             RangeStep::Const(n) => {
-                let k = self.const_int(*n);
+                // a u64 counting down subtracts the step's size (a negative step is no u64 add)
+                let k = self.const_int(if unsigned { n.abs() } else { *n });
                 self.chunk.emit(OpCode::Const(k));
             }
             RangeStep::Dynamic(_) => {
                 self.chunk.emit(OpCode::GetLocal(step_slot.expect("dynamic step has a slot")));
             }
         }
-        self.chunk.emit(OpCode::AddInt);
-        self.chunk.emit(OpCode::SetLocal(counter));
-        self.chunk.emit(OpCode::Pop);
+        if let Some(next) = next_slot {
+            // u64: `next = counter + step` (wrapping, like any u64 sum). a value below the counter
+            // means it wrapped past 2^64: the range is over
+            let descending = matches!(step, RangeStep::Const(n) if *n < 0);
+            let op = if descending { spg_vm::chunk::SizedOp::Sub } else { spg_vm::chunk::SizedOp::Add };
+            self.chunk.emit(OpCode::U64Arith { op });
+            self.chunk.emit(OpCode::SetLocal(next));
+            self.chunk.emit(OpCode::Pop);
+            // going up, the sum is below the counter after a wrap; going down, the difference is above it
+            if descending {
+                self.chunk.emit(OpCode::GetLocal(counter));
+                self.chunk.emit(OpCode::GetLocal(next));
+            } else {
+                self.chunk.emit(OpCode::GetLocal(next));
+                self.chunk.emit(OpCode::GetLocal(counter));
+            }
+            self.chunk.emit(OpCode::GtEqU64);
+            exit_jumps.push(self.chunk.emit(OpCode::JumpIfFalse(0)));
+            self.chunk.emit(OpCode::GetLocal(next));
+            self.chunk.emit(OpCode::SetLocal(counter));
+            self.chunk.emit(OpCode::Pop);
+        } else {
+            self.chunk.emit(OpCode::AddInt);
+            self.chunk.emit(OpCode::SetLocal(counter));
+            self.chunk.emit(OpCode::Pop);
+        }
 
         self.chunk.emit(OpCode::Jump(loop_start));
         let after = self.chunk.next_index();
@@ -1521,10 +1657,18 @@ impl<'a> FunctionCompiler<'a> {
                 }
             }
 
-            TypedExpr::Ident { name, .. } => match self.resolve_var(name) {
+            TypedExpr::Ident { name, ty } => match self.resolve_var(name) {
                 Some(VarSlot::Local(slot)) => {
-                    let op = self.local_get(slot);
-                    self.chunk.emit(op);
+                    // a union param read as one member (its type here is the narrowed one): a typed read
+                    match union_member_code(ty) {
+                        Some(code) if self.union_slots.contains(&slot) && !self.boxed_slots.contains(&slot) => {
+                            self.chunk.emit(OpCode::GetUnionAs { slot, code });
+                        }
+                        _ => {
+                            let op = self.local_get(slot);
+                            self.chunk.emit(op);
+                        }
+                    }
                 }
                 Some(VarSlot::Global(slot)) => {
                     self.chunk.emit(OpCode::GetGlobal(slot));
@@ -1599,8 +1743,23 @@ impl<'a> FunctionCompiler<'a> {
                 }
             }
 
-            TypedExpr::Call { callee, args, builtin, .. } => {
+            TypedExpr::Call { callee, args, builtin, ty } => {
                 self.compile_call(callee, args, *builtin)?;
+                // `@math.abs` of a signed sized int can leave its range (|-128| is not an i8): adding 0
+                // through a sized op checks the result against the type's bounds, like any sized arithmetic
+                if *builtin == Some(spg_typecheck::BuiltinId::Abs) {
+                    if let Some((lo, hi)) = ty.sized_bounds().filter(|(lo, _)| *lo < 0) {
+                        let zero = self.const_int(0);
+                        self.chunk.emit(OpCode::Const(zero));
+                        self.chunk.emit(OpCode::SizedArith {
+                            op: spg_vm::chunk::SizedOp::Add,
+                            lo,
+                            hi,
+                            wraps: false,
+                            ty: sized_name(ty),
+                        });
+                    }
+                }
             }
 
             TypedExpr::Index { array, index, .. } => {
@@ -1706,6 +1865,19 @@ impl<'a> FunctionCompiler<'a> {
     }
 
     fn compile_binary(&mut self, left: &TypedExpr, op: &BinaryOp, right: &TypedExpr) -> Result<(), CompileError> {
+        // `type(x) == "int"` (either side, and `!=`): a type test, with no string built or compared
+        if matches!(op, BinaryOp::Eq | BinaryOp::NotEq) {
+            if let Some((operand, name)) = type_name_test(left, right) {
+                self.compile_expr(operand)?;
+                let code = spg_vm::value::type_code_of_name(name);
+                let idx = self.chunk.add_constant(Value::String(std::rc::Rc::new(name.to_string())));
+                self.chunk.emit(OpCode::TypeIs { code, name: idx });
+                if matches!(op, BinaryOp::NotEq) {
+                    self.chunk.emit(OpCode::Not);
+                }
+                return Ok(());
+            }
+        }
         // And/Or short-circuit: the right side is only evaluated when
         // it can still change the result. so these compile to jumps
         // instead of an eager two-value opcode. lazy, and proud of it.
@@ -1796,6 +1968,7 @@ impl<'a> FunctionCompiler<'a> {
         }
 
         let mut fc = FunctionCompiler::new("<lambda>", self.function_index, self.struct_table, self.globals, false);
+        fc.owner = self.owner.clone();
         fc.sink = self.sink.clone();
         fc.chunk.cur_loc = self.chunk.cur_loc.clone();
         fc.chunk.arity = params.len();
@@ -1864,6 +2037,25 @@ impl<'a> FunctionCompiler<'a> {
             *self.function_index.get(&name).ok_or_else(|| CompileError::UnknownFunction(name.clone()))?;
         self.chunk.emit(OpCode::Call { func_index, argc: args.len() });
         Ok(())
+    }
+}
+
+/// the operand of a `type(x)` call and the name it is compared with, for `type(x) == "name"` in either order
+fn type_name_test<'a>(left: &'a TypedExpr, right: &'a TypedExpr) -> Option<(&'a TypedExpr, &'a str)> {
+    let type_arg = |e: &'a TypedExpr| match e {
+        TypedExpr::Call { args, builtin: Some(spg_typecheck::BuiltinId::TypeOf), .. } if args.len() == 1 => Some(&args[0]),
+        _ => None,
+    };
+    let name = |e: &'a TypedExpr| match e {
+        TypedExpr::StringLit(s) => Some(s.as_str()),
+        _ => None,
+    };
+    match (type_arg(left), name(right)) {
+        (Some(operand), Some(n)) => Some((operand, n)),
+        _ => match (name(left), type_arg(right)) {
+            (Some(n), Some(operand)) => Some((operand, n)),
+            _ => None,
+        },
     }
 }
 
@@ -1997,6 +2189,16 @@ fn slot_ty(ty: &Ty) -> Option<spg_vm::chunk::SlotTy> {
             Ty::Int | Ty::Float | Ty::Bool | Ty::String => slot_ty(e).map(|inner| SlotTy::Array(Box::new(inner))),
             _ => None,
         },
+        _ => None,
+    }
+}
+
+/// the type code of a union member a read can narrow to (0 int, 1 float, 2 bool); None for any other type
+fn union_member_code(ty: &Ty) -> Option<u8> {
+    match ty {
+        Ty::Int => Some(0),
+        Ty::Float => Some(1),
+        Ty::Bool => Some(2),
         _ => None,
     }
 }

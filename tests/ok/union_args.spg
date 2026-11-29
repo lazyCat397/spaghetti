@@ -1,0 +1,76 @@
+// a union param takes the scalars of a native caller
+fn weigh(x: int or float) -> int {
+    if (type(x) == "int") {
+        return x * 2
+    }
+    return 1
+}
+// a union goes from one native function to another
+fn forward(x: int or float, n: int) -> int {
+    let s = 0
+    for (i in 0..n) {
+        s += weigh(x)
+    }
+    return s
+}
+// scalars of each member go in
+fn mixed(n: int) -> int {
+    let f: float = 0.5
+    return weigh(n) + weigh(f)
+}
+// a bool member, from a variable, a literal and a comparison
+fn flag(x: float or bool) -> bool {
+    return type(x) == "bool"
+}
+fn flags(n: int) -> int {
+    let s = 0
+    let f: float = 2.0
+    if (flag(f)) {
+        s += 1
+    }
+    if (flag(true)) {
+        s += 10
+    }
+    if (flag(n > 3)) {
+        s += 100
+    }
+    return s
+}
+// a union arg and a union return, recursively
+fn rec(n: int, x: int or float) -> int or float {
+    if (n == 0) {
+        return x
+    }
+    return rec(n - 1, x)
+}
+// two union args
+fn both(a: int or float, b: int or bool) -> int {
+    let s = 0
+    if (type(a) == "int") {
+        s += 1
+    }
+    if (type(b) == "bool") {
+        s += 10
+    }
+    return s
+}
+fn both_caller(a: int or float, n: int) -> int {
+    return both(a, n) + both(a, true) + both(1.5, n > 2)
+}
+let total = 0
+let f: float = 2.5
+for (i in 0..150) {
+    total += weigh(i)
+    total += weigh(f)
+    total += forward(i, 5)
+    total += forward(f, 3)
+    total += mixed(i)
+    total += flags(i)
+    total += both_caller(i, i)
+    total += both_caller(f, i)
+    total += both(f, true)
+}
+print(total)
+let r = rec(3, 7)
+print(type(r))
+print(@into.string(rec(4, f)))

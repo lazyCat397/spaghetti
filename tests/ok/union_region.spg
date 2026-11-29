@@ -1,0 +1,68 @@
+fn make(n: int) -> int or float {
+    if (n % 2 == 0) {
+        return n
+    }
+    return 1.5
+}
+fn pick(n: int) -> int or float or bool {
+    if (n % 3 == 0) {
+        return true
+    }
+    if (n % 3 == 1) {
+        return n
+    }
+    return 2.5
+}
+fn weigh(x: int or float) -> int {
+    if (type(x) == "int") {
+        return x * 2
+    }
+    return 1
+}
+let total = 0
+let acc = 0.0
+// a union in a loop-local, passed on, and read by member
+for (i in 0..2000) {
+    let r = make(i)
+    if (type(r) == "int") {
+        total += r
+    } else {
+        acc += 1.0
+    }
+    total += weigh(r)
+}
+// all three members
+for (i in 0..1500) {
+    let k = pick(i)
+    if (type(k) == "bool") {
+        total += 1000
+    } else {
+        if (type(k) == "int") {
+            total += k
+        } else {
+            acc += 10.0
+        }
+    }
+}
+// nested loops
+for (i in 0..60) {
+    for (j in 0..40) {
+        let m = make(i + j)
+        if (type(m) == "float") {
+            acc += 0.5
+        }
+    }
+}
+// a loop that never runs
+for (i in 0..0) {
+    let z = make(i)
+    total += 99999
+}
+// an outer union variable, assigned in a loop and read after it
+let last: int or float = 0
+for (i in 0..300) {
+    last = make(i)
+}
+print(total)
+print(acc)
+print(type(last))

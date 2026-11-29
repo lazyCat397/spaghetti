@@ -1,0 +1,19 @@
+// @math on the sized ints: the result has the argument's type
+let a: i8 = -127
+let b: u8 = 200
+let c: i32 = 7
+let u: u16 = 65000
+let big: u64 = 9000000000
+let m: i8 = -128
+
+print(@math.abs(a))
+print(@math.max(c, 3))
+print(@math.min(b, 10))
+print(@math.clamp(c, 0, 5))
+print(@math.clamp(a, -10, 10))
+print(@math.sign(a))
+print(@math.min(u, 100))
+print(@math.max(big, 5))
+print(@math.abs(b))
+print(@math.min(m, -1))
+print(@math.clamp(m, -100, 100))

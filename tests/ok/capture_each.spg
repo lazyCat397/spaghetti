@@ -1,0 +1,85 @@
+// `y` is a cell here: a closure shares it
+fn counter() -> int {
+    let y = 0
+    let bump = fn() -> int {
+        y += 1
+        return y
+    }
+    bump()
+    bump()
+    return bump() + y
+}
+// the same name in other functions: not captured there, so plain variables
+fn plain(n: int) -> int {
+    let y = 0
+    for (i in 0..n) {
+        y += i
+    }
+    return y
+}
+fn param_y(y: int) -> int {
+    return y * 2
+}
+// two closures share one variable, and the function sees their changes
+fn shared() -> int {
+    let c = 0
+    let up = fn() { c += 10 }
+    let down = fn() { c -= 3 }
+    up()
+    down()
+    up()
+    return c
+}
+// a closure inside a closure changes the variable of the function around both
+fn nested_lambdas() -> int {
+    let c = 10
+    let outer = fn(a: int) -> int {
+        let inner = fn(b: int) -> int {
+            c += b
+            return c
+        }
+        return inner(a) + inner(a)
+    }
+    return outer(1) + outer(2) + c
+}
+// a function declared inside another one changes the local of the one around it
+fn with_nested(n: int) -> int {
+    let total = 0
+    fn add(k: int) {
+        total += k
+    }
+    for (i in 0..n) {
+        add(i)
+    }
+    return total
+}
+// the same name twice in one function, one of them captured
+fn shadow(n: int) -> int {
+    let y = n
+    let f = fn() -> int {
+        return y + 1
+    }
+    if (n > 0) {
+        let y = 100
+        n += y
+    }
+    return f() + n
+}
+// no closure here, but a variable named like the captured ones
+fn lookalike(n: int) -> int {
+    let c = 0
+    let total = 0
+    for (i in 0..n) {
+        c += 1
+        total += c
+    }
+    return total
+}
+print(counter())
+print(plain(3))
+print(param_y(7))
+print(shared())
+print(nested_lambdas())
+print(with_nested(5))
+print(shadow(5))
+print(lookalike(4))

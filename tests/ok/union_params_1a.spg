@@ -1,0 +1,32 @@
+fn pick(x: int or float) -> int {
+    if (type(x) == "int") {
+        return 1
+    }
+    return 2
+}
+fn flag(x: float or bool) -> bool {
+    return type(x) == "bool"
+}
+fn both(a: int or float, b: int or bool) -> bool {
+    return type(a) == "float" and type(b) == "bool"
+}
+let total = 0
+let f: float = 2.5
+let t = true
+for (i in 0..200) {
+    total += pick(i)
+    total += pick(f)
+    if (flag(t)) {
+        total += 10
+    }
+    if (flag(f)) {
+        total += 100
+    }
+    if (both(i, t)) {
+        total += 1000
+    }
+    if (both(f, t)) {
+        total += 5000
+    }
+}
+print(total)

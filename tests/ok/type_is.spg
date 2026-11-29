@@ -1,0 +1,54 @@
+struct Point {
+    x: int
+}
+enum Color {
+    Red,
+    Green
+}
+let p = Point { x: 1 }
+let c = Color.Green
+let u: int or string = 5
+
+let v1 = 1
+let v2 = 1.5
+let v3 = true
+let v4 = "s"
+let v5 = [1, 2]
+let v6: map<string, int> = ["a": 1]
+let v7: int? = none
+print(type(v1))
+print(type(v2))
+print(type(v3))
+print(type(v4))
+print(type(v5))
+print(type(v6))
+print(type(u))
+print(type(p))
+print(type(c))
+print(type(v7))
+print("--")
+print(type(v1) == "int")
+print("int" == type(v1))
+print(type(v1) != "int")
+print(type(v2) == "float")
+print(type(v3) == "bool")
+print(type(v4) == "string")
+print(type(v5) == "array")
+print(type(v6) == "map")
+print(type(v7) == "none")
+print(type(p) == "Point")
+print(type(p) == "int")
+print(type(p) != "Point")
+print(type(c) == "Color")
+print(type(c) == "Point")
+let f = fn(x: int or string) -> bool {
+    return type(x) == "string"
+}
+print(f(3))
+print(f("a"))
+let count = 0
+let g = fn() {
+    count += 1
+    print(type(u) == "int")
+}
+g()

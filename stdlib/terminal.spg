@@ -1,6 +1,6 @@
 // `attach #terminal`: questions and a bit of console output [v0.1]
 // because apparently readLine isn't quite enough for everything
-// *=------------->
+
 // `#terminal` v0.2, from a struct and a constant to a native namespace!
 public namespace terminal {
     // the simplest one. ask, receive, done

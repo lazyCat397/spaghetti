@@ -137,6 +137,37 @@ pub fn install_enum_defs(defs: &[Rc<EnumDef>]) {
 }
 
 /// the declared name of the enum at `index` (the first field of `Value::Enum`), if the program has it
+/// the code of a name `type()` can give for a value that is not a struct or an enum. no value of
+/// such a kind is named this way: `NO_TYPE_CODE` (every other name, sized ints and user names too)
+pub const NO_TYPE_CODE: u8 = 255;
+
+pub fn type_code_of_name(name: &str) -> u8 {
+    match name {
+        "int" => 0,
+        "float" => 1,
+        "bool" => 2,
+        "string" => 3,
+        "array" => 4,
+        "map" => 5,
+        "fn" => 6,
+        "task" => 7,
+        "void" => 8,
+        "none" => 9,
+        _ => NO_TYPE_CODE,
+    }
+}
+
+/// `type(v) == name` for a value and a name whose code is `code`, with no string built. a code
+/// answers for every value that has one; only a struct or an enum compares its declared name
+pub fn type_is(v: &Value, code: u8, name: &str) -> bool {
+    match v {
+        Value::Cell(cell) => type_is(&cell.borrow(), code, name),
+        Value::Struct(s) => s.borrow().0.name == name,
+        Value::Enum(index, _) => ENUM_DEFS.with(|defs| defs.borrow().get(*index as usize).map_or(false, |d| d.name == name)),
+        other => other.type_code() == code,
+    }
+}
+
 pub fn enum_name(index: u32) -> Option<String> {
     ENUM_DEFS.with(|defs| defs.borrow().get(index as usize).map(|d| d.name.clone()))
 }
@@ -219,6 +250,26 @@ impl Value {
             Value::Task(_) => "task",
             Value::Void => "void",
             Value::Nil => "none",
+        }
+    }
+
+    /// the code of what `type(x)` gives for this value, when that is one of the fixed names of
+    /// `type_code_of_name`. a struct or an enum is named by its declaration: they give `NO_TYPE_CODE`
+    /// and are told apart by name (see `type_is`)
+    pub fn type_code(&self) -> u8 {
+        match self {
+            Value::Int(_) => 0,
+            Value::Float(_) => 1,
+            Value::Bool(_) => 2,
+            Value::String(_) => 3,
+            Value::Array(_) => 4,
+            Value::Map(_) => 5,
+            Value::Func(_) => 6,
+            Value::Task(_) => 7,
+            Value::Void => 8,
+            Value::Nil => 9,
+            Value::Cell(cell) => cell.borrow().type_code(),
+            Value::Struct(_) | Value::Enum(..) => NO_TYPE_CODE,
         }
     }
 

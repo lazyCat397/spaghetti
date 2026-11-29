@@ -1,0 +1,20 @@
+// native fails in the middle of a union-returning function (the add overflows): the VM reruns it, and it wraps
+fn grow(n: int) -> int or float {
+    let s = 9223372036854775800
+    if (n > 3) {
+        s = s + n * 10
+    }
+    return s
+}
+let total = 0
+for (i in 0..200) {
+    let r = grow(i % 3)
+    if (type(r) == "int") {
+        total += 1
+    }
+}
+print(total)
+let boom = grow(9)
+print(boom)
+print(type(boom))
+print(grow(1))

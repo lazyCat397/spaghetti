@@ -1,0 +1,48 @@
+// `n.next != none` proves the field for the scope it covers (a fact about a path, like a local)
+struct Node {
+    value: int,
+    next: Node?
+}
+
+let a = Node { value: 1, next: Node { value: 2, next: Node { value: 3, next: none } } }
+
+if (a.next != none and a.next.next != none) {
+    print(a.next.next.value)
+}
+if (a.next == none) {
+    print("none")
+} else {
+    print(a.next.value)
+}
+
+let cur = a
+let sum = 0
+while (cur.next != none) {
+    sum += cur.value
+    cur = cur.next
+}
+print(sum)
+
+// a builtin does not write to fields, so the fact survives it
+if (a.next != none) {
+    print(a.next.value)
+}
+
+// a loop, where the JIT and the VM must agree
+struct Holder {
+    head: Node?,
+    count: int
+}
+let h = Holder { head: Node { value: 5, next: Node { value: 7, next: none } }, count: 0 }
+let total = 0
+for (i in 0..1000) {
+    if (h.head != none) {
+        total += h.head.value
+        if (h.head.next != none) {
+            total += h.head.next.value
+        }
+    }
+    h.count += 1
+}
+print(total)
+print(h.count)
