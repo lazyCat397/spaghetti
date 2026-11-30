@@ -30,14 +30,14 @@ fn split_lines(text: &str) -> Vec<&str> {
 
 /// an LSP position for a 1-based lexer (line, column). LSP counts UTF-16 units,
 /// so the column is converted through the text of its line
-fn position(lines: &[&str], line: usize, col: usize) -> Json {
+pub(crate) fn position(lines: &[&str], line: usize, col: usize) -> Json {
     let line0 = line.saturating_sub(1);
     let text = lines.get(line0).copied().unwrap_or("");
     let character: usize = text.chars().take(col.saturating_sub(1)).map(char::len_utf16).sum();
     Json::obj(vec![("line", Json::int(line0 as i64)), ("character", Json::int(character as i64))])
 }
 
-fn range(start: Json, end: Json) -> Json {
+pub(crate) fn range(start: Json, end: Json) -> Json {
     Json::obj(vec![("start", start), ("end", end)])
 }
 

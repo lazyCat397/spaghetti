@@ -150,6 +150,8 @@ impl<W: Write> Server<W> {
                     ("foldingRangeProvider", Json::Bool(true)),
                     ("workspaceSymbolProvider", Json::Bool(true)),
                     ("inlayHintProvider", Json::Bool(true)),
+                    ("referencesProvider", Json::Bool(true)),
+                    ("renameProvider", Json::obj(vec![("prepareProvider", Json::Bool(true))])),
                     ("signatureHelpProvider", Json::obj(vec![("triggerCharacters", Json::Arr(vec![Json::str("("), Json::str(",")]))])),
                 ]);
                 self.reply(
@@ -264,6 +266,45 @@ impl<W: Write> Server<W> {
                     .map(|(tokens, text)| crate::outline::inlay_hints(&tokens, &text, from, to))
                     .unwrap_or_else(|| Json::Arr(Vec::new()));
                 self.reply(id, result);
+            }
+            "textDocument/references" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let cursor = params.get("position").and_then(|p| {
+                    let line = p.get("line").and_then(Json::as_f64)? as usize;
+                    let col = p.get("character").and_then(Json::as_f64)? as usize;
+                    Some((line, col))
+                });
+                let include = matches!(params.get("context").and_then(|c| c.get("includeDeclaration")), Some(Json::Bool(true)));
+                let result = self.references(uri, cursor, include);
+                self.reply(id, result);
+            }
+            "textDocument/prepareRename" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let cursor = params.get("position").and_then(|p| {
+                    let line = p.get("line").and_then(Json::as_f64)? as usize;
+                    let col = p.get("character").and_then(Json::as_f64)? as usize;
+                    Some((line, col))
+                });
+                let result = self.prepare_rename(uri, cursor).unwrap_or(Json::Null);
+                self.reply(id, result);
+            }
+            "textDocument/rename" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let cursor = params.get("position").and_then(|p| {
+                    let line = p.get("line").and_then(Json::as_f64)? as usize;
+                    let col = p.get("character").and_then(Json::as_f64)? as usize;
+                    Some((line, col))
+                });
+                let new_name = params.get("newName").and_then(Json::as_str).unwrap_or("").to_string();
+                match self.rename(uri, cursor, &new_name) {
+                    Ok(edit) => self.reply(id, edit),
+                    // InvalidParams (-32602): the request can't be done, and the message says why
+                    Err(message) => {
+                        if let Some(id) = id {
+                            self.send_error(id, -32602, &message);
+                        }
+                    }
+                }
             }
             "workspace/symbol" => {
                 let query = params.get("query").and_then(Json::as_str).unwrap_or("");
@@ -1024,6 +1065,110 @@ impl<W: Write> Server<W> {
         ])]))
     }
 
+    /// the files a name can be used in, from `uri`: every open document, plus the
+    /// files the document attaches (open or not). each as (uri, tokens, text)
+    fn name_scope(&self, uri: &str) -> Vec<(String, Vec<spg_lexer::Token>, String)> {
+        let mut uris: Vec<String> = self.docs.keys().cloned().collect();
+        if let Some((tokens, _)) = self.lex_doc(uri) {
+            if let Some(dir) = self.docs.get(uri).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()) {
+                uris.extend(linked_paths(&tokens, dir).iter().map(|p| crate::uri::path_to_uri(p)));
+            }
+        }
+        uris.sort();
+        uris.dedup();
+        let mut scope = Vec::new();
+        for u in uris {
+            let text = match self.docs.get(&u) {
+                Some(d) => d.text.clone(),
+                None => match crate::uri::uri_to_path(&u).and_then(|p| self.source_of(&p)) {
+                    Some(t) => t,
+                    None => continue,
+                },
+            };
+            if let Ok(tokens) = spg_lexer::Lexer::new(&text).tokenize() {
+                scope.push((u, tokens, text));
+            }
+        }
+        scope
+    }
+
+    /// the identifier under the cursor: its name and where it sits (1-based line
+    /// and column, and its length in characters)
+    fn ident_under(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<(String, usize, usize, usize)> {
+        let (line, col) = pos?;
+        let (tokens, _) = self.lex_doc(uri)?;
+        let at = crate::navigate::word_at(&tokens, line, col)?;
+        let t = &tokens[at];
+        match &t.kind {
+            spg_lexer::TokenKind::Ident(n) => Some((n.clone(), t.line, t.col, t.len)),
+            _ => None,
+        }
+    }
+
+    /// `textDocument/references`: every use of the name under the cursor, in the scope.
+    /// empty when the name is not declared by any file of the scope
+    fn references(&self, uri: &str, pos: Option<(usize, usize)>, include_declaration: bool) -> Json {
+        let Some((name, ..)) = self.ident_under(uri, pos) else {
+            return Json::Arr(Vec::new());
+        };
+        let scope = self.name_scope(uri);
+        if !declared_in(&scope, &name) {
+            return Json::Arr(Vec::new());
+        }
+        let mut out = Vec::new();
+        for (u, tokens, text) in &scope {
+            for r in crate::refs::occurrences(tokens, text, &name, !include_declaration) {
+                out.push(Json::obj(vec![("uri", Json::str(u)), ("range", r)]));
+            }
+        }
+        Json::Arr(out)
+    }
+
+    /// `textDocument/prepareRename`: the range of the name under the cursor, when the
+    /// program declares it. None when there is nothing to rename there
+    fn prepare_rename(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Json> {
+        let (name, line, col, len) = self.ident_under(uri, pos)?;
+        if !declared_in(&self.name_scope(uri), &name) {
+            return None;
+        }
+        let text = &self.docs.get(uri)?.text;
+        let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
+        let r = crate::outline::range(crate::outline::position(&lines, line, col), crate::outline::position(&lines, line, col + len));
+        Some(Json::obj(vec![("range", r), ("placeholder", Json::Str(name))]))
+    }
+
+    /// `textDocument/rename`: one edit per file of the scope, on every use of the name.
+    /// Err carries the message to show when the rename can't happen
+    fn rename(&self, uri: &str, pos: Option<(usize, usize)>, new_name: &str) -> Result<Json, String> {
+        if !crate::refs::is_identifier(new_name) {
+            return Err(format!("`{}` is not a valid name", new_name));
+        }
+        let Some((name, ..)) = self.ident_under(uri, pos) else {
+            return Err("there is nothing to rename here".to_string());
+        };
+        let scope = self.name_scope(uri);
+        if !declared_in(&scope, &name) {
+            return Err(format!("`{}` is not declared in this program", name));
+        }
+        if new_name == name {
+            return Ok(Json::obj(vec![("changes", Json::Obj(Vec::new()))]));
+        }
+        if declared_in(&scope, new_name) {
+            return Err(format!("`{}` is already declared", new_name));
+        }
+        let mut changes: Vec<(String, Json)> = Vec::new();
+        for (u, tokens, text) in &scope {
+            let edits: Vec<Json> = crate::refs::occurrences(tokens, text, &name, false)
+                .into_iter()
+                .map(|r| Json::obj(vec![("range", r), ("newText", Json::str(new_name))]))
+                .collect();
+            if !edits.is_empty() {
+                changes.push((u.clone(), Json::Arr(edits)));
+            }
+        }
+        Ok(Json::obj(vec![("changes", Json::Obj(changes))]))
+    }
+
     /// the document's tokens and its text, or None when it doesn't lex
     fn lex_doc(&self, uri: &str) -> Option<(Vec<spg_lexer::Token>, String)> {
         let text = self.docs.get(uri)?.text.clone();
@@ -1340,6 +1485,11 @@ fn inside_struct_body(tokens: &[spg_lexer::Token], at: usize) -> bool {
     stack.iter().any(|&s| s)
 }
 
+/// true when some file of the scope declares `name`
+fn declared_in(scope: &[(String, Vec<spg_lexer::Token>, String)], name: &str) -> bool {
+    scope.iter().any(|(_, tokens, _)| crate::refs::declares(tokens, name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1484,6 +1634,57 @@ mod tests {
         let symbols = result(3.0);
         let names: Vec<&str> = symbols.as_array().unwrap().iter().filter_map(|s| s.get("name").and_then(Json::as_str)).collect();
         assert_eq!(names, vec!["main"], "the query matches `main` only: {:?}", names);
+    }
+
+    #[test]
+    fn references_and_rename_reach_every_open_file_of_the_scope() {
+        let a = "file:///refs_a.spg";
+        let b = "file:///refs_b.spg";
+        let text_a = "fn helper() -> int {\n    return 1\n}\n";
+        let text_b = "fn other() -> int {\n    return helper()\n}\n";
+        let open = |uri: &str, text: &str| note("textDocument/didOpen", Json::obj(vec![(
+            "textDocument", Json::obj(vec![("uri", Json::str(uri)), ("text", Json::str(text)), ("version", Json::int(1))]))]));
+        // the cursor sits on `helper` in its declaration: line 0, character 3
+        let at = |uri: &str| Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(uri))])),
+            ("position", Json::obj(vec![("line", Json::int(0)), ("character", Json::int(3))])),
+        ]);
+        let rename = |id: i64, new_name: &str| req(id, "textDocument/rename", Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(a))])),
+            ("position", Json::obj(vec![("line", Json::int(0)), ("character", Json::int(3))])),
+            ("newName", Json::str(new_name)),
+        ]));
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            open(a, text_a),
+            open(b, text_b),
+            req(2, "textDocument/references", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(a))])),
+                ("position", Json::obj(vec![("line", Json::int(0)), ("character", Json::int(3))])),
+                ("context", Json::obj(vec![("includeDeclaration", Json::Bool(true))])),
+            ])),
+            req(3, "textDocument/prepareRename", at(a)),
+            rename(4, "assist"),
+            rename(5, "let"),
+            note("exit", Json::Null),
+        ]);
+        let result = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().clone();
+
+        let refs = result(2.0).get("result").unwrap().clone();
+        assert_eq!(refs.as_array().unwrap().len(), 2, "the declaration in a and the call in b: {:?}", refs);
+
+        let prepared = result(3.0).get("result").unwrap().clone();
+        assert_eq!(prepared.get("placeholder").and_then(Json::as_str), Some("helper"));
+
+        let edit = result(4.0).get("result").unwrap().clone();
+        let changes = edit.get("changes").unwrap();
+        match changes {
+            Json::Obj(files) => assert_eq!(files.len(), 2, "both open files change: {:?}", files),
+            other => panic!("changes should be an object, got {:?}", other),
+        }
+
+        let refused = result(5.0);
+        assert!(refused.get("error").is_some(), "`let` is a keyword and must be refused: {:?}", refused);
     }
 
     fn tmp_file(name: &str, body: &str) -> (PathBuf, String) {

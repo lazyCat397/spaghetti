@@ -8,6 +8,7 @@ pub mod json;
 pub mod members;
 pub mod navigate;
 pub mod outline;
+pub mod refs;
 pub mod server;
 pub mod signature;
 pub mod uri;
