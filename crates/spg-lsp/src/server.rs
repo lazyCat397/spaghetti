@@ -72,6 +72,8 @@ struct Server<W: Write> {
     docs: HashMap<String, Doc>,
     /// unsaved text by canonical path, handed to the module resolver
     overlay: HashMap<PathBuf, String>,
+    /// the project folder (from `rootUri`): its .spg files are part of the program's names
+    root: Option<PathBuf>,
     shutdown: bool,
 }
 
@@ -88,7 +90,7 @@ const DIRECTIVE_DOCS: &[(&str, &str, &str)] = &[
 
 impl<W: Write> Server<W> {
     fn new(out: W) -> Self {
-        Server { out, docs: HashMap::new(), overlay: HashMap::new(), shutdown: false }
+        Server { out, docs: HashMap::new(), overlay: HashMap::new(), root: None, shutdown: false }
     }
 
     // ---------- output (the writing part) ----------
@@ -132,6 +134,20 @@ impl<W: Write> Server<W> {
 
         match method.as_str() {
             "initialize" => {
+                // the project folder: every .spg under it counts for references, rename and the outline search
+                self.root = params
+                    .get("rootUri")
+                    .and_then(Json::as_str)
+                    .and_then(crate::uri::uri_to_path)
+                    .or_else(|| {
+                        params
+                            .get("workspaceFolders")
+                            .and_then(Json::as_array)
+                            .and_then(|f| f.first())
+                            .and_then(|f| f.get("uri"))
+                            .and_then(Json::as_str)
+                            .and_then(crate::uri::uri_to_path)
+                    });
                 let caps = Json::obj(vec![
                     (
                         "textDocumentSync",
@@ -308,14 +324,10 @@ impl<W: Write> Server<W> {
             }
             "workspace/symbol" => {
                 let query = params.get("query").and_then(Json::as_str).unwrap_or("");
-                // only the open documents: the server doesn't index the folder yet
-                let mut uris: Vec<String> = self.docs.keys().cloned().collect();
-                uris.sort();
+                // the whole project: the open documents and every .spg of the root folder
                 let mut all = Vec::new();
-                for uri in &uris {
-                    if let Some((tokens, text)) = self.lex_doc(uri) {
-                        all.extend(crate::outline::workspace_symbols(&tokens, &text, uri, query));
-                    }
+                for (uri, tokens, text) in self.name_scope("") {
+                    all.extend(crate::outline::workspace_symbols(&tokens, &text, &uri, query));
                 }
                 self.reply(id, Json::Arr(all));
             }
@@ -1065,22 +1077,36 @@ impl<W: Write> Server<W> {
         ])]))
     }
 
-    /// the files a name can be used in, from `uri`: every open document, plus the
-    /// files the document attaches (open or not). each as (uri, tokens, text)
+    /// the files a name can be used in, from `uri`: the open documents, the files the
+    /// document attaches, and every .spg of the project folder (open or not). each as
+    /// (uri, tokens, text). one entry per file: the same file can come in under two
+    /// URIs (the editor's and ours), so the canonical path decides, and an open document keeps its own URI
     fn name_scope(&self, uri: &str) -> Vec<(String, Vec<spg_lexer::Token>, String)> {
-        let mut uris: Vec<String> = self.docs.keys().cloned().collect();
+        let mut candidates: Vec<String> = self.docs.keys().cloned().collect();
+        candidates.sort();
         if let Some((tokens, _)) = self.lex_doc(uri) {
             if let Some(dir) = self.docs.get(uri).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()) {
-                uris.extend(linked_paths(&tokens, dir).iter().map(|p| crate::uri::path_to_uri(p)));
+                candidates.extend(linked_paths(&tokens, dir).iter().map(|p| crate::uri::path_to_uri(p)));
             }
         }
-        uris.sort();
-        uris.dedup();
+        if let Some(root) = &self.root {
+            candidates.extend(project_spg_files(root).iter().map(|p| crate::uri::path_to_uri(p)));
+        }
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut scope = Vec::new();
-        for u in uris {
+        for u in candidates {
+            let path = crate::uri::uri_to_path(&u);
+            let key = path
+                .as_ref()
+                .and_then(|p| spg_modules::canon(p).ok())
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| u.clone());
+            if !seen.insert(key) {
+                continue;
+            }
             let text = match self.docs.get(&u) {
                 Some(d) => d.text.clone(),
-                None => match crate::uri::uri_to_path(&u).and_then(|p| self.source_of(&p)) {
+                None => match path.as_deref().and_then(|p| self.source_of(p)) {
                     Some(t) => t,
                     None => continue,
                 },
@@ -1485,6 +1511,34 @@ fn inside_struct_body(tokens: &[spg_lexer::Token], at: usize) -> bool {
     stack.iter().any(|&s| s)
 }
 
+/// every .spg under the project folder: at most four levels deep and 2000 files, and
+/// `target`, `node_modules` and hidden folders are skipped
+fn project_spg_files(root: &std::path::Path) -> Vec<PathBuf> {
+    fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) {
+        if depth > 4 || out.len() >= 2000 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for p in paths {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() {
+                if !name.starts_with('.') && name != "target" && name != "node_modules" {
+                    walk(&p, depth + 1, out);
+                }
+            } else if p.extension().and_then(|e| e.to_str()) == Some("spg") {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, 0, &mut out);
+    out
+}
+
 /// true when some file of the scope declares `name`
 fn declared_in(scope: &[(String, Vec<spg_lexer::Token>, String)], name: &str) -> bool {
     scope.iter().any(|(_, tokens, _)| crate::refs::declares(tokens, name))
@@ -1685,6 +1739,44 @@ mod tests {
 
         let refused = result(5.0);
         assert!(refused.get("error").is_some(), "`let` is a keyword and must be refused: {:?}", refused);
+    }
+
+    #[test]
+    fn references_and_workspace_symbols_see_project_files_that_are_not_open() {
+        let dir = std::env::temp_dir().join(format!("spg_lsp_project_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.spg");
+        let b = dir.join("b.spg");
+        std::fs::write(&a, "fn helper() -> int {\n    return 1\n}\n").unwrap();
+        std::fs::write(&b, "fn other() -> int {\n    return helper()\n}\n").unwrap();
+        let a_uri = crate::uri::path_to_uri(&a);
+        let root_uri = crate::uri::path_to_uri(&dir);
+        let a_text = std::fs::read_to_string(&a).unwrap();
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![("rootUri", Json::str(&root_uri))])),
+            // only a.spg is open: b.spg is found through the project folder
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&a_uri)), ("text", Json::str(&a_text)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/references", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&a_uri))])),
+                ("position", Json::obj(vec![("line", Json::int(0)), ("character", Json::int(3))])),
+                ("context", Json::obj(vec![("includeDeclaration", Json::Bool(true))])),
+            ])),
+            req(3, "workspace/symbol", Json::obj(vec![("query", Json::str("other"))])),
+            note("exit", Json::Null),
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let result = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().clone();
+
+        let refs = result(2.0);
+        let list = refs.as_array().unwrap();
+        assert_eq!(list.len(), 2, "the declaration in a and the call in the unopened b: {:?}", refs);
+        let in_b = list.iter().any(|r| r.get("uri").and_then(Json::as_str).unwrap_or("").ends_with("b.spg"));
+        assert!(in_b, "b.spg is not open, but it must be in the references: {:?}", refs);
+
+        let symbols = result(3.0);
+        let names: Vec<&str> = symbols.as_array().unwrap().iter().filter_map(|s| s.get("name").and_then(Json::as_str)).collect();
+        assert_eq!(names, vec!["other"], "the search reaches the project too: {:?}", names);
     }
 
     fn tmp_file(name: &str, body: &str) -> (PathBuf, String) {

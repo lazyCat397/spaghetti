@@ -190,6 +190,18 @@ function sendOpen(doc) {
   opened.add(uri);
 }
 
+/** an LSP range as a VS Code one */
+function toRange(r) {
+  return new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+}
+
+/** an LSP DocumentSymbol as a VS Code one; LSP kinds start at 1, VS Code's at 0 */
+function toDocumentSymbol(s) {
+  const sym = new vscode.DocumentSymbol(s.name, s.detail || '', s.kind - 1, toRange(s.range), toRange(s.selectionRange));
+  sym.children = (s.children || []).map(toDocumentSymbol);
+  return sym;
+}
+
 function flush(doc) {
   const uri = doc.uri.toString();
   const t = debounce.get(uri);
@@ -447,6 +459,178 @@ async function activate(ctx) {
         }
       },
     }, '.', '@', '#', '>', ':'), // '.' opens the member list as soon as it is typed; '@' opens the namespace list; '#' and '>' open the libraries (after `attach #`) and the directives (after `#>`); ':' opens the type properties on the second colon of `int::`
+
+    // navigation and editing, each one asked of the server: F2 (rename, with the name check the
+    // server does), Shift+F12 (references), Ctrl+Shift+O (outline), Ctrl+T (symbols in the project),
+    // folding, inlay hints (the type of a `let`), highlights, hover and Go to Definition
+    vscode.languages.registerRenameProvider(LANG, {
+      async prepareRename(doc, position) {
+        if (!client || !client.alive) throw new Error('the Spaghetti server is not running');
+        flush(doc);
+        const res = await client.request('textDocument/prepareRename', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+        });
+        if (!res) throw new Error('only a name the program declares can be renamed here');
+        return { range: toRange(res.range), placeholder: res.placeholder };
+      },
+      async provideRenameEdits(doc, position, newName) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        // a refused name rejects with the server's reason, and VS Code shows it in the rename box
+        const res = await client.request('textDocument/rename', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+          newName,
+        });
+        const edit = new vscode.WorkspaceEdit();
+        for (const [uri, edits] of Object.entries((res && res.changes) || {})) {
+          for (const e of edits) edit.replace(vscode.Uri.parse(uri), toRange(e.range), e.newText);
+        }
+        return edit;
+      },
+    }),
+
+    vscode.languages.registerReferenceProvider(LANG, {
+      async provideReferences(doc, position, context) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/references', {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+            context: { includeDeclaration: context.includeDeclaration },
+          });
+          return (res || []).map((l) => new vscode.Location(vscode.Uri.parse(l.uri), toRange(l.range)));
+        } catch (e) {
+          log(`references failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
+
+    vscode.languages.registerDocumentSymbolProvider(LANG, {
+      async provideDocumentSymbols(doc) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/documentSymbol', { textDocument: { uri: doc.uri.toString() } });
+          return (res || []).map(toDocumentSymbol);
+        } catch (e) {
+          log(`outline failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
+
+    vscode.languages.registerWorkspaceSymbolProvider({
+      async provideWorkspaceSymbols(query) {
+        if (!client || !client.alive) return [];
+        try {
+          const res = await client.request('workspace/symbol', { query });
+          return (res || []).map((s) => new vscode.SymbolInformation(
+            s.name, s.kind - 1, s.containerName || '',
+            new vscode.Location(vscode.Uri.parse(s.location.uri), toRange(s.location.range))));
+        } catch (e) {
+          log(`workspace symbols failed: ${e.message}`);
+          return [];
+        }
+      },
+    }),
+
+    vscode.languages.registerFoldingRangeProvider(LANG, {
+      async provideFoldingRanges(doc) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/foldingRange', { textDocument: { uri: doc.uri.toString() } });
+          return (res || []).map((r) => new vscode.FoldingRange(r.startLine, r.endLine));
+        } catch (e) {
+          log(`folding failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
+
+    vscode.languages.registerInlayHintsProvider(LANG, {
+      async provideInlayHints(doc, range) {
+        if (!client || !client.alive) return [];
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/inlayHint', {
+            textDocument: { uri: doc.uri.toString() },
+            range: {
+              start: { line: range.start.line, character: 0 },
+              end: { line: range.end.line, character: 0 },
+            },
+          });
+          return (res || []).map((h) => {
+            const hint = new vscode.InlayHint(
+              new vscode.Position(h.position.line, h.position.character),
+              h.label,
+              h.kind === 1 ? vscode.InlayHintKind.Type : undefined);
+            hint.paddingLeft = !!h.paddingLeft;
+            return hint;
+          });
+        } catch (e) {
+          log(`inlay hints failed: ${e.message}`);
+          return [];
+        }
+      },
+    }),
+
+    vscode.languages.registerDocumentHighlightProvider(LANG, {
+      async provideDocumentHighlights(doc, position) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/documentHighlight', {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+          return (res || []).map((h) => new vscode.DocumentHighlight(toRange(h.range)));
+        } catch (e) {
+          log(`highlight failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
+
+    vscode.languages.registerHoverProvider(LANG, {
+      async provideHover(doc, position) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/hover', {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+          if (!res || !res.contents) return undefined;
+          return new vscode.Hover(new vscode.MarkdownString(res.contents.value));
+        } catch (e) {
+          log(`hover failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
+
+    vscode.languages.registerDefinitionProvider(LANG, {
+      async provideDefinition(doc, position) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/definition', {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+          if (!res || !res.uri) return undefined;
+          return new vscode.Location(vscode.Uri.parse(res.uri), toRange(res.range));
+        } catch (e) {
+          log(`definition failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
 
     // `Format Document` and format on save: the server answers with one edit that replaces
     // the whole file, or with none when the file is already formatted or cannot be formatted
