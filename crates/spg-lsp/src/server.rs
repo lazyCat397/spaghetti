@@ -145,6 +145,9 @@ impl<W: Write> Server<W> {
                     ("hoverProvider", Json::Bool(true)),
                     ("documentFormattingProvider", Json::Bool(true)),
                     ("definitionProvider", Json::Bool(true)),
+                    ("documentSymbolProvider", Json::Bool(true)),
+                    ("documentHighlightProvider", Json::Bool(true)),
+                    ("foldingRangeProvider", Json::Bool(true)),
                     ("signatureHelpProvider", Json::obj(vec![("triggerCharacters", Json::Arr(vec![Json::str("("), Json::str(",")]))])),
                 ]);
                 self.reply(
@@ -213,6 +216,39 @@ impl<W: Write> Server<W> {
                 let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
                 // no edits when the file can't be formatted safely (see `spg_fmt::check`)
                 let result = self.formatting(uri).unwrap_or_else(|| Json::Arr(Vec::new()));
+                self.reply(id, result);
+            }
+            "textDocument/documentSymbol" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let result = self
+                    .lex_doc(uri)
+                    .map(|(tokens, text)| crate::outline::document_symbols(&tokens, &text))
+                    .unwrap_or_else(|| Json::Arr(Vec::new()));
+                self.reply(id, result);
+            }
+            "textDocument/foldingRange" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let result = self
+                    .lex_doc(uri)
+                    .map(|(tokens, _)| crate::outline::folding_ranges(&tokens))
+                    .unwrap_or_else(|| Json::Arr(Vec::new()));
+                self.reply(id, result);
+            }
+            "textDocument/documentHighlight" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let cursor = params.get("position").and_then(|p| {
+                    let line = p.get("line").and_then(Json::as_f64)? as usize;
+                    let col = p.get("character").and_then(Json::as_f64)? as usize;
+                    Some((line, col))
+                });
+                let result = self
+                    .lex_doc(uri)
+                    .and_then(|(tokens, text)| {
+                        let (line, col) = cursor?;
+                        let at = crate::navigate::word_at(&tokens, line, col)?;
+                        Some(crate::outline::highlights(&tokens, &text, at))
+                    })
+                    .unwrap_or_else(|| Json::Arr(Vec::new()));
                 self.reply(id, result);
             }
             "textDocument/hover" => {
@@ -961,6 +997,13 @@ impl<W: Write> Server<W> {
         ])]))
     }
 
+    /// the document's tokens and its text, or None when it doesn't lex
+    fn lex_doc(&self, uri: &str) -> Option<(Vec<spg_lexer::Token>, String)> {
+        let text = self.docs.get(uri)?.text.clone();
+        let tokens = spg_lexer::Lexer::new(&text).tokenize().ok()?;
+        Some((tokens, text))
+    }
+
     fn hover(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Json> {
         // a declaration of this program (or an import) wins; otherwise a builtin
         // (`@math.sqrt`) or a keyword (`then`) explains itself
@@ -1354,6 +1397,36 @@ mod tests {
         let labels: Vec<&str> = resp.get("result").unwrap().as_array().unwrap().iter()
             .filter_map(|i| i.get("label").and_then(Json::as_str)).collect();
         assert!(labels.contains(&"spin"), "eui.math. should offer spin, got {:?}", labels);
+    }
+
+    #[test]
+    fn outline_folding_and_highlight_answer_over_the_wire() {
+        let uri = "file:///outline_wired.spg";
+        let text = "struct P {\n    x: int\n}\nfn main() -> int {\n    let v = 1\n    return v\n}\n";
+        let doc = Json::obj(vec![("uri", Json::str(uri))]);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/documentSymbol", Json::obj(vec![("textDocument", doc.clone())])),
+            req(3, "textDocument/foldingRange", Json::obj(vec![("textDocument", doc.clone())])),
+            // line 5 (0-based 5) is `    return v`; character 11 is on the `v`
+            req(4, "textDocument/documentHighlight", Json::obj(vec![
+                ("textDocument", doc.clone()),
+                ("position", Json::obj(vec![("line", Json::int(5)), ("character", Json::int(11))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let result = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().clone();
+
+        let symbols = result(2.0);
+        let names: Vec<&str> = symbols.as_array().unwrap().iter().filter_map(|s| s.get("name").and_then(Json::as_str)).collect();
+        assert_eq!(names, vec!["P", "main"], "{:?}", names);
+
+        assert_eq!(result(3.0).as_array().unwrap().len(), 2, "struct P and fn main both span lines");
+
+        let highlights = result(4.0);
+        assert_eq!(highlights.as_array().unwrap().len(), 2, "`v` is declared and used: {:?}", highlights);
     }
 
     fn tmp_file(name: &str, body: &str) -> (PathBuf, String) {

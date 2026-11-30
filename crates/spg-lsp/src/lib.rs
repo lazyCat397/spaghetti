@@ -7,6 +7,7 @@ pub mod diag;
 pub mod json;
 pub mod members;
 pub mod navigate;
+pub mod outline;
 pub mod server;
 pub mod signature;
 pub mod uri;
