@@ -207,11 +207,24 @@ pub fn inlay_hints(tokens: &[Token], text: &str, from_line: usize, to_line: usiz
         if line0 < from_line || line0 > to_line {
             continue;
         }
+        let at = position(&lines, d.line, d.col + d.name.chars().count());
+        // double-clicking the hint writes the type into the source, like rust-analyzer does:
+        // a zero-width edit right after the name, so it inserts and never replaces
+        let insert = Json::obj(vec![
+            ("range", range(at.clone(), at.clone())),
+            ("newText", Json::Str(format!(": {}", d.ty))),
+        ]);
+        let explain = format!("Inferred type of `{}`. Double-click to write `: {}` into the code.", d.name, d.ty);
         out.push(Json::obj(vec![
-            ("position", position(&lines, d.line, d.col + d.name.chars().count())),
+            ("position", at),
             ("label", Json::Str(format!(": {}", d.ty))),
             ("kind", Json::int(1)), // 1 = a type
             ("paddingLeft", Json::Bool(false)),
+            ("textEdits", Json::Arr(vec![insert])),
+            (
+                "tooltip",
+                Json::obj(vec![("kind", Json::Str("markdown".to_string())), ("value", Json::Str(explain))]),
+            ),
         ]));
     }
     Json::Arr(out)
@@ -332,6 +345,20 @@ mod tests {
         assert_eq!(list[0].get("label").and_then(Json::as_str), Some(": int"));
         let ch = list[0].get("position").and_then(|p| p.get("character")).and_then(Json::as_f64).unwrap();
         assert_eq!(ch, 9.0, "right after `total`");
+    }
+
+    #[test]
+    fn inlay_double_click_inserts_the_type_after_the_name() {
+        let text = "let total = 1\n";
+        let hints = inlay_hints(&lex(text), text, 0, 10);
+        let hint = &hints.as_array().unwrap()[0];
+        let edits = hint.get("textEdits").and_then(Json::as_array).unwrap();
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].get("newText").and_then(Json::as_str), Some(": int"));
+        let start = edits[0].get("range").and_then(|r| r.get("start")).and_then(|p| p.get("character")).and_then(Json::as_f64);
+        let end = edits[0].get("range").and_then(|r| r.get("end")).and_then(|p| p.get("character")).and_then(Json::as_f64);
+        assert_eq!(start, end, "zero-width: the edit inserts and never replaces");
+        assert!(hint.get("tooltip").is_some(), "hovering the hint explains the double click");
     }
 
     #[test]

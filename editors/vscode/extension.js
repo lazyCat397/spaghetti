@@ -570,6 +570,10 @@ async function activate(ctx) {
               h.label,
               h.kind === 1 ? vscode.InlayHintKind.Type : undefined);
             hint.paddingLeft = !!h.paddingLeft;
+            // the double click applies these edits: the type goes into the source
+            hint.textEdits = (h.textEdits || []).map((e) => vscode.TextEdit.insert(
+              new vscode.Position(e.range.start.line, e.range.start.character), e.newText));
+            if (h.tooltip) hint.tooltip = new vscode.MarkdownString(h.tooltip.value);
             return hint;
           });
         } catch (e) {

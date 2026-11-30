@@ -807,11 +807,11 @@ impl<W: Write> Server<W> {
             }
             DotContext::TypeMethods(ty) => {
                 // `int::methods.`: `add` inserts a whole declaration, with the cursor in the name
-                let snippet = format!("add(fn ${{1:nome}}() -> {} {{\n\t$0\n}})", ty);
+                let snippet = format!("add(fn ${{1:name}}() -> {} {{\n\t$0\n}})", ty);
                 return vec![Json::obj(vec![
                     ("label", Json::str("add")),
                     ("kind", Json::int(2)),
-                    ("detail", Json::Str(format!("add(fn nome(...) -> R {{ ... }}): a method of {}", ty))),
+                    ("detail", Json::Str(format!("add(fn name(...) -> R {{ ... }}): a method of {}", ty))),
                     (
                         "documentation",
                         Json::Str(format!(
@@ -1947,7 +1947,7 @@ mod tests {
             .expect("int::methods. should offer add");
         assert_eq!(add.get("insertTextFormat").and_then(Json::as_f64), Some(2.0), "add is a snippet");
         let text = add.get("insertText").and_then(Json::as_str).unwrap();
-        assert!(text.starts_with("add(fn ${1:nome}() -> int {"), "snippet opens the declaration: {}", text);
+        assert!(text.starts_with("add(fn ${1:name}() -> int {"), "snippet opens the declaration: {}", text);
     }
 
     #[test]
