@@ -148,6 +148,8 @@ impl<W: Write> Server<W> {
                     ("documentSymbolProvider", Json::Bool(true)),
                     ("documentHighlightProvider", Json::Bool(true)),
                     ("foldingRangeProvider", Json::Bool(true)),
+                    ("workspaceSymbolProvider", Json::Bool(true)),
+                    ("inlayHintProvider", Json::Bool(true)),
                     ("signatureHelpProvider", Json::obj(vec![("triggerCharacters", Json::Arr(vec![Json::str("("), Json::str(",")]))])),
                 ]);
                 self.reply(
@@ -250,6 +252,31 @@ impl<W: Write> Server<W> {
                     })
                     .unwrap_or_else(|| Json::Arr(Vec::new()));
                 self.reply(id, result);
+            }
+            "textDocument/inlayHint" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                // the visible range: only the hints on these lines are worth computing
+                let line_of = |key: &str| params.get("range").and_then(|r| r.get(key)).and_then(|p| p.get("line")).and_then(Json::as_f64).map(|n| n as usize);
+                let from = line_of("start").unwrap_or(0);
+                let to = line_of("end").unwrap_or(usize::MAX);
+                let result = self
+                    .lex_doc(uri)
+                    .map(|(tokens, text)| crate::outline::inlay_hints(&tokens, &text, from, to))
+                    .unwrap_or_else(|| Json::Arr(Vec::new()));
+                self.reply(id, result);
+            }
+            "workspace/symbol" => {
+                let query = params.get("query").and_then(Json::as_str).unwrap_or("");
+                // only the open documents: the server doesn't index the folder yet
+                let mut uris: Vec<String> = self.docs.keys().cloned().collect();
+                uris.sort();
+                let mut all = Vec::new();
+                for uri in &uris {
+                    if let Some((tokens, text)) = self.lex_doc(uri) {
+                        all.extend(crate::outline::workspace_symbols(&tokens, &text, uri, query));
+                    }
+                }
+                self.reply(id, Json::Arr(all));
             }
             "textDocument/hover" => {
                 let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
@@ -1427,6 +1454,36 @@ mod tests {
 
         let highlights = result(4.0);
         assert_eq!(highlights.as_array().unwrap().len(), 2, "`v` is declared and used: {:?}", highlights);
+    }
+
+    #[test]
+    fn inlay_hints_and_workspace_symbols_answer_over_the_wire() {
+        let uri = "file:///inlay_wired.spg";
+        let text = "struct P {\n    x: int\n}\nfn main() -> int {\n    let v = 1\n    return v\n}\n";
+        let doc = Json::obj(vec![("uri", Json::str(uri))]);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/inlayHint", Json::obj(vec![
+                ("textDocument", doc.clone()),
+                ("range", Json::obj(vec![
+                    ("start", Json::obj(vec![("line", Json::int(0)), ("character", Json::int(0))])),
+                    ("end", Json::obj(vec![("line", Json::int(10)), ("character", Json::int(0))])),
+                ])),
+            ])),
+            req(3, "workspace/symbol", Json::obj(vec![("query", Json::str("ma"))])),
+            note("exit", Json::Null),
+        ]);
+        let result = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().clone();
+
+        let hints = result(2.0);
+        let labels: Vec<&str> = hints.as_array().unwrap().iter().filter_map(|h| h.get("label").and_then(Json::as_str)).collect();
+        assert_eq!(labels, vec![": int"], "`let v = 1` gets its type: {:?}", labels);
+
+        let symbols = result(3.0);
+        let names: Vec<&str> = symbols.as_array().unwrap().iter().filter_map(|s| s.get("name").and_then(Json::as_str)).collect();
+        assert_eq!(names, vec!["main"], "the query matches `main` only: {:?}", names);
     }
 
     fn tmp_file(name: &str, body: &str) -> (PathBuf, String) {

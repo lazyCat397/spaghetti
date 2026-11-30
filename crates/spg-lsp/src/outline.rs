@@ -189,6 +189,73 @@ fn range_item(r: Json) -> Json {
     Json::obj(vec![("range", r)])
 }
 
+/// `textDocument/inlayHint`: the inferred type of each `let`/`const` written without
+/// one, shown right after its name. only the lines from `from_line` to `to_line`
+/// (0-based, inclusive) are answered, the editor's visible range
+pub fn inlay_hints(tokens: &[Token], text: &str, from_line: usize, to_line: usize) -> Json {
+    let lines = split_lines(text);
+    let mut out = Vec::new();
+    for d in declarations(tokens) {
+        if d.kind != Kind::Let || d.ty.is_empty() {
+            continue;
+        }
+        // an annotated `let x: T` already shows its type
+        if matches!(tokens.get(d.index + 1).map(|t| &t.kind), Some(T::Colon)) {
+            continue;
+        }
+        let line0 = d.line - 1;
+        if line0 < from_line || line0 > to_line {
+            continue;
+        }
+        out.push(Json::obj(vec![
+            ("position", position(&lines, d.line, d.col + d.name.chars().count())),
+            ("label", Json::Str(format!(": {}", d.ty))),
+            ("kind", Json::int(1)), // 1 = a type
+            ("paddingLeft", Json::Bool(false)),
+        ]));
+    }
+    Json::Arr(out)
+}
+
+/// `workspace/symbol`: the symbols of one document whose name contains `query`
+/// (case-insensitive). a struct's member carries the struct as its `containerName`
+pub fn workspace_symbols(tokens: &[Token], text: &str, uri: &str, query: &str) -> Vec<Json> {
+    let query = query.to_lowercase();
+    let mut out = Vec::new();
+    if let Some(roots) = document_symbols(tokens, text).as_array() {
+        for root in roots {
+            push_workspace_symbol(root, uri, None, &query, &mut out);
+        }
+    }
+    out
+}
+
+fn push_workspace_symbol(sym: &Json, uri: &str, container: Option<&str>, query: &str, out: &mut Vec<Json>) {
+    let name = sym.get("name").and_then(Json::as_str).unwrap_or("").to_string();
+    if name.to_lowercase().contains(query) {
+        let mut pairs: Vec<(&str, Json)> = vec![
+            ("name", Json::Str(name.clone())),
+            ("kind", sym.get("kind").cloned().unwrap_or(Json::Null)),
+            (
+                "location",
+                Json::obj(vec![
+                    ("uri", Json::str(uri)),
+                    ("range", sym.get("selectionRange").cloned().unwrap_or(Json::Null)),
+                ]),
+            ),
+        ];
+        if let Some(c) = container {
+            pairs.push(("containerName", Json::str(c)));
+        }
+        out.push(Json::obj(pairs));
+    }
+    if let Some(children) = sym.get("children").and_then(Json::as_array) {
+        for child in children {
+            push_workspace_symbol(child, uri, Some(&name), query, out);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +321,37 @@ mod tests {
         let at = word_at(&tokens, 0, 5).expect("cursor is on `total`");
         let hits = highlights(&tokens, text, at);
         assert_eq!(hits.as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn inlay_shows_the_inferred_type_only_on_unannotated_lets() {
+        let text = "let total = 1\nlet named: string = \"x\"\n";
+        let hints = inlay_hints(&lex(text), text, 0, 10);
+        let list = hints.as_array().unwrap();
+        assert_eq!(list.len(), 1, "the annotated `let named: string` gets no hint");
+        assert_eq!(list[0].get("label").and_then(Json::as_str), Some(": int"));
+        let ch = list[0].get("position").and_then(|p| p.get("character")).and_then(Json::as_f64).unwrap();
+        assert_eq!(ch, 9.0, "right after `total`");
+    }
+
+    #[test]
+    fn inlay_only_answers_the_visible_lines() {
+        let text = "let a = 1\nlet b = 2\nlet c = 3\n";
+        let hints = inlay_hints(&lex(text), text, 1, 1);
+        assert_eq!(hints.as_array().unwrap().len(), 1, "only line 1 (`b`) is visible");
+    }
+
+    #[test]
+    fn workspace_symbols_filter_by_name_and_name_the_container() {
+        let text = "struct P {\n    x: int\n}\nfn main() -> int {\n    return 1\n}\n";
+        let tokens = lex(text);
+        let all = workspace_symbols(&tokens, text, "file:///p.spg", "");
+        let names: Vec<String> = all.iter().map(|s| s.get("name").and_then(Json::as_str).unwrap().to_string()).collect();
+        assert_eq!(names, vec!["P", "x", "main"]);
+        let member = all.iter().find(|s| s.get("name").and_then(Json::as_str) == Some("x")).unwrap();
+        assert_eq!(member.get("containerName").and_then(Json::as_str), Some("P"));
+        let only_x = workspace_symbols(&tokens, text, "file:///p.spg", "X");
+        assert_eq!(only_x.len(), 1, "the query ignores case");
     }
 
     #[test]
