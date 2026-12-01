@@ -8,6 +8,7 @@ pub mod docs;
 pub mod json;
 pub mod links;
 pub mod members;
+pub mod namespaces;
 pub mod navigate;
 pub mod outline;
 pub mod refs;

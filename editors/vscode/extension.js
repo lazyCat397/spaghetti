@@ -599,6 +599,25 @@ async function activate(ctx) {
       },
     }),
 
+    // Go to Type Definition: from a value to the struct or enum it has as its type
+    vscode.languages.registerTypeDefinitionProvider(LANG, {
+      async provideTypeDefinition(doc, position) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/typeDefinition', {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+          if (!res || !res.uri) return undefined;
+          return new vscode.Location(vscode.Uri.parse(res.uri), toRange(res.range));
+        } catch (e) {
+          log(`type definition failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
+
     vscode.languages.registerDocumentSymbolProvider(LANG, {
       async provideDocumentSymbols(doc) {
         if (!client || !client.alive) return undefined;

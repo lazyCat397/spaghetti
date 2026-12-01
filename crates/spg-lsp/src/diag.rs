@@ -10,6 +10,9 @@ pub struct Diag {
     /// 1-based, column counted in characters (what the lexer records)
     pub line: usize,
     pub col: usize,
+    /// how many characters the error covers from `col`, as the CLI underlines them.
+    /// 1 means just the word at `col` (the old behaviour)
+    pub len: usize,
     pub message: String,
 }
 
@@ -39,7 +42,7 @@ fn analyze_pipeline(entry: &Path, overlay: &HashMap<PathBuf, String>) -> Vec<Dia
             {
                 return Vec::new();
             }
-            return vec![Diag { file: l.file, line: l.line, col: l.col, message: l.message }];
+            return vec![Diag { file: l.file, line: l.line, col: l.col, len: 1, message: l.message }];
         }
     };
     // `#> strict` in the header of the file being edited (the open buffer wins
@@ -54,6 +57,8 @@ fn analyze_pipeline(entry: &Path, overlay: &HashMap<PathBuf, String>) -> Vec<Dia
                     file: locate_file(pos.file.as_deref(), &entry_canon),
                     line: pos.line,
                     col: pos.col,
+                    // the same span the CLI underlines with `^~~~`
+                    len: pos.len,
                     message: {
                         // the help lines (did you mean, ...) travel with the message, as the CLI prints them
                         let mut text = e.message();
@@ -72,6 +77,7 @@ fn analyze_pipeline(entry: &Path, overlay: &HashMap<PathBuf, String>) -> Vec<Dia
                 file: entry_canon,
                 line: 1,
                 col: 1,
+                len: 1,
                 message: format!("compile error: {}", e),
             }],
         },
@@ -190,6 +196,16 @@ fn locate_file(name: Option<&str>, fallback: &Path) -> PathBuf {
 /// the UTF-16 `[start, end)` span (LSP's unit) of the token that starts at
 /// 1-based character column `col` of `line_text`: a whole identifier, a
 /// whole string literal, or a single character. the unit of pain.
+/// the UTF-16 columns of the `len` characters from `col` (1-based, in characters),
+/// clamped to the line. the span the compiler underlines, for the editor's range
+pub fn utf16_span(line_text: &str, col: usize, len: usize) -> (usize, usize) {
+    let chars: Vec<char> = line_text.chars().collect();
+    let start = col.saturating_sub(1).min(chars.len());
+    let end = (start + len.max(1)).min(chars.len());
+    let utf16 = |n: usize| chars[..n].iter().map(|c| c.len_utf16()).sum::<usize>();
+    (utf16(start), utf16(end))
+}
+
 pub fn utf16_range(line_text: &str, col: usize) -> (usize, usize) {
     let chars: Vec<char> = line_text.chars().collect();
     let start = col.saturating_sub(1).min(chars.len());
@@ -270,7 +286,7 @@ fn native_path_diags(entry: &Path, overlay: &HashMap<PathBuf, String>) -> Vec<Di
             }
         };
         if let Some(message) = problem {
-            out.push(Diag { file: entry.to_path_buf(), line: tok.line, col: tok.col, message });
+            out.push(Diag { file: entry.to_path_buf(), line: tok.line, col: tok.col, len: 1, message });
         }
     }
     out
@@ -500,5 +516,23 @@ mod unfinished_method_tests {
     #[test]
     fn a_finished_method_still_works_and_is_checked() {
         assert!(run("finished", "int::methods.add(fn dobro() -> int { return me * 2 })\nprint(2.dobro())\n").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod span_tests {
+    use super::*;
+
+    #[test]
+    fn span_covers_the_given_characters() {
+        // `total` starts at column 5 (1-based) and is 5 characters long
+        assert_eq!(utf16_span("let total = 1", 5, 5), (4, 9));
+    }
+
+    #[test]
+    fn span_counts_utf16_units_and_stops_at_the_line_end() {
+        // `ação` has a non-ASCII letter, and the span runs past the end of the line
+        assert_eq!(utf16_span("ação", 1, 10), (0, 4));
+        assert_eq!(utf16_span("x = \"olá\"", 5, 5), (4, 9));
     }
 }

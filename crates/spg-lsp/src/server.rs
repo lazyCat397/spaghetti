@@ -171,6 +171,7 @@ impl<W: Write> Server<W> {
                     ("codeActionProvider", Json::Bool(true)),
                     ("documentLinkProvider", Json::obj(vec![("resolveProvider", Json::Bool(false))])),
                     ("selectionRangeProvider", Json::Bool(true)),
+                    ("typeDefinitionProvider", Json::Bool(true)),
                     ("signatureHelpProvider", Json::obj(vec![("triggerCharacters", Json::Arr(vec![Json::str("("), Json::str(",")]))])),
                 ]);
                 self.reply(
@@ -352,6 +353,16 @@ impl<W: Write> Server<W> {
                     .collect();
                 self.reply(id, Json::Arr(answers));
             }
+            "textDocument/typeDefinition" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let cursor = params.get("position").and_then(|p| {
+                    let line = p.get("line").and_then(Json::as_f64)? as usize;
+                    let col = p.get("character").and_then(Json::as_f64)? as usize;
+                    Some((line, col))
+                });
+                let result = self.type_definition(uri, cursor).unwrap_or(Json::Null);
+                self.reply(id, result);
+            }
             "textDocument/codeAction" => {
                 let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
                 let result = Json::Arr(self.quick_fixes(uri, &params));
@@ -471,7 +482,12 @@ impl<W: Write> Server<W> {
         if &d.file == doc_path {
             line0 = d.line.saturating_sub(1);
             let line_text = doc_text.lines().nth(line0).unwrap_or("");
-            let (s, e) = diag::utf16_range(line_text, d.col);
+            // a span longer than the word (`"dois"` in a call, a whole expression) is underlined whole
+            let (s, e) = if d.len > 1 {
+                diag::utf16_span(line_text, d.col, d.len)
+            } else {
+                diag::utf16_range(line_text, d.col)
+            };
             start = s;
             end = e;
             message = d.message.clone();
@@ -607,9 +623,57 @@ impl<W: Write> Server<W> {
         } else if spg_lexer::is_install_namespace(&ns) && !head.ends_with('.') && !head.ends_with('@') && self.installs_native(uri, &ns) {
             // `ps.` / `http.`: a native library's namespace, while this document installs it
             DotContext::Native(ns)
+        } else if !head.ends_with('.') && !head.ends_with('@') && !ns.is_empty() && self.std_namespaces(uri).iter().any(|n| n.name == ns) {
+            // `cmp.`: a namespace this document gets from `attach #cmp`
+            DotContext::StdNamespace(ns)
         } else {
             DotContext::Other
         }
+    }
+
+    /// the namespaces this document reaches through `attach #name` for a standard module:
+    /// each module's file is read, so the namespace is the one the module declares
+    fn std_namespaces(&self, uri: &str) -> Vec<crate::namespaces::StdNamespace> {
+        use spg_lexer::TokenKind as T;
+        let Some((tokens, _)) = self.lex_doc(uri) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for w in tokens.windows(2) {
+            let (T::Attach, T::StdLib(lib)) = (&w[0].kind, &w[1].kind) else {
+                continue;
+            };
+            let Ok(path) = spg_modules::standard_module(lib) else {
+                continue;
+            };
+            let Some(text) = self.source_of(&path) else {
+                continue;
+            };
+            let Ok(module) = spg_lexer::Lexer::new(&text).tokenize() else {
+                continue;
+            };
+            out.extend(crate::namespaces::namespaces_in(&module, &text));
+        }
+        out
+    }
+
+    /// after `cmp.`: the public functions of that standard namespace, with their signatures and docs
+    fn std_namespace_members(&self, uri: &str, ns: &str) -> Vec<Json> {
+        let mut items = Vec::new();
+        for n in self.std_namespaces(uri).into_iter().filter(|n| n.name == ns) {
+            for (d, doc) in n.functions {
+                let mut it = Json::obj(vec![
+                    ("label", Json::Str(d.name.clone())),
+                    ("kind", Json::int(3)),
+                    ("detail", Json::Str(crate::navigate::describe(&d))),
+                ]);
+                if let Some(md) = doc {
+                    it = with_markdown_doc(it, md);
+                }
+                items.push(with_sort(it, SORT_OWN));
+            }
+        }
+        items
     }
 
     /// whether this document has `attach #name` for a native library
@@ -869,6 +933,7 @@ impl<W: Write> Server<W> {
                     })
                     .collect();
             }
+            DotContext::StdNamespace(ns) => return self.std_namespace_members(uri, &ns),
             DotContext::Native(ns) => {
                 let prefix = format!("@{}.", ns);
                 return builtins
@@ -943,6 +1008,30 @@ impl<W: Write> Server<W> {
         // the namespaces themselves
         for ns in spg_lexer::namespaces() {
             items.push(with_sort(namespace_item(ns), SORT_NAMESPACE));
+        }
+        // the namespaces of the standard modules this document attaches: `attach #cmp` gives `cmp.`
+        let mut seen_std: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for n in self.std_namespaces(uri) {
+            if !seen_std.insert(n.name.clone()) {
+                continue;
+            }
+            let mut it = Json::obj(vec![
+                ("label", Json::Str(n.name.clone())),
+                ("kind", Json::int(9)),
+                ("detail", Json::Str(format!("namespace {}", n.name))),
+                ("insertText", Json::Str(format!("{}.", n.name))),
+                (
+                    "command",
+                    Json::obj(vec![
+                        ("title", Json::str("Show namespace members")),
+                        ("command", Json::str("editor.action.triggerSuggest")),
+                    ]),
+                ),
+            ]);
+            if let Some(md) = n.doc {
+                it = with_markdown_doc(it, md);
+            }
+            items.push(with_sort(it, SORT_NAMESPACE));
         }
 
         // names the user declared in this document, found by lexing it
@@ -1200,6 +1289,32 @@ impl<W: Write> Server<W> {
         let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
         let r = crate::outline::range(crate::outline::position(&lines, line, col), crate::outline::position(&lines, line, col + len));
         Some(Json::obj(vec![("range", r), ("placeholder", Json::Str(name))]))
+    }
+
+    /// `textDocument/typeDefinition`: the struct or enum the name under the cursor has as its
+    /// type. a struct or enum name is its own type. the search is the project's, like references
+    fn type_definition(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Json> {
+        let (target, _) = self.resolve_at(uri, pos)?;
+        let (_, decl) = self.locate(uri, &target)?;
+        let type_name = match decl.kind {
+            crate::navigate::Kind::Struct | crate::navigate::Kind::Enum => decl.name.clone(),
+            _ => type_base(&decl.ty)?.to_string(),
+        };
+        for (u, tokens, _) in self.name_scope(uri) {
+            let found = crate::navigate::declarations(&tokens).into_iter().find(|d| {
+                d.owner.is_none() && d.name == type_name && matches!(d.kind, crate::navigate::Kind::Struct | crate::navigate::Kind::Enum)
+            });
+            if let Some(d) = found {
+                let (line0, col0) = (d.line - 1, d.col - 1);
+                let point = |c: usize| Json::obj(vec![("line", Json::int(line0 as i64)), ("character", Json::int(c as i64))]);
+                let end = col0 + d.name.chars().count();
+                return Some(Json::obj(vec![
+                    ("uri", Json::str(&u)),
+                    ("range", Json::obj(vec![("start", point(col0)), ("end", point(end))])),
+                ]));
+            }
+        }
+        None
     }
 
     /// `textDocument/codeAction`: a quick fix for each "did you mean" the diagnostics carry.
@@ -1539,6 +1654,8 @@ enum DotContext {
     Enum(String),
     /// right after `ps.` in a document that runs `attach #powershell`
     Native(String),
+    /// right after `cmp.` where `cmp` is a namespace of a standard module the document attaches
+    StdNamespace(String),
     Other,
 }
 
@@ -1669,6 +1786,18 @@ fn project_spg_files(root: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     walk(root, 0, &mut out);
     out
+}
+
+/// the base name of a type as the declarations spell it: `Box` for `Box<float>`.
+/// None for anything else (a union, a function type, a builtin with a space)
+fn type_base(ty: &str) -> Option<&str> {
+    let ty = ty.trim();
+    let end = ty.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(ty.len());
+    let (name, rest) = ty.split_at(end);
+    if name.is_empty() || !(rest.is_empty() || rest.starts_with('<')) {
+        return None;
+    }
+    Some(name)
 }
 
 /// the name a compiler "did you mean 'x'?" suggests, if the message has one
@@ -2097,6 +2226,97 @@ mod tests {
         let doc = add.get("documentation").expect("the user function has a doc");
         assert_eq!(doc.get("kind").and_then(Json::as_str), Some("markdown"));
         assert!(doc.get("value").and_then(Json::as_str).unwrap_or("").contains("Adds two numbers."));
+    }
+
+    #[test]
+    fn type_definition_goes_from_a_value_to_its_struct() {
+        let text = "struct Point {\n    x: int\n}\nfn show(p: Point) -> int { return p.x }\n";
+        let (_f, uri) = tmp_file("typedef", text);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            // `p` in `p.x` on line 4 (0-based 3), character 34: its type is `Point`
+            req(2, "textDocument/typeDefinition", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+                ("position", Json::obj(vec![("line", Json::int(3)), ("character", Json::int(34))])),
+            ])),
+            // `Point` in its own declaration is its own type
+            req(3, "textDocument/typeDefinition", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+                ("position", Json::obj(vec![("line", Json::int(0)), ("character", Json::int(8))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let result = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().clone();
+        let start_of = |r: &Json| r.get("range").and_then(|x| x.get("start")).and_then(|p| p.get("line")).and_then(Json::as_f64).unwrap();
+        let col_of = |r: &Json| r.get("range").and_then(|x| x.get("start")).and_then(|p| p.get("character")).and_then(Json::as_f64).unwrap();
+
+        let from_value = result(2.0);
+        assert_eq!((start_of(&from_value), col_of(&from_value)), (0.0, 7.0), "the struct `Point` on line 1: {:?}", from_value);
+        let from_struct = result(3.0);
+        assert_eq!((start_of(&from_struct), col_of(&from_struct)), (0.0, 7.0), "a struct is its own type: {:?}", from_struct);
+    }
+
+    #[test]
+    fn type_base_reads_the_name_and_skips_unions() {
+        assert_eq!(type_base("Box<float>"), Some("Box"));
+        assert_eq!(type_base("Point"), Some("Point"));
+        assert_eq!(type_base("int | string"), None);
+        assert_eq!(type_base("fn(int) -> int"), None);
+        assert_eq!(type_base(""), None);
+    }
+
+    #[test]
+    fn a_type_error_underlines_the_whole_expression_like_the_cli() {
+        // the CLI puts `^~~~~~` under `"dois"` (6 characters, quotes included)
+        let text = "fn add(a: int, b: int) -> int { return a + b }\nlet r = add(1, \"dois\")\n";
+        let (_f, uri) = tmp_file("span", text);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            note("exit", Json::Null),
+        ]);
+        let published = out.iter().find(|m| m.get("method").and_then(Json::as_str) == Some("textDocument/publishDiagnostics")).unwrap();
+        let diags = published.get("params").unwrap().get("diagnostics").unwrap().as_array().unwrap();
+        let arg = diags.iter().find(|d| d.get("message").and_then(Json::as_str).unwrap_or("").contains("argument")).expect("the argument error is published");
+        let range = arg.get("range").unwrap();
+        let ch = |k: &str| range.get(k).and_then(|p| p.get("character")).and_then(Json::as_f64).unwrap();
+        // line 2 (0-based 1): `"dois"` runs from character 15 to 21
+        assert_eq!((ch("start"), ch("end")), (15.0, 21.0), "{:?}", range);
+    }
+
+    #[test]
+    fn attached_standard_namespaces_are_offered_and_only_public_members_after_the_dot() {
+        std::env::set_var("SPG_STD", concat!(env!("CARGO_MANIFEST_DIR"), "/../../stdlib"));
+        let text = "attach #cmp\ncm\ncmp.\n";
+        let (_f, uri) = tmp_file("stdns", text);
+        let at = |line: i64, character: i64| Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+            ("position", Json::obj(vec![("line", Json::int(line)), ("character", Json::int(character))])),
+        ]);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            // `cm` on line 2: the namespace of the attached module is among the names
+            req(2, "textDocument/completion", at(1, 2)),
+            // right after `cmp.` on line 3: the public functions, not the private ones
+            req(3, "textDocument/completion", at(2, 4)),
+            note("exit", Json::Null),
+        ]);
+        let items = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().as_array().unwrap().clone();
+        let label = |i: &Json| i.get("label").and_then(Json::as_str).unwrap_or("").to_string();
+
+        let names = items(2.0);
+        let ns = names.iter().find(|i| label(i) == "cmp").unwrap_or_else(|| panic!("cmp is offered among the names"));
+        assert_eq!(ns.get("kind").and_then(Json::as_f64), Some(9.0), "a namespace is kind 9");
+
+        let members = items(3.0);
+        let labels: Vec<String> = members.iter().map(label).collect();
+        assert!(labels.contains(&"nearInt".to_string()), "a public function is offered: {:?}", labels);
+        assert!(!labels.contains(&"matchFrom".to_string()), "a private function is not: {:?}", labels);
     }
 
     fn tmp_file(name: &str, body: &str) -> (PathBuf, String) {
