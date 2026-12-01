@@ -437,7 +437,9 @@ pub fn name_list(tokens: &[Token], start: usize) -> Option<(Vec<String>, usize)>
 pub fn describe(d: &Decl) -> String {
     match d.kind {
         Kind::Function | Kind::Method => d.ty.clone(),
-        Kind::Struct => format!("struct {}", d.name),
+        Kind::Struct if d.ty.is_empty() => format!("struct {}", d.name),
+        // `d.ty` keeps the type parameters as `T,U`: the hover shows `struct Box<T, U>`
+        Kind::Struct => format!("struct {}<{}>", d.name, d.ty.replace(',', ", ")),
         Kind::Enum => format!("enum {}", d.name),
         Kind::Let if d.ty.is_empty() => format!("let {}", d.name),
         Kind::Let => format!("let {}: {}", d.name, d.ty),
@@ -573,5 +575,22 @@ mod use_forms_tests {
         assert_eq!(import_of(&tokens, "y"), Some("./b.spg".to_string()));
         assert_eq!(import_of(&tokens, "nope"), None);
         assert_eq!(use_clauses(&tokens).len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod struct_hover_tests {
+    use super::*;
+    use spg_lexer::Lexer;
+
+    #[test]
+    fn struct_hover_shows_its_type_parameters() {
+        let tokens = Lexer::new("struct Box<T, U> {\n    value: T\n}\n").tokenize().unwrap();
+        let decls = declarations(&tokens);
+        let boxed = decls.iter().find(|d| d.name == "Box").unwrap();
+        assert_eq!(describe(boxed), "struct Box<T, U>");
+        let plain = Lexer::new("struct Point {\n    x: int\n}\n").tokenize().unwrap();
+        let point = declarations(&plain).into_iter().find(|d| d.name == "Point").unwrap();
+        assert_eq!(describe(&point), "struct Point", "no parameters, no brackets");
     }
 }

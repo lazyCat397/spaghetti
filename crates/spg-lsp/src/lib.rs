@@ -4,7 +4,9 @@
 //! typechecker), so the editor shows exactly the errors `spg` would.
 
 pub mod diag;
+pub mod docs;
 pub mod json;
+pub mod links;
 pub mod members;
 pub mod navigate;
 pub mod outline;

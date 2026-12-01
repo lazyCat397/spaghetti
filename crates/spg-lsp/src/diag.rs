@@ -54,7 +54,15 @@ fn analyze_pipeline(entry: &Path, overlay: &HashMap<PathBuf, String>) -> Vec<Dia
                     file: locate_file(pos.file.as_deref(), &entry_canon),
                     line: pos.line,
                     col: pos.col,
-                    message: e.message(),
+                    message: {
+                        // the help lines (did you mean, ...) travel with the message, as the CLI prints them
+                        let mut text = e.message();
+                        for h in e.help() {
+                            text.push_str("\n= help: ");
+                            text.push_str(&h);
+                        }
+                        text
+                    },
                 }
             })
             .collect(),
@@ -269,7 +277,7 @@ fn native_path_diags(entry: &Path, overlay: &HashMap<PathBuf, String>) -> Vec<Di
 }
 
 /// the third argument of the call whose `(` is at `lparen`, when it is a single plain string
-fn third_argument(tokens: &[spg_lexer::Token], lparen: usize) -> Option<(&spg_lexer::Token, &str)> {
+pub(crate) fn third_argument(tokens: &[spg_lexer::Token], lparen: usize) -> Option<(&spg_lexer::Token, &str)> {
     use spg_lexer::TokenKind;
     let mut args: Vec<Vec<&spg_lexer::Token>> = vec![Vec::new()];
     let mut depth = 0usize;

@@ -195,6 +195,12 @@ function toRange(r) {
   return new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
 }
 
+/** a nested LSP SelectionRange (each node's parent is the next larger range) as a VS Code one */
+function toSelectionRange(node) {
+  const parent = node.parent ? toSelectionRange(node.parent) : undefined;
+  return new vscode.SelectionRange(toRange(node.range), parent);
+}
+
 /** an LSP DocumentSymbol as a VS Code one; LSP kinds start at 1, VS Code's at 0 */
 function toDocumentSymbol(s) {
   const sym = new vscode.DocumentSymbol(s.name, s.detail || '', s.kind - 1, toRange(s.range), toRange(s.selectionRange));
@@ -505,6 +511,90 @@ async function activate(ctx) {
         } catch (e) {
           log(`references failed: ${e.message}`);
           return undefined;
+        }
+      },
+    }),
+
+    // quick fixes: the lightbulb offers `Change to 'x'` when the compiler suggests a name
+    vscode.languages.registerCodeActionsProvider(LANG, {
+      async provideCodeActions(doc, range, context) {
+        const ours = context.diagnostics.filter((d) => d.source === 'spg');
+        if (!ours.length || !client || !client.alive) return [];
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/codeAction', {
+            textDocument: { uri: doc.uri.toString() },
+            range: {
+              start: { line: range.start.line, character: range.start.character },
+              end: { line: range.end.line, character: range.end.character },
+            },
+            context: {
+              diagnostics: ours.map((d) => ({
+                range: {
+                  start: { line: d.range.start.line, character: d.range.start.character },
+                  end: { line: d.range.end.line, character: d.range.end.character },
+                },
+                message: d.message,
+                source: d.source,
+                severity: 1,
+              })),
+            },
+          });
+          return (res || []).map((a) => {
+            const action = new vscode.CodeAction(a.title, vscode.CodeActionKind.QuickFix);
+            action.isPreferred = !!a.isPreferred;
+            // VS Code keeps a fix tied to the diagnostic it answers, so the fix leaves with it
+            const answered = a.diagnostics && a.diagnostics[0] && a.diagnostics[0].message;
+            action.diagnostics = ours.filter((d) => d.message === answered);
+            action.edit = new vscode.WorkspaceEdit();
+            for (const [uri, edits] of Object.entries((a.edit && a.edit.changes) || {})) {
+              for (const e of edits) action.edit.replace(vscode.Uri.parse(uri), toRange(e.range), e.newText);
+            }
+            return action;
+          });
+        } catch (e) {
+          log(`quick fix failed: ${e.message}`);
+          return [];
+        }
+      },
+    }, {
+      providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+    }),
+
+    // Ctrl+click on a file name the program reads (attach, from, font, image) opens that file
+    vscode.languages.registerDocumentLinkProvider(LANG, {
+      async provideDocumentLinks(doc) {
+        if (!client || !client.alive) return undefined;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/documentLink', { textDocument: { uri: doc.uri.toString() } });
+          return (res || []).map((l) => {
+            const link = new vscode.DocumentLink(toRange(l.range), vscode.Uri.parse(l.target));
+            link.tooltip = l.tooltip;
+            return link;
+          });
+        } catch (e) {
+          log(`document links failed: ${e.message}`);
+          return undefined;
+        }
+      },
+    }),
+
+    // Shift+Alt+Right grows the selection through the chain the server answers: word, brackets, file
+    vscode.languages.registerSelectionRangeProvider(LANG, {
+      async provideSelectionRanges(doc, positions) {
+        const fallback = positions.map((p) => new vscode.SelectionRange(new vscode.Range(p, p)));
+        if (!client || !client.alive) return fallback;
+        flush(doc);
+        try {
+          const res = await client.request('textDocument/selectionRange', {
+            textDocument: { uri: doc.uri.toString() },
+            positions: positions.map((p) => ({ line: p.line, character: p.character })),
+          });
+          return (res || []).map(toSelectionRange);
+        } catch (e) {
+          log(`selection range failed: ${e.message}`);
+          return fallback;
         }
       },
     }),

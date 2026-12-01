@@ -168,6 +168,9 @@ impl<W: Write> Server<W> {
                     ("inlayHintProvider", Json::Bool(true)),
                     ("referencesProvider", Json::Bool(true)),
                     ("renameProvider", Json::obj(vec![("prepareProvider", Json::Bool(true))])),
+                    ("codeActionProvider", Json::Bool(true)),
+                    ("documentLinkProvider", Json::obj(vec![("resolveProvider", Json::Bool(false))])),
+                    ("selectionRangeProvider", Json::Bool(true)),
                     ("signatureHelpProvider", Json::obj(vec![("triggerCharacters", Json::Arr(vec![Json::str("("), Json::str(",")]))])),
                 ]);
                 self.reply(
@@ -321,6 +324,38 @@ impl<W: Write> Server<W> {
                         }
                     }
                 }
+            }
+            "textDocument/documentLink" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                // a link is relative to the file it sits in, so an unsaved document has none
+                let dir = self.docs.get(uri).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()).map(|p| p.to_path_buf());
+                let result = match (self.lex_doc(uri), dir) {
+                    (Some((tokens, text)), Some(dir)) => crate::links::document_links(&tokens, &text, &dir),
+                    _ => Json::Arr(Vec::new()),
+                };
+                self.reply(id, result);
+            }
+            "textDocument/selectionRange" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let positions = params.get("positions").and_then(Json::as_array).cloned().unwrap_or_default();
+                let doc = self.lex_doc(uri);
+                let answers: Vec<Json> = positions
+                    .iter()
+                    .map(|p| {
+                        let line = p.get("line").and_then(Json::as_f64).unwrap_or(0.0) as usize;
+                        let ch = p.get("character").and_then(Json::as_f64).unwrap_or(0.0) as usize;
+                        match &doc {
+                            Some((tokens, text)) => crate::links::selection_range(tokens, text, line, ch),
+                            None => crate::links::selection_range(&[], "", line, ch),
+                        }
+                    })
+                    .collect();
+                self.reply(id, Json::Arr(answers));
+            }
+            "textDocument/codeAction" => {
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(Json::as_str).unwrap_or("");
+                let result = Json::Arr(self.quick_fixes(uri, &params));
+                self.reply(id, result);
             }
             "workspace/symbol" => {
                 let query = params.get("query").and_then(Json::as_str).unwrap_or("");
@@ -953,7 +988,11 @@ impl<W: Write> Server<W> {
                     };
                     if let T::Ident(name) = &w[1].kind {
                         if seen.insert(name.clone()) {
-                            items.push(with_sort(item(name, kind, labels.get(name).cloned(), None), SORT_OWN));
+                            let mut it = item(name, kind, labels.get(name).cloned(), None);
+                            if let Some(md) = crate::docs::item_doc(&doc.text, w[1].line) {
+                                it = with_markdown_doc(it, md);
+                            }
+                            items.push(with_sort(it, SORT_OWN));
                         }
                     }
                 }
@@ -1163,6 +1202,44 @@ impl<W: Write> Server<W> {
         Some(Json::obj(vec![("range", r), ("placeholder", Json::Str(name))]))
     }
 
+    /// `textDocument/codeAction`: a quick fix for each "did you mean" the diagnostics carry.
+    /// the fix is only offered when the text under the diagnostic is the misspelled name,
+    /// so an error that lives in another file (pinned to line 0) is never "fixed" here
+    fn quick_fixes(&self, uri: &str, params: &Json) -> Vec<Json> {
+        let mut out = Vec::new();
+        let diagnostics = params
+            .get("context")
+            .and_then(|c| c.get("diagnostics"))
+            .and_then(Json::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let Some((_, text)) = self.lex_doc(uri) else {
+            return out;
+        };
+        let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
+        for d in &diagnostics {
+            let message = d.get("message").and_then(Json::as_str).unwrap_or("");
+            if message.starts_with("in ") {
+                continue;
+            }
+            let (Some(suggestion), Some(name), Some(range)) = (did_you_mean(message), misspelled_name(message), d.get("range")) else {
+                continue;
+            };
+            if range_text(&lines, range).as_deref() != Some(name) {
+                continue;
+            }
+            let replace = Json::obj(vec![("range", range.clone()), ("newText", Json::Str(suggestion.to_string()))]);
+            out.push(Json::obj(vec![
+                ("title", Json::Str(format!("Change to '{}'", suggestion))),
+                ("kind", Json::str("quickfix")),
+                ("diagnostics", Json::Arr(vec![d.clone()])),
+                ("isPreferred", Json::Bool(true)),
+                ("edit", Json::obj(vec![("changes", Json::Obj(vec![(uri.to_string(), Json::Arr(vec![replace]))]))])),
+            ]));
+        }
+        out
+    }
+
     /// `textDocument/rename`: one edit per file of the scope, on every use of the name.
     /// Err carries the message to show when the rename can't happen
     fn rename(&self, uri: &str, pos: Option<(usize, usize)>, new_name: &str) -> Result<Json, String> {
@@ -1203,16 +1280,58 @@ impl<W: Write> Server<W> {
     }
 
     fn hover(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Json> {
-        // a declaration of this program (or an import) wins; otherwise a builtin
-        // (`@math.sqrt`) or a keyword (`then`) explains itself
-        let value = match self.resolve_at(uri, pos).and_then(|(target, _)| self.locate(uri, &target)) {
-            Some((_, decl)) => format!("```spg\n{}\n```", crate::navigate::describe(&decl)),
-            None => self.builtin_or_keyword_hover(uri, pos)?,
+        // a file name (attach, from, font, image) explains the file it names, through its `//!` doc
+        let value = match self.file_name_hover(uri, pos) {
+            Some(md) => md,
+            None => match self.resolve_at(uri, pos).and_then(|(target, _)| self.locate(uri, &target)) {
+                // a declaration of this program (or an import) wins, with its `///` doc under it
+                Some((decl_uri, decl)) => {
+                    let mut md = format!("```spg\n{}\n```", crate::navigate::describe(&decl));
+                    if let Some(doc) = self.text_of(&decl_uri).and_then(|t| crate::docs::item_doc(&t, decl.line)) {
+                        md.push_str("\n\n");
+                        md.push_str(&doc);
+                    }
+                    md
+                }
+                // otherwise a builtin (`@math.sqrt`) or a keyword (`then`) explains itself
+                None => self.builtin_or_keyword_hover(uri, pos)?,
+            },
         };
         Some(Json::obj(vec![(
             "contents",
             Json::obj(vec![("kind", Json::str("markdown")), ("value", Json::Str(value))]),
         )]))
+    }
+
+    /// the source of a document: its open buffer, or the file on disk
+    fn text_of(&self, uri: &str) -> Option<String> {
+        match self.docs.get(uri) {
+            Some(d) => Some(d.text.clone()),
+            None => crate::uri::uri_to_path(uri).and_then(|p| self.source_of(&p)),
+        }
+    }
+
+    /// the hover for a file name under the cursor: the file's name and its `//!` doc.
+    /// None when the cursor is not on a file name, or the file does not exist
+    fn file_name_hover(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<String> {
+        let (line, col) = pos?;
+        let (tokens, _) = self.lex_doc(uri)?;
+        let dir = self.docs.get(uri)?.path.as_ref()?.parent()?.to_path_buf();
+        let cursor = (line + 1, col + 1);
+        let (_, path) = crate::links::file_literals(&tokens)
+            .into_iter()
+            .find(|(t, _)| (t.line, t.col) <= cursor && cursor < (t.line, t.col + t.len))?;
+        let target = dir.join(path.as_str());
+        if !target.is_file() {
+            return None;
+        }
+        let name = target.file_name()?.to_string_lossy().into_owned();
+        let mut md = format!("**{}**", name);
+        if let Some(doc) = self.text_of(&crate::uri::path_to_uri(&target)).and_then(|t| crate::docs::file_doc(&t)) {
+            md.push_str("\n\n");
+            md.push_str(&doc);
+        }
+        Some(md)
     }
 
     /// the markdown for the word under the cursor when it is a builtin (`@math.sqrt`,
@@ -1474,6 +1593,19 @@ fn hides_errors(text: &str) -> bool {
 /// the sort group of a global completion item. the editor orders items by this, then by name, so
 /// the names of the file come first, then the imports, the builtins, the namespaces, the keywords
 /// and the types
+/// a completion item whose documentation is markdown (what a `///` doc is). other items
+/// keep their plain-text documentation
+fn with_markdown_doc(item: Json, md: String) -> Json {
+    match item {
+        Json::Obj(mut pairs) => {
+            pairs.retain(|(k, _)| k != "documentation");
+            pairs.push(("documentation".to_string(), Json::obj(vec![("kind", Json::str("markdown")), ("value", Json::Str(md))])));
+            Json::Obj(pairs)
+        }
+        other => other,
+    }
+}
+
 const SORT_OWN: &str = "0";
 const SORT_IMPORTED: &str = "1";
 const SORT_BUILTIN: &str = "2";
@@ -1537,6 +1669,42 @@ fn project_spg_files(root: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     walk(root, 0, &mut out);
     out
+}
+
+/// the name a compiler "did you mean 'x'?" suggests, if the message has one
+fn did_you_mean(message: &str) -> Option<&str> {
+    let rest = message.split("did you mean '").nth(1)?;
+    rest.split("'?").next()
+}
+
+/// the identifier an "undefined variable 'x'" or "undefined function 'x'" message names
+fn misspelled_name(message: &str) -> Option<&str> {
+    let rest = message.split("undefined ").nth(1)?;
+    rest.split_once('\'')?.1.split('\'').next()
+}
+
+/// the text under a single-line LSP range (its columns count UTF-16 units)
+fn range_text(lines: &[&str], range: &Json) -> Option<String> {
+    let start = range.get("start")?;
+    let end = range.get("end")?;
+    if start.get("line")?.as_f64()? != end.get("line")?.as_f64()? {
+        return None;
+    }
+    let line = lines.get(start.get("line")?.as_f64()? as usize)?;
+    // turn a UTF-16 column into a char index of this line
+    let char_at = |units: usize| {
+        let mut acc = 0;
+        for (i, c) in line.chars().enumerate() {
+            if acc >= units {
+                return i;
+            }
+            acc += c.len_utf16();
+        }
+        line.chars().count()
+    };
+    let s = char_at(start.get("character")?.as_f64()? as usize);
+    let e = char_at(end.get("character")?.as_f64()? as usize);
+    Some(line.chars().skip(s).take(e.saturating_sub(s)).collect())
 }
 
 /// true when some file of the scope declares `name`
@@ -1777,6 +1945,158 @@ mod tests {
         let symbols = result(3.0);
         let names: Vec<&str> = symbols.as_array().unwrap().iter().filter_map(|s| s.get("name").and_then(Json::as_str)).collect();
         assert_eq!(names, vec!["other"], "the search reaches the project too: {:?}", names);
+    }
+
+    #[test]
+    fn a_file_name_in_attach_links_to_the_file() {
+        // both files share one folder, so `attach "lib.spg"` names a real neighbour
+        let dir = std::env::temp_dir().join(format!("spg-lsp-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lib.spg"), "let v = 1\n").unwrap();
+        let main = dir.join("main.spg");
+        let text = "attach \"lib.spg\"\n";
+        std::fs::write(&main, text).unwrap();
+        let main_uri = crate::uri::path_to_uri(&main);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&main_uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/documentLink", Json::obj(vec![("textDocument", Json::obj(vec![("uri", Json::str(&main_uri))]))])),
+            note("exit", Json::Null),
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let links = out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(2.0)).unwrap().get("result").unwrap().clone();
+        let list = links.as_array().unwrap();
+        assert_eq!(list.len(), 1, "one link for the attached file: {:?}", links);
+        let target = list[0].get("target").and_then(Json::as_str).unwrap();
+        assert!(target.ends_with("lib.spg"), "{}", target);
+    }
+
+    #[test]
+    fn did_you_mean_reaches_the_editor_and_becomes_a_quick_fix() {
+        // the analysis needs a real path, like the other diagnostic tests
+        let text = "let total = 1\nprint(totl)\n";
+        let (_f, uri_owned) = tmp_file("quickfix", text);
+        let uri = uri_owned.as_str();
+        let pos = |line: i64, character: i64| Json::obj(vec![("line", Json::int(line)), ("character", Json::int(character))]);
+        let span = |line: i64, from: i64, to: i64| Json::obj(vec![("start", pos(line, from)), ("end", pos(line, to))]);
+        let doc = Json::obj(vec![("uri", Json::str(uri))]);
+        // the diagnostic as the editor echoes it back: `totl` on line 1, characters 6 to 10
+        let diagnostic = Json::obj(vec![
+            ("range", span(1, 6, 10)),
+            ("message", Json::str("undefined variable 'totl'\n= help: did you mean 'total'?")),
+            ("severity", Json::int(1)),
+            ("source", Json::str("spg")),
+        ]);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/codeAction", Json::obj(vec![
+                ("textDocument", doc.clone()),
+                ("range", span(1, 6, 10)),
+                ("context", Json::obj(vec![("diagnostics", Json::Arr(vec![diagnostic.clone()]))])),
+            ])),
+            // the same diagnostic over `print` (characters 0 to 5): not the misspelled name, so no fix
+            req(3, "textDocument/codeAction", Json::obj(vec![
+                ("textDocument", doc.clone()),
+                ("range", span(1, 0, 5)),
+                ("context", Json::obj(vec![("diagnostics", Json::Arr(vec![Json::obj(vec![
+                    ("range", span(1, 0, 5)),
+                    ("message", Json::str("undefined variable 'totl'\n= help: did you mean 'total'?")),
+                ])]))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let result = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().clone();
+
+        // the compiler's help line reaches the editor inside the published diagnostic
+        let published = out.iter().find(|m| m.get("method").and_then(Json::as_str) == Some("textDocument/publishDiagnostics")).unwrap();
+        let message = published.get("params").unwrap().get("diagnostics").unwrap().as_array().unwrap()[0].get("message").and_then(Json::as_str).unwrap().to_string();
+        assert!(message.contains("did you mean 'total'"), "{}", message);
+
+        let fixes = result(2.0);
+        let list = fixes.as_array().unwrap();
+        assert_eq!(list.len(), 1, "one quick fix: {:?}", fixes);
+        assert_eq!(list[0].get("title").and_then(Json::as_str), Some("Change to 'total'"));
+        let edit = list[0].get("edit").and_then(|e| e.get("changes")).and_then(|c| c.get(uri)).and_then(Json::as_array).unwrap();
+        assert_eq!(edit[0].get("newText").and_then(Json::as_str), Some("total"));
+
+        assert!(result(3.0).as_array().unwrap().is_empty(), "the range is not the misspelled name");
+    }
+
+    fn hover_of(out: &[Json], id: f64) -> String {
+        let result = out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().clone();
+        result.get("contents").and_then(|c| c.get("value")).and_then(Json::as_str).unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn hover_on_a_call_shows_the_item_doc_under_its_signature() {
+        let text = "/// Adds two numbers.\nfn add(a: int, b: int) -> int { return a + b }\nlet r = add(1, 2)\n";
+        let (_f, uri) = tmp_file("docitem", text);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            // `add` in the call on line 3 (0-based 2), character 8
+            req(2, "textDocument/hover", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+                ("position", Json::obj(vec![("line", Json::int(2)), ("character", Json::int(8))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let md = hover_of(&out, 2.0);
+        assert!(md.contains("Adds two numbers."), "the `///` doc is shown: {}", md);
+        assert!(md.contains("add("), "the signature is still there: {}", md);
+    }
+
+    #[test]
+    fn hover_on_an_attached_file_name_shows_that_files_doc() {
+        let dir = std::env::temp_dir().join(format!("spg-lsp-docs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lib.spg"), "//! Helpers for math.\n\nfn twice(n: int) -> int { return n * 2 }\n").unwrap();
+        let main = dir.join("main.spg");
+        let text = "attach \"lib.spg\"\n";
+        std::fs::write(&main, text).unwrap();
+        let main_uri = crate::uri::path_to_uri(&main);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&main_uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            // the file name inside the quotes: line 0, character 9
+            req(2, "textDocument/hover", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&main_uri))])),
+                ("position", Json::obj(vec![("line", Json::int(0)), ("character", Json::int(9))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let md = hover_of(&out, 2.0);
+        assert!(md.contains("lib.spg"), "{}", md);
+        assert!(md.contains("Helpers for math."), "the file's `//!` doc is shown: {}", md);
+    }
+
+    #[test]
+    fn completion_of_a_user_function_carries_its_doc_as_markdown() {
+        let text = "/// Adds two numbers.\nfn add(a: int, b: int) -> int { return a + b }\nad\n";
+        let (_f, uri) = tmp_file("completiondoc", text);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            // the cursor is at the end of `ad` on line 3 (0-based 2)
+            req(2, "textDocument/completion", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+                ("position", Json::obj(vec![("line", Json::int(2)), ("character", Json::int(2))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let result = out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(2.0)).unwrap().get("result").unwrap().clone();
+        let items = result.as_array().unwrap();
+        let add = items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some("add")).expect("add is offered");
+        let doc = add.get("documentation").expect("the user function has a doc");
+        assert_eq!(doc.get("kind").and_then(Json::as_str), Some("markdown"));
+        assert!(doc.get("value").and_then(Json::as_str).unwrap_or("").contains("Adds two numbers."));
     }
 
     fn tmp_file(name: &str, body: &str) -> (PathBuf, String) {
