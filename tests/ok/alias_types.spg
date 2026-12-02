@@ -1,0 +1,16 @@
+// a type and a struct literal written with the alias: `g.Vec2`
+attach "../lib/alias_geo.spg" as g
+
+fn show(v: g.Vec2) -> int {
+   return v.x * 100 + v.y;
+}
+
+let w: g.Vec2 = g.Vec2 { x: 3, y: 4 };
+print(show(w));
+print(show(g.create(5, 6)));
+
+// a parameter named like the alias shadows it inside the function
+fn local(g: int) -> int {
+   return g + 1;
+}
+print(local(2));

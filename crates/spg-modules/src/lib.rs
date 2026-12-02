@@ -329,17 +329,29 @@ impl Resolver {
         // same names as `imported_here`, plus the path each came from
         let mut imported_from: HashMap<String, (spg_parser::ast::Pos, String)> = HashMap::new();
         let mut reexports: HashMap<String, Symbol> = HashMap::new();
+        // every `as file` alias of this module, in source order, with where it was first used
+        let mut aliases: Vec<(String, spg_parser::ast::Pos)> = Vec::new();
+        // the dotted names an alias brings in (`file.x`), each with where it was used
+        let mut aliased: HashMap<String, spg_parser::ast::Pos> = HashMap::new();
 
         for stmt in &program.stmts {
-            let (names, from, pos, is_reexport) = match stmt {
-                Stmt::Use { names, from, pos } => (names, from, pos, false),
-                Stmt::ReExport { names, from, pos } => (names, from, pos, true),
+            let (names, from, pos, is_reexport, alias) = match stmt {
+                Stmt::Use { names, from, pos, alias } => (names, from, pos, false, alias.as_ref()),
+                Stmt::ReExport { names, from, pos } => (names, from, pos, true, None),
                 _ => continue, // `attach` is handled after this loop
             };
+            if let Some(alias) = alias {
+                note_alias(&mut aliases, alias, pos, path)?;
+            }
 
             let resolved = self.resolve_names(path, &dir, names, from, pos)?;
 
             for (name, sym) in resolved {
+                if let Some(alias) = alias {
+                    // `file.x`: in scope only under that dotted name, never as a plain `x`
+                    add_aliased(&mut name_map, &mut aliased, alias, &name, sym.mangled, pos, path)?;
+                    continue;
+                }
                 if is_reexport {
                     // importable from here, but not a name inside this
                     // module. it may not clash with what this module
@@ -399,7 +411,7 @@ impl Resolver {
         let mut installed: HashMap<String, (String, spg_parser::ast::Pos, String)> = HashMap::new();
         let mut ambiguous: HashMap<String, ((spg_parser::ast::Pos, String), (spg_parser::ast::Pos, String))> = HashMap::new();
         for stmt in &program.stmts {
-            let Stmt::Attach { from, pos, std } = stmt else { continue };
+            let Stmt::Attach { from, pos, std, alias } = stmt else { continue };
             // native libraries live in the engine, not in stdlib/. `attach #ps` turns
             // them on (and brings the struct their calls return into the program)
             if *std && spg_lexer::is_install_namespace(from) {
@@ -419,6 +431,15 @@ impl Resolver {
             } else {
                 from.clone()
             };
+            // `attach "x" as file`: every export under `file.`, so nothing here competes
+            // with the names of the file (that is checked once all names are known, below)
+            if let Some(alias) = alias {
+                note_alias(&mut aliases, alias, pos, path)?;
+                for (name, sym) in self.resolve_all(path, &dir, &target, pos)? {
+                    add_aliased(&mut name_map, &mut aliased, alias, &name, sym.mangled, pos, path)?;
+                }
+                continue;
+            }
             for (name, sym) in self.resolve_all(path, &dir, &target, pos)? {
                 if symbols.contains_key(&name) || imported_here.contains_key(&name) {
                     continue;
@@ -442,14 +463,39 @@ impl Resolver {
                 name_map.insert(name.clone(), mangled.clone());
             }
         }
+        // an alias is a plain name in this file too (`file` in `file.x`), so it may not be a
+        // name the file already has. checked here, once every name in scope is known
+        for (alias, alias_pos) in &aliases {
+            let taken = symbols
+                .get(alias)
+                .map(|s| s.pos.clone())
+                .or_else(|| imported_here.get(alias).cloned())
+                .or_else(|| installed.get(alias).map(|(_, p, _)| p.clone()))
+                .or_else(|| ambiguous.get(alias).map(|((p, _), _)| p.clone()));
+            if let Some(first) = taken {
+                return Err(ModuleError::Collision {
+                    file: path.to_path_buf(),
+                    name: alias.clone(),
+                    kind: CollisionKind::AliasVsName,
+                    second: alias_pos.clone(),
+                    first,
+                });
+            }
+        }
 
         // 3) rewrite every declaration and use to the mangled names, drop
         // the (now eaten) import statements, and append to the output
-        let mut renamer = Renamer::new(&name_map).with_ambiguous(ambiguous.keys().cloned().collect());
+        let alias_names: std::collections::HashSet<String> = aliases.iter().map(|(a, _)| a.clone()).collect();
+        let mut renamer = Renamer::new(&name_map)
+            .with_ambiguous(ambiguous.keys().cloned().collect())
+            .with_aliases(alias_names);
         renamer.rename_program(&mut program.stmts);
         if let Some(name) = renamer.used_ambiguous().into_iter().next() {
             let (first, second) = ambiguous.remove(&name).expect("only ambiguous names are recorded");
             return Err(ModuleError::AmbiguousAttach { file: path.to_path_buf(), name, first, second });
+        }
+        if let Some((pos, message)) = renamer.first_alias_fault() {
+            return Err(ModuleError::AliasMisuse { file: path.to_path_buf(), pos, message });
         }
         program.stmts.retain(|s| !matches!(s, Stmt::Use { .. } | Stmt::ReExport { .. } | Stmt::Attach { .. }));
         self.merged.extend(program.stmts);
@@ -579,6 +625,52 @@ impl Resolver {
         }
         Ok(out)
     }
+}
+
+/// records an `as alias` on a statement. one alias is one file: the second statement
+/// that uses the same alias is an error
+fn note_alias(
+    aliases: &mut Vec<(String, spg_parser::ast::Pos)>,
+    alias: &str,
+    pos: &spg_parser::ast::Pos,
+    file: &Path,
+) -> Result<(), ModuleError> {
+    if let Some((_, first)) = aliases.iter().find(|(a, _)| a == alias) {
+        return Err(ModuleError::Collision {
+            file: file.to_path_buf(),
+            name: alias.to_string(),
+            kind: CollisionKind::AliasVsAlias,
+            second: pos.clone(),
+            first: first.clone(),
+        });
+    }
+    aliases.push((alias.to_string(), pos.clone()));
+    Ok(())
+}
+
+/// puts `file.name` in scope, pointing at `mangled`. the same dotted name twice is an error
+fn add_aliased(
+    name_map: &mut NameMap,
+    aliased: &mut HashMap<String, spg_parser::ast::Pos>,
+    alias: &str,
+    name: &str,
+    mangled: String,
+    pos: &spg_parser::ast::Pos,
+    file: &Path,
+) -> Result<(), ModuleError> {
+    let key = format!("{alias}.{name}");
+    if let Some(first) = aliased.get(&key) {
+        return Err(ModuleError::Collision {
+            file: file.to_path_buf(),
+            name: key,
+            kind: CollisionKind::ImportVsImport,
+            second: pos.clone(),
+            first: first.clone(),
+        });
+    }
+    aliased.insert(key.clone(), pos.clone());
+    name_map.insert(key, mangled);
+    Ok(())
 }
 
 /// `(name, exported, pos)` for a statement that declares a module-level

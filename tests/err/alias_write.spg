@@ -1,0 +1,3 @@
+// an alias member is read-only: assigning `g.origin` is an error
+attach "../lib/alias_geo.spg" as g
+g.origin = 3;

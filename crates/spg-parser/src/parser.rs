@@ -758,7 +758,18 @@ impl Parser {
         let pos = self.peek_pos();
         self.advance(); // import
         let (names, from) = self.parse_names_from()?;
-        Ok(Stmt::Use { names, from, pos })
+        let alias = self.parse_file_alias()?;
+        Ok(Stmt::Use { names, from, alias, pos })
+    }
+
+    /// `as file` after a path, in `use` and `attach`. `None` when there is no `as`.
+    /// `as` has no token of its own: it is read as a plain identifier here.
+    fn parse_file_alias(&mut self) -> Result<Option<String>, ParseError> {
+        if !matches!(&self.peek().kind, TokenKind::Ident(s) if s == "as") {
+            return Ok(None);
+        }
+        self.advance(); // as
+        Ok(Some(self.parse_ident_name()?))
     }
 
     /// `from "./x.spg" use (a, b)`: the path comes first, then the names.
@@ -781,7 +792,8 @@ impl Parser {
 
         self.expect(TokenKind::Use, "'use'")?;
         let names = self.parse_names()?;
-        Ok(Stmt::Use { names, from, pos })
+        let alias = self.parse_file_alias()?;
+        Ok(Stmt::Use { names, from, alias, pos })
     }
 
     /// `attach "./file.spg"` (every export of the file, no name list) or `attach #http`
@@ -790,7 +802,17 @@ impl Parser {
         let pos = self.peek_pos();
         self.advance(); // install
         let from = match self.advance().kind {
-            TokenKind::StdLib(name) => return Ok(Stmt::Attach { from: name, pos, std: true }),
+            TokenKind::StdLib(name) => {
+                if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "as") {
+                    return Err(ParseError::Unexpected {
+                        expected: "no `as` after a standard library (`as` names only a file: `attach \"./file.spg\" as file`)".to_string(),
+                        found: self.peek().kind.clone(),
+                        line: pos.line,
+                        col: pos.col,
+                    });
+                }
+                return Ok(Stmt::Attach { from: name, pos, std: true, alias: None });
+            }
             TokenKind::Str(s) => s,
             other => {
                 return Err(ParseError::Unexpected {
@@ -801,7 +823,8 @@ impl Parser {
                 })
             }
         };
-        Ok(Stmt::Attach { from, pos, std: false })
+        let alias = self.parse_file_alias()?;
+        Ok(Stmt::Attach { from, pos, std: false, alias })
     }
 
     /// `public (a, b) from "./y.spg"`. the `public` keyword is already
@@ -1600,7 +1623,15 @@ impl Parser {
                 self.expect(TokenKind::Gt, "'>' (type arguments)")?;
                 Ok(TypeExpr::Generic(name, args))
             }
-            TokenKind::Ident(name) => Ok(TypeExpr::Named(name)),
+            // `file.Point`: a struct or enum brought in with `as file`. the name stays dotted
+            // here; spg-modules turns it into the real type
+            TokenKind::Ident(name) => {
+                if self.match_kind(&TokenKind::Dot) {
+                    let member = self.parse_ident_name()?;
+                    return Ok(TypeExpr::Named(format!("{name}.{member}")));
+                }
+                Ok(TypeExpr::Named(name))
+            }
             other => {
                 let t = self.peek();
                 Err(ParseError::Unexpected {
@@ -1937,6 +1968,16 @@ impl Parser {
                     }
                     _ => self.parse_ident_name()?,
                 };
+
+                // `file.Point { x: 1 }`: a struct literal of a file brought in with `as`. only where
+                // a struct literal can start, like `Point { }`
+                if let Expr::Ident(alias, _) = &expr {
+                    if !self.no_struct_literal && self.check(&TokenKind::LBrace) {
+                        let name = format!("{alias}.{field}");
+                        expr = self.parse_struct_lit(name, pos)?;
+                        continue;
+                    }
+                }
 
                 let span = self.expr_span(&expr, pos);
                 expr = Expr::Field { object: Box::new(expr), field, pos: span };

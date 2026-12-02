@@ -340,6 +340,14 @@ pub fn target(tokens: &[Token], decls: &[Decl], at: usize) -> Option<Target> {
         _ => return None,
     };
     if at >= 2 && kind_at(tokens, at - 1) == Some(&T::Dot) {
+        // `g.x` with `g` an alias of a file: `x` is declared in that file
+        if let Some(T::Ident(alias)) = kind_at(tokens, at - 2) {
+            if let Some(clause) = alias_clauses(tokens).into_iter().find(|c| {
+                c.alias == *alias && c.names.as_ref().map_or(true, |ns| ns.contains(&name))
+            }) {
+                return Some(Target::Imported { name, file: clause.file });
+            }
+        }
         if let Some(T::Ident(receiver)) = kind_at(tokens, at - 2) {
             let receiver_ty = receiver_struct(tokens, decls, receiver, at)?;
             // a field first, then a method: both take the receiver's type arguments
@@ -387,15 +395,70 @@ pub fn use_clauses(tokens: &[Token]) -> Vec<(Vec<String>, String)> {
         if tokens[i].kind == T::Use {
             if let Some((names, end)) = name_list(tokens, i + 1) {
                 if let (Some(T::From), Some(T::Str(path))) = (kind_at(tokens, end), kind_at(tokens, end + 1)) {
-                    out.push((names, path.clone()));
+                    if alias_at(tokens, end + 2).is_none() {
+                        out.push((names, path.clone()));
+                    }
                 }
             }
         }
         // `from "path" use names`
         if tokens[i].kind == T::From {
             if let (Some(T::Str(path)), Some(T::Use)) = (kind_at(tokens, i + 1), kind_at(tokens, i + 2)) {
-                if let Some((names, _)) = name_list(tokens, i + 3) {
-                    out.push((names, path.clone()));
+                if let Some((names, end)) = name_list(tokens, i + 3) {
+                    if alias_at(tokens, end).is_none() {
+                        out.push((names, path.clone()));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// a file brought in with `as alias`: `attach "x" as g` (`names` is None: every public name)
+/// or `use (a, b) from "x" as g` (`names` is what the list takes)
+#[derive(Debug, Clone, PartialEq)]
+pub struct AliasClause {
+    pub alias: String,
+    pub file: String,
+    pub names: Option<Vec<String>>,
+}
+
+/// `as <name>` starting at token `i`: the alias name, when the tokens there read so
+pub fn alias_at(tokens: &[Token], i: usize) -> Option<String> {
+    match (kind_at(tokens, i), kind_at(tokens, i + 1)) {
+        (Some(T::Ident(a)), Some(T::Ident(name))) if a == "as" => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// every `as alias` clause of the file, in the same forms `use_clauses` reads
+pub fn alias_clauses(tokens: &[Token]) -> Vec<AliasClause> {
+    let mut out = Vec::new();
+    for i in 0..tokens.len() {
+        // `attach "x" as g`
+        if tokens[i].kind == T::Attach {
+            if let (Some(T::Str(file)), Some(alias)) = (kind_at(tokens, i + 1), alias_at(tokens, i + 2)) {
+                out.push(AliasClause { alias, file: file.clone(), names: None });
+            }
+        }
+        // `use names from "x" as g`
+        if tokens[i].kind == T::Use {
+            if let Some((names, end)) = name_list(tokens, i + 1) {
+                if let (Some(T::From), Some(T::Str(file))) = (kind_at(tokens, end), kind_at(tokens, end + 1)) {
+                    if let Some(alias) = alias_at(tokens, end + 2) {
+                        out.push(AliasClause { alias, file: file.clone(), names: Some(names) });
+                    }
+                }
+            }
+        }
+        // `from "x" use names as g`
+        if tokens[i].kind == T::From {
+            if let (Some(T::Str(file)), Some(T::Use)) = (kind_at(tokens, i + 1), kind_at(tokens, i + 2)) {
+                if let Some((names, end)) = name_list(tokens, i + 3) {
+                    if let Some(alias) = alias_at(tokens, end) {
+                        out.push(AliasClause { alias, file: file.clone(), names: Some(names) });
+                    }
                 }
             }
         }
@@ -548,6 +611,33 @@ mod tests {
         let d = declarations(&t);
         let at = t.iter().rposition(|x| x.kind == T::Ident("dobro".into())).unwrap();
         assert_eq!(target(&t, &d, at), Some(Target::Imported { name: "dobro".into(), file: "util.spg".into() }));
+    }
+
+    #[test]
+    fn alias_member_is_the_name_in_its_file() {
+        // `g.dobro` with `g` an alias of "util.spg": defined in that file
+        let t = toks("attach \"util.spg\" as g\nprint(g.dobro(2))");
+        let d = declarations(&t);
+        let at = t.iter().rposition(|x| x.kind == T::Ident("dobro".into())).unwrap();
+        assert_eq!(target(&t, &d, at), Some(Target::Imported { name: "dobro".into(), file: "util.spg".into() }));
+    }
+
+    #[test]
+    fn alias_of_a_list_only_takes_the_listed_names() {
+        // `use (dobro) ... as m`: `m.triplo` is not one of them, so there is no target
+        let t = toks("use (dobro) from \"util.spg\" as m\nprint(m.triplo(2))");
+        let d = declarations(&t);
+        let at = t.iter().rposition(|x| x.kind == T::Ident("triplo".into())).unwrap();
+        assert_eq!(target(&t, &d, at), None);
+    }
+
+    #[test]
+    fn aliased_use_does_not_bring_its_names_into_scope() {
+        // `dobro` is only `m.dobro` here: plain `dobro` has no import to go to
+        let t = toks("use (dobro) from \"util.spg\" as m\nprint(dobro(2))");
+        assert!(import_of(&t, "dobro").is_none());
+        let clauses = alias_clauses(&t);
+        assert_eq!(clauses, vec![AliasClause { alias: "m".into(), file: "util.spg".into(), names: Some(vec!["dobro".into()]) }]);
     }
 
     #[test]

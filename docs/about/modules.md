@@ -15,8 +15,8 @@ public fn square(x: int) -> int {
 public let version = "1.0"
 
 public struct Vec {
-    x: int,
-    y: int
+    public x: int,
+    public y: int
 }
 
 public enum Dir { North, South }
@@ -27,6 +27,8 @@ fn helper() -> int {
 ```
 
 `public` works on functions, `let`, `const`, structs and enums. `square`, `version`, `Vec` and `Dir` can be used from other files. `helper` cannot. It stays private to `mathlib.spg`.
+
+The fields of a struct need `public` too. Without it, another file cannot read them or set them in a literal: `Vec { x: 1, y: 2 }` from `main.spg` is an error ('x' is a field of Vec declared in another file, and it is not public).
 
 ## Using names with use
 
@@ -202,6 +204,54 @@ attach "./mathlib"
 // module path "./mathlib" must end in '.spg'
 ```
 
+## Naming a file with as
+
+`attach` and `use` can also give the file a name with `as`. The names then come in under that name and a dot, and none of them enter the file's own scope:
+
+```javascript
+attach "./mathlib.spg" as m
+
+print(m.square(4))     // 16
+print(m.version)       // 1.0
+
+let v = m.Vec { x: 3, y: 4 }
+print(v.x + v.y)       // 7
+print(m.tool.shown(3)) // 30
+```
+
+With `use`, only the listed names come in:
+
+```javascript
+use (square, Vec) from "./mathlib.spg" as m
+
+print(m.square(5))     // 25
+print(m.version)       // error: 'm.version' does not exist
+```
+
+The path can come first, as in the plain form: `from "./mathlib.spg" use (square) as m` means the same.
+
+Types go through the alias as well:
+
+```javascript
+from "./mathlib.spg" use (Vec) as m
+
+fn length2(v: m.Vec) -> int {
+    return v.x * v.x + v.y * v.y
+}
+
+print(length2(m.Vec { x: 1, y: 2 }))   // 5
+```
+
+The rules:
+
+- An alias is read-only. `m.version = "2.0"` is an error. To change state, call a `public` function of the file.
+- The alias is not a value. `print(m)` is an error: use one of its names, like `m.square`.
+- Only `public` names come through the alias. `m.helper()` is an error, because `helper` is private.
+- One alias names one file. Two statements with `as m` are an error.
+- The alias is a name of this file too. A `let m` or a `fn m` in the same file conflicts with it.
+- A parameter or local named `m` hides the alias inside its own scope, as any name does.
+- Only files take an alias. `attach #name` for a standard module has no `as`.
+
 ## Cycles are errors
 
 If two files use each other, directly or through a chain, the compiler stops and shows the whole loop:
@@ -242,6 +292,6 @@ let d: Dir = Dir.North
 
 ## Limits
 
-- Only named lists (`use (a, b)`) and `attach` exist. There is no namespace import.
+- `use` takes named lists (`use (a, b)`), and `attach` brings every public name. `as` gives a prefix (`m.name`), not a namespace import: nothing comes in without the prefix.
 - Re-exports are explicit: using a name does not pass it on.
 - Cycles are not allowed.

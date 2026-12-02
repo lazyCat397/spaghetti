@@ -1,0 +1,3 @@
+// a private field of a struct of another file: the message names the struct, not its internal name
+attach "../lib/alias_geo.spg" as g
+let s = g.Sec { a: 1, b: 2 }

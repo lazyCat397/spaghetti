@@ -432,6 +432,9 @@ pub enum Stmt {
     Use {
         names: Vec<String>,
         from: String,
+        /// `... as file`: the names come in under `file.` (`file.x`), not into this
+        /// file's scope. `None` brings them in as they are
+        alias: Option<String>,
         pos: Pos,
     },
 
@@ -443,6 +446,9 @@ pub enum Stmt {
         /// `attach #name`: `from` is a standard module name
         /// (looked up in the standard library folder), not a path
         std: bool,
+        /// `attach "./file.spg" as file`: every export under `file.` (`file.x`).
+        /// always `None` for `attach #name`
+        alias: Option<String>,
     },
 
     /// `public (a, b) from "./y.spg"`: makes names that live in

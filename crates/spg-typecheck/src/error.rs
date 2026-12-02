@@ -590,7 +590,7 @@ impl TypeError {
             ),
             TypeError::NamespaceMemberPrivate { namespace, member, .. } => write!(
                 f, "{}'{}.{}' is private to its file: mark it 'public' inside 'namespace {}' to use it here",
-                self.location(), namespace, member, namespace
+                self.location(), display_name(namespace), display_name(member), display_name(namespace)
             ),
             TypeError::NamespaceReadOnly { namespace, member, .. } => {
                 let (ns, member) = (spg_parser::ast::display_name(namespace), spg_parser::ast::display_name(member));
@@ -617,11 +617,11 @@ impl TypeError {
             ),
             TypeError::GuardReentry { struct_name, path, .. } => write!(
                 f, "{}a guard of '{}' can write to '{}' again: {}. a guard cannot change its own struct",
-                self.location(), struct_name, struct_name, path.join(" -> ")
+                self.location(), display_name(struct_name), display_name(struct_name), path.join(" -> ")
             ),
             TypeError::GuardedIncDecValue { struct_name, .. } => write!(
                 f, "{}'++' and '--' on a field of struct '{}' (it has guards) must be a statement, like `obj.field++;`",
-                self.location(), struct_name
+                self.location(), display_name(struct_name)
             ),
             TypeError::IncDecTarget { .. } => write!(
                 f, "{}'++' and '--' work on a variable, an array element or a struct field (like `i++` or `a[i]++`)",
@@ -741,12 +741,12 @@ impl TypeError {
             TypeError::ValueMethodDuplicate { type_name, name, .. } => write!(
                 f,
                 "{}'{}.{}' is declared more than once: a value method has one definition in the program",
-                self.location(), type_name, name
+                self.location(), display_name(type_name), display_name(name)
             ),
             TypeError::ValueMethodClash { type_name, name, .. } => write!(
                 f,
                 "{}'{}.{}' clashes with the built-in method '{}' of {}: pick another name",
-                self.location(), type_name, name, name, type_name
+                self.location(), display_name(type_name), display_name(name), display_name(name), display_name(type_name)
             ),
             TypeError::AssociatedNameIsVariant { type_name, name, .. } => write!(
                 f,
@@ -754,7 +754,7 @@ impl TypeError {
                 type_name, name, name, type_name
             ),
             TypeError::NoAssociatedFunction { type_name, name, .. } => {
-                write!(f, "'{}' has no associated function '{}'", type_name, name)
+                write!(f, "'{}' has no associated function '{}'", display_name(type_name), display_name(name))
             }
             TypeError::NoMethodsOnType { found, method, .. } => write!(
                 f, "{}type {} has no methods (cannot call '.{}()' on it)",
@@ -794,15 +794,15 @@ impl TypeError {
             ),
             TypeError::ValueMethodNotVisible { type_name, method, .. } => write!(
                 f, "{}'{}' is a method of {} declared in another file, and it is not exported: add 'public' in front of its declaration to call it from here",
-                self.location(), method, type_name
+                self.location(), display_name(method), display_name(type_name)
             ),
             TypeError::StructFieldPrivate { struct_name, field, .. } => write!(
                 f, "{}'{}' is a field of {} declared in another file, and it is not public: put 'public' in front of the field in its struct",
-                self.location(), field, struct_name
+                self.location(), display_name(field), display_name(struct_name)
             ),
             TypeError::StructMethodPrivate { struct_name, method, .. } => write!(
                 f, "{}'{}' belongs to {}, is declared in another file, and is not public: put 'public' in front of its declaration",
-                self.location(), method, struct_name
+                self.location(), display_name(method), display_name(struct_name)
             ),
             TypeError::NoSuchNativeMethod { found, method, .. } => match found {
                 Ty::Int | Ty::Float => write!(
@@ -1334,7 +1334,7 @@ impl TypeError {
                 format!("or assign to the existing one: {} = ...", name),
             ],
             TypeError::NamespaceReadOnly { namespace, member, .. } => {
-                vec![format!("copy it into a variable: let value = {}.{}(...)", namespace, member)]
+                vec![format!("copy it into a variable first: let value = {}.{}", display_name(namespace), display_name(member))]
             }
             TypeError::NamespaceMemberPrivate { namespace, .. } => {
                 vec![format!("use one of the public members of {}", namespace)]

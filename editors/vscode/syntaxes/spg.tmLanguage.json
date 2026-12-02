@@ -249,6 +249,15 @@
           "name": "keyword.control.use.spg"
         },
         {
+          "comment": "`as` of `attach \"x\" as g` and `use (a) from \"x\" as g`: only right after a path or a name list",
+          "match": "(?<=[\"\\)])\\s+(as)(?=\\s+[\\p{L}_])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.use.spg"
+            }
+          }
+        },
+        {
           "match": "(?<![\\p{L}\\p{N}_])(?:let|const|fn|struct|enum|namespace)(?![\\p{L}\\p{N}_])",
           "name": "storage.type.spg"
         },

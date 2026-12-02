@@ -626,6 +626,9 @@ impl<W: Write> Server<W> {
         } else if !head.ends_with('.') && !head.ends_with('@') && !ns.is_empty() && self.std_namespaces(uri).iter().any(|n| n.name == ns) {
             // `cmp.`: a namespace this document gets from `attach #cmp`
             DotContext::StdNamespace(ns)
+        } else if !head.ends_with('.') && !head.ends_with('@') && !ns.is_empty() && self.alias_clause(uri, &ns).is_some() {
+            // `g.`: the alias of a file (`attach "x" as g`)
+            DotContext::Alias(ns)
         } else {
             DotContext::Other
         }
@@ -672,6 +675,61 @@ impl<W: Write> Server<W> {
                 }
                 items.push(with_sort(it, SORT_OWN));
             }
+        }
+        items
+    }
+
+    /// the `as alias` clause of this document named `alias`, if it has one
+    fn alias_clause(&self, uri: &str, alias: &str) -> Option<crate::navigate::AliasClause> {
+        let (tokens, _) = self.lex_doc(uri)?;
+        crate::navigate::alias_clauses(&tokens).into_iter().find(|c| c.alias == alias)
+    }
+
+    /// `g.`: the public names of the file `g` is an alias of (only the listed ones, for
+    /// `use (a, b) from "x" as g`), each with its `///` doc
+    fn alias_members(&self, uri: &str, alias: &str) -> Vec<Json> {
+        use crate::navigate::{declarations, describe, Kind};
+        use spg_lexer::TokenKind as T;
+        let Some(clause) = self.alias_clause(uri, alias) else {
+            return Vec::new();
+        };
+        let Some(dir) = self.docs.get(uri).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()) else {
+            return Vec::new();
+        };
+        // `./util.spg` joins as `dir/./util.spg`: drop the `.` as `locate` does
+        let path: PathBuf = dir.join(&clause.file).components().filter(|c| !matches!(c, std::path::Component::CurDir)).collect();
+        let Some(text) = self.source_of(&path) else {
+            return Vec::new();
+        };
+        let Ok(tokens) = spg_lexer::Lexer::new(&text).tokenize() else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
+        for d in declarations(&tokens) {
+            let callable_or_value = matches!(d.kind, Kind::Function | Kind::Struct | Kind::Enum | Kind::Let);
+            // a top-level name, marked `public` in front of its keyword
+            let is_public = d.index >= 2 && tokens[d.index - 2].kind == T::Public;
+            if d.owner.is_some() || !callable_or_value || !is_public {
+                continue;
+            }
+            if clause.names.as_ref().map_or(false, |ns| !ns.contains(&d.name)) {
+                continue;
+            }
+            let kind = match d.kind {
+                Kind::Function => 3,
+                Kind::Struct => 7,
+                Kind::Enum => 13,
+                _ => 6,
+            };
+            let mut it = Json::obj(vec![
+                ("label", Json::Str(d.name.clone())),
+                ("kind", Json::int(kind)),
+                ("detail", Json::Str(describe(&d))),
+            ]);
+            if let Some(md) = crate::docs::item_doc(&text, d.line) {
+                it = with_markdown_doc(it, md);
+            }
+            items.push(with_sort(it, SORT_OWN));
         }
         items
     }
@@ -934,6 +992,7 @@ impl<W: Write> Server<W> {
                     .collect();
             }
             DotContext::StdNamespace(ns) => return self.std_namespace_members(uri, &ns),
+            DotContext::Alias(alias) => return self.alias_members(uri, &alias),
             DotContext::Native(ns) => {
                 let prefix = format!("@{}.", ns);
                 return builtins
@@ -1654,6 +1713,8 @@ enum DotContext {
     Enum(String),
     /// right after `ps.` in a document that runs `attach #powershell`
     Native(String),
+    /// right after `g.` where `g` is an alias of a file (`attach "x" as g`)
+    Alias(String),
     /// right after `cmp.` where `cmp` is a namespace of a standard module the document attaches
     StdNamespace(String),
     Other,
@@ -2491,6 +2552,32 @@ mod tests {
     }
 
     #[test]
+    fn completion_after_alias_dot_lists_the_public_names_of_the_file() {
+        let (f, uri) = tmp_file("compl_alias", "let x = 1\n");
+        std::fs::write(
+            f.parent().unwrap().join("util.spg"),
+            "public fn dobro(n: int) -> int { return n * 2 }\nfn secret() -> int { return 1 }\npublic let limite: int = 5\n",
+        )
+        .unwrap();
+        // `attach "util.spg" as g`: every public name, under `g.`
+        let text = "attach \"util.spg\" as g\nprint(g.)\n";
+        let (_, out) = session(vec![
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(9, "textDocument/completion", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+                ("position", Json::obj(vec![("line", Json::int(1)), ("character", Json::int(8))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let resp = out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(9.0)).unwrap();
+        let labels: Vec<String> = resp.get("result").unwrap().as_array().unwrap().iter()
+            .filter_map(|i| i.get("label").and_then(Json::as_str).map(String::from)).collect();
+        assert!(labels.iter().any(|l| l == "dobro"), "missing dobro: {:?}", labels);
+        assert!(labels.iter().any(|l| l == "limite"), "missing limite: {:?}", labels);
+        assert!(!labels.iter().any(|l| l == "secret"), "leaked a private name: {:?}", labels);
+    }
+
     fn completion_after_namespace_dot_lists_only_members() {
         let (_f, uri) = tmp_file("compl_ns", "let x = 1\n");
         let text = "let a: float = @math.\n";

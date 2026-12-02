@@ -1,0 +1,3 @@
+// `g.private_fn` is not a public name of the file: the error says so, not "undefined variable"
+attach "../lib/alias_geo.spg" as g
+print(g.private_fn());

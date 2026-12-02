@@ -536,3 +536,37 @@ mod span_tests {
         assert_eq!(utf16_span("x = \"olá\"", 5, 5), (4, 9));
     }
 }
+
+#[cfg(test)]
+mod alias_tests {
+    use super::*;
+
+    /// a main file that uses `text`, next to a library `util.spg` with `lib` as its text
+    fn run(name: &str, lib: &str, text: &str) -> Vec<Diag> {
+        let dir = std::env::temp_dir().join(format!("spg_diag_alias_{}", name));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("util.spg"), lib).unwrap();
+        let path = dir.join("main.spg");
+        std::fs::write(&path, text).unwrap();
+        let mut overlay = HashMap::new();
+        overlay.insert(spg_modules::canon(&path).unwrap(), text.to_string());
+        analyze(&path, &overlay)
+    }
+
+    #[test]
+    fn writing_an_alias_member_is_a_diagnostic_with_the_dotted_name() {
+        let diags = run("write", "public let limite: int = 5\n", "attach \"util.spg\" as g\ng.limite = 3\n");
+        assert!(
+            diags.iter().any(|d| d.message.contains("'g.limite' is read-only")),
+            "no diagnostic for the alias write: {:?}",
+            diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_correct_alias_has_no_diagnostics() {
+        let diags = run("ok", "public fn dobro(n: int) -> int { return n * 2 }\n", "attach \"util.spg\" as g\nprint(g.dobro(2))\n");
+        assert!(diags.is_empty(), "unexpected: {:?}", diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>());
+    }
+}

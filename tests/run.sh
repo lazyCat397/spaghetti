@@ -96,6 +96,10 @@ ok type_props_array.spg '64\ntrue\ntrue'
 ok string_in_for.spg 'А 1040\nb 98\nc 99\nd 100\ne 101\ntrue\ntrue\nfalse\ntrue\ntrue\n26'
 ok subpastas.spg         'middle+leaf'
 ok reexport_simples.spg     '2\n7'
+ok alias_attach.spg             '8\n7\n30\n50\n3'
+ok alias_use.spg                '20\n7\n12'
+ok alias_types.spg              '304\n506\n3'
+ok alias_type_name.spg          'Vec2\nint'
 ok reexport_identidade.spg  '3'
 ok reexport_cadeia.spg      '2'
 ok reexport_mixed_exports.spg       '0\n100\n5'
@@ -172,6 +176,13 @@ ok guard_incdec.spg     'after ++ twice: 100\nrefused: reading above 100\nkept: 
 err math_sized_abs_overflow.spg 'addition in i8'
 err guard_reentry_static.spg 'again: guard of Box -> reset (line 6)'
 err guard_reentry_chain.spg 'guard of Node -> step_one (line 6) -> step_two (line 12) -> write to Node (line 16)'
+err alias_write.spg "'g.origin' is read-only"
+err alias_twice.spg "'g' is the alias of more than one import"
+err alias_clash.spg "is a file alias here, but this file already has a name"
+err alias_bare.spg "'g' is a file alias, not a value"
+err alias_missing.spg "'g.private_fn' does not exist"
+err alias_private_field.spg "'b' is a field of Sec declared in another file"
+err alias_private_fn.spg "'tool' has no associated function 'hidden'"
 err guard_reentry_alias.spg 'guard of Box -> reset (line 7) -> write to Box (line 13)'
 ok namespace_basic.spg '3\n7\n2\n2\n12'
 err namespace_write_outside.spg 'read-only' "'som.calls'"

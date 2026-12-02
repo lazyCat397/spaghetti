@@ -69,6 +69,10 @@ pub enum ModuleError {
     /// a name two different `attach`s both provide, and the file USES it.
     /// importing it by name (`use (x) from "..."`) picks one. pick wisely.
     AmbiguousAttach { file: PathBuf, name: String, first: (Pos, String), second: (Pos, String) },
+
+    /// an alias from `as file` used wrongly: a member assigned (`file.x = ...`), a name the file
+    /// does not export (`file.x`), or the alias alone as a value. `message` says which
+    AliasMisuse { file: PathBuf, pos: Pos, message: String },
 }
 
 /// what the two colliding things are. decides the wording, since
@@ -87,6 +91,11 @@ pub enum CollisionKind {
     ReExportVsLocal,
     /// the same name re-exported twice. again. stop it.
     ReExportVsReExport,
+    /// `as file` where `file` is also a name this file declares or imports: `file.x` and
+    /// a plain `file` would both be in scope
+    AliasVsName,
+    /// the same `as file` on two statements. one alias, one file.
+    AliasVsAlias,
 }
 
 impl fmt::Display for ModuleError {
@@ -166,6 +175,11 @@ impl fmt::Display for ModuleError {
                 name, first.1, first.0.line, second.1, second.0.line,
                 friendly(file), second.0.line, second.0.col
             ),
+            ModuleError::AliasMisuse { file, pos, message } => write!(
+                f,
+                "{} (in '{}' at line {}, column {})",
+                message, friendly(file), pos.line, pos.col
+            ),
             ModuleError::Collision { file, name, kind, second, first } => {
                 let what = match kind {
                     CollisionKind::LocalVsLocal => "is declared more than once",
@@ -173,6 +187,8 @@ impl fmt::Display for ModuleError {
                     CollisionKind::ImportVsImport => "is imported more than once",
                     CollisionKind::ReExportVsLocal => "is re-exported here, but this file also exports its own",
                     CollisionKind::ReExportVsReExport => "is re-exported more than once",
+                    CollisionKind::AliasVsName => "is a file alias here, but this file already has a name with that name",
+                    CollisionKind::AliasVsAlias => "is the alias of more than one import",
                 };
                 // `use (a, a)`: both sides are the same statement, so
                 // "first imported here -> the line we already pointed at"
@@ -186,6 +202,8 @@ impl fmt::Display for ModuleError {
                     CollisionKind::ReExportVsLocal => "is declared and exported here",
                     CollisionKind::ReExportVsReExport if same_line => "is listed twice in this re-export",
                     CollisionKind::ReExportVsReExport => "is first re-exported here",
+                    CollisionKind::AliasVsName => "is declared or imported here",
+                    CollisionKind::AliasVsAlias => "is first used as this alias here",
                 };
                 write!(
                     f,
@@ -250,6 +268,9 @@ impl ModuleError {
             ModuleError::Cycle { chain } => Located {
                 file: chain.first().cloned().unwrap_or_default(), line: 1, col: 1, message: full,
             },
+            ModuleError::AliasMisuse { file, pos, message } => Located {
+                file: file.clone(), line: pos.line, col: pos.col, message: message.clone(),
+            },
             ModuleError::AmbiguousAttach { file, second, .. } => Located {
                 file: file.clone(), line: second.0.line, col: second.0.col, message: clean(&full),
             },
@@ -260,6 +281,8 @@ impl ModuleError {
                     CollisionKind::ImportVsImport => "is imported more than once",
                     CollisionKind::ReExportVsLocal => "is re-exported here, but this file also exports its own",
                     CollisionKind::ReExportVsReExport => "is re-exported more than once",
+                    CollisionKind::AliasVsName => "is a file alias here, but this file already has a name with that name",
+                    CollisionKind::AliasVsAlias => "is the alias of more than one import",
                 };
                 Located {
                     file: file.clone(), line: second.line, col: second.col,

@@ -1,0 +1,5 @@
+// `type(x)` of a value of a file brought in with `as` gives the declared name, not the internal one
+attach "../lib/alias_geo.spg" as g
+let v = g.create(1, 2)
+print(type(v))
+print(type(g.origin))

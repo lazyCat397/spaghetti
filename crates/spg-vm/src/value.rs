@@ -277,8 +277,11 @@ impl Value {
     /// an enum (so two structs can be told apart). `void` is internal and is never shown to a program
     pub fn type_label(&self) -> String {
         match self {
-            Value::Struct(s) => s.borrow().0.name.clone(),
-            Value::Enum(def, _) => enum_name(*def).unwrap_or_else(|| "enum".to_string()),
+            // the declared name, as written: a type of a module is stored under its mangled name
+            Value::Struct(s) => spg_parser::ast::display_name(&s.borrow().0.name).to_string(),
+            Value::Enum(def, _) => enum_name(*def)
+                .map(|n| spg_parser::ast::display_name(&n).to_string())
+                .unwrap_or_else(|| "enum".to_string()),
             other => other.type_name().to_string(),
         }
     }

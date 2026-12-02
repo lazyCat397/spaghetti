@@ -1,0 +1,3 @@
+// one alias is one file: the same `as g` on two statements is an error
+attach "../lib/alias_geo.spg" as g
+attach "../lib/alias_geo.spg" as g

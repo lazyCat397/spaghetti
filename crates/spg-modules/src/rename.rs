@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use spg_parser::ast::{Block, Expr, Param, Stmt, TypeExpr, MANGLE_SEP};
+use spg_parser::ast::{Block, Expr, Param, Pos, Stmt, TypeExpr, MANGLE_SEP};
 
 /// one counter for the whole process, so nested functions never clash across modules
 static NESTED_FN_SEQ: AtomicUsize = AtomicUsize::new(0);
@@ -46,11 +46,24 @@ pub struct Renamer<'a> {
     shadowed: Vec<HashMap<String, Option<String>>>,
     /// functions declared inside blocks, already renamed, waiting to join the top level
     lifted: Vec<Stmt>,
+    /// the names `as file` introduces in this module. `file` alone is not a value
+    aliases: HashSet<String>,
+    /// every misuse of an alias in this module (write to a member, unknown member, alias as
+    /// a value), as (where, message), in source order. the first one is reported
+    alias_faults: std::cell::RefCell<Vec<(Pos, String)>>,
 }
 
 impl<'a> Renamer<'a> {
     pub fn new(map: &'a NameMap) -> Self {
-        Renamer { map, ambiguous: HashSet::new(), hits: std::cell::RefCell::new(Vec::new()), shadowed: Vec::new(), lifted: Vec::new() }
+        Renamer {
+            map,
+            ambiguous: HashSet::new(),
+            hits: std::cell::RefCell::new(Vec::new()),
+            shadowed: Vec::new(),
+            lifted: Vec::new(),
+            aliases: HashSet::new(),
+            alias_faults: std::cell::RefCell::new(Vec::new()),
+        }
     }
 
     pub fn with_ambiguous(mut self, names: HashSet<String>) -> Self {
@@ -61,6 +74,52 @@ impl<'a> Renamer<'a> {
     /// the ambiguous names that were actually used, first use first
     pub fn used_ambiguous(&self) -> Vec<String> {
         self.hits.borrow().clone()
+    }
+
+    pub fn with_aliases(mut self, names: HashSet<String>) -> Self {
+        self.aliases = names;
+        self
+    }
+
+    /// the first misuse of an alias in this module, if there is one: (where, message)
+    pub fn first_alias_fault(&self) -> Option<(Pos, String)> {
+        self.alias_faults.borrow().first().cloned()
+    }
+
+    fn fault(&self, pos: &Pos, message: String) {
+        self.alias_faults.borrow_mut().push((pos.clone(), message));
+    }
+
+    /// true when a local (param, `let`, function in a block) of this name is in scope here,
+    /// so `name.x` is a field access on that local and not on an alias
+    fn is_local(&self, name: &str) -> bool {
+        self.shadowed.iter().any(|frame| frame.contains_key(name))
+    }
+
+    /// `file.x` where `file` is an alias of this module: the dotted name the resolver put in
+    /// the map, with the position of the access. `None` for anything else
+    fn alias_member(&self, expr: &Expr) -> Option<(String, Pos)> {
+        let Expr::Field { object, field, pos } = expr else { return None };
+        let Expr::Ident(root, _) = object.as_ref() else { return None };
+        if self.is_local(root) {
+            return None;
+        }
+        self.map.get(&format!("{root}.{field}")).map(|mangled| (mangled.clone(), pos.clone()))
+    }
+
+    /// `file.x = ...` where `file` is an alias and `x` one of its members: read-only
+    fn refuse_alias_write(&mut self, object: &Expr, field: &str, pos: &Pos) {
+        let Expr::Ident(root, _) = object else { return };
+        if !self.is_local(root) && self.map.contains_key(&format!("{root}.{field}")) {
+            self.fault(pos, format!("'{root}.{field}' is read-only: a member of an alias cannot be assigned"));
+        }
+    }
+
+    /// `file` on its own, where `file` is an alias: it names a file, not a value
+    fn check_bare_alias(&self, name: &str, pos: &Pos) {
+        if !self.is_local(name) && self.aliases.contains(name) {
+            self.fault(pos, format!("'{name}' is a file alias, not a value: use one of its names, like '{name}.<name>'"));
+        }
     }
 
     fn note_use(&self, name: &str) {
@@ -205,11 +264,13 @@ impl<'a> Renamer<'a> {
                 self.rename_expr(index);
                 self.rename_expr(value);
             }
-            Stmt::FieldAssign { object, value, .. } => {
+            Stmt::FieldAssign { object, field, value, pos } => {
+                self.refuse_alias_write(object, field, pos);
                 self.rename_expr(object);
                 self.rename_expr(value);
             }
-            Stmt::FieldCompoundAssign { object, value, .. } => {
+            Stmt::FieldCompoundAssign { object, field, value, pos, .. } => {
+                self.refuse_alias_write(object, field, pos);
                 self.rename_expr(object);
                 self.rename_expr(value);
             }
@@ -325,6 +386,22 @@ impl<'a> Renamer<'a> {
     // ---- expressions (where the names go to die) ----
 
     fn rename_expr(&mut self, expr: &mut Expr) {
+        // `file.x` on an alias is one name: rewritten whole, before the match would rename
+        // `file` alone and leave `.x` behind
+        if let Some((mangled, pos)) = self.alias_member(expr) {
+            *expr = Expr::Ident(mangled, pos);
+            return;
+        }
+        // `file.x` where `file` is an alias but `x` is not one of its names (not public, or not in
+        // that file): said plainly, instead of the "undefined variable 'file'" it would become
+        if let Expr::Field { object, field, pos } = expr {
+            if let Expr::Ident(root, _) = object.as_ref() {
+                if !self.is_local(root) && self.aliases.contains(root) {
+                    self.fault(pos, format!("'{root}.{field}' does not exist: '{root}' has no public name '{field}' (check the file, or that it is marked public)"));
+                    return;
+                }
+            }
+        }
         match expr {
             // `int::max` names no user identifier: nothing to rename
             Expr::IntLit(..) | Expr::UIntLit(..) | Expr::FloatLit(..) | Expr::StringLit(..) | Expr::BoolLit(..) | Expr::NoneLit(..) | Expr::TypeProp { .. } => {}
@@ -342,7 +419,10 @@ impl<'a> Renamer<'a> {
                 }
             }
 
-            Expr::Ident(name, _) => *name = self.value_name(name),
+            Expr::Ident(name, pos) => {
+                self.check_bare_alias(name, pos);
+                *name = self.value_name(name);
+            }
 
             // a lambda's params shadow module-level names inside its body,
             // exactly like a function declaration's do. consistent.
