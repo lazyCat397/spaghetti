@@ -58,6 +58,8 @@ impl<'p, 'v> CallFrame<'p, 'v> {
 
 pub struct Vm<'p> {
     program: &'p Program,
+    /// the argument list of the last library call, kept between calls so a call does not allocate it
+    lib_args: Vec<Value>,
     /// recycled Vecs for call frame locals: a call grabs one (already
     /// allocated) instead of asking the allocator, and gives it back on return.
     pool: Vec<Vec<Value>>,
@@ -176,6 +178,7 @@ impl<'p> Vm<'p> {
         crate::value::install_enum_defs(&program.enum_defs);
         Vm {
             program,
+            lib_args: Vec::with_capacity(4),
             pool: Vec::with_capacity(64),
             globals: vec![Value::Void; program.num_globals],
             trace: Vec::new(),
@@ -976,17 +979,49 @@ impl<'p> Vm<'p> {
                 return Ok(Some(FrameOutcome::Returned(v)));
             }
 
+            // a function of a native binary: its index is past the static libraries. the arguments
+            // go straight from the stack into a fixed array, with no allocation (a binary takes at most 4)
+            OpCode::CallBuiltin { id: spg_typecheck::BuiltinId::Lib(index), argc }
+                if index >= spg_libs::dynamic::base() =>
+            {
+                let mut ints = [0i64; 4];
+                for slot in ints[..argc].iter_mut().rev() {
+                    *slot = match frame.pop()? {
+                        Value::Int(n) => n,
+                        other => return Err(RuntimeError::TypeMismatch { expected: "int", found: other.type_name() }),
+                    };
+                }
+                match spg_libs::dynamic::call(index, &ints[..argc]) {
+                    Some(Ok(n)) => frame.push(Value::Int(n)),
+                    Some(Err(reason)) => return Err(RuntimeError::Process { function: "native", reason }),
+                    None => return Err(RuntimeError::Process { function: "lib", reason: format!("internal: no library function #{index}") }),
+                }
+            }
             // a function of a native library (ps, http, ...): the library does the work on plain values
             OpCode::CallBuiltin { id: spg_typecheck::BuiltinId::Lib(index), argc } if index != sleep_index() => {
-                let mut args: Vec<Value> = (0..argc).map(|_| frame.pop()).collect::<Result<_, _>>()?;
+                let mut args = std::mem::take(&mut self.lib_args);
+                args.clear();
+                for _ in 0..argc {
+                    match frame.pop() {
+                        Ok(v) => args.push(v),
+                        Err(e) => {
+                            self.lib_args = args;
+                            return Err(e);
+                        }
+                    }
+                }
                 args.reverse();
                 // the script that made the call: relative paths in a library start at its folder
                 let loc = frame.chunk.locs.get(frame.ip.saturating_sub(1)).cloned().unwrap_or_default();
-                let value = crate::libs::call(self.program, index, args, &mut self.handlers, loc.file.as_deref(), loc.line)?;
+                let answer = crate::libs::call(self.program, index, &mut args, &mut self.handlers, loc.file.as_deref(), loc.line);
+                self.lib_args = args;
+                let value = answer?;
                 // the library may have asked for handlers to run: they run before the value goes on
-                for (id, args) in spg_libs::take_handlers() {
-                    let args = args.into_iter().map(|a| crate::libs::from_handler_arg(self.program, a)).collect::<Result<Vec<_>, _>>()?;
-                    self.run_handler(id, args, frame.value_stack)?;
+                if spg_libs::handlers_pending() {
+                    for (id, args) in spg_libs::take_handlers() {
+                        let args = args.into_iter().map(|a| crate::libs::from_handler_arg(self.program, a)).collect::<Result<Vec<_>, _>>()?;
+                        self.run_handler(id, args, frame.value_stack)?;
+                    }
                 }
                 frame.push(value);
             }

@@ -604,6 +604,11 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
         let (params, return_type) = parse_sig(f.sig);
         add(&format!("@{}.{}", module.name, f.name), BuiltinSig { id: BuiltinId::Lib(index), params, return_type });
     }
+    // functions of native binaries brought in with `use`: registered while the program resolves
+    for (index, module, name, sig) in spg_libs::dynamic::entries() {
+        let (params, return_type) = parse_sig(&sig);
+        add(&format!("@{}.{}", module, name), BuiltinSig { id: BuiltinId::Lib(index), params, return_type });
+    }
     add("@sys.readLine", BuiltinSig { id: BuiltinId::SysReadLine, params: vec![], return_type: s.clone() });
     add("@sys.readAll", BuiltinSig { id: BuiltinId::SysReadAll, params: vec![], return_type: s.clone() });
 

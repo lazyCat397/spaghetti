@@ -8,3 +8,4 @@ edition.workspace = true
 spg-lexer = { path = "../spg-lexer" }
 spg-libs = { path = "../spg-libs" }
 spg-parser = { path = "../spg-parser" }
+libloading = "0.8"

@@ -20,6 +20,7 @@
 
 pub mod annotate;
 pub mod error;
+pub mod native;
 pub mod rename;
 
 use std::collections::HashMap;
@@ -412,6 +413,10 @@ impl Resolver {
         let mut ambiguous: HashMap<String, ((spg_parser::ast::Pos, String), (spg_parser::ast::Pos, String))> = HashMap::new();
         for stmt in &program.stmts {
             let Stmt::Attach { from, pos, std, alias } = stmt else { continue };
+            // a binary has no names to attach: its functions come in by name, with `use`
+            if !*std && native::is_native_path(from) {
+                return Err(ModuleError::NativeAttach { importer: path.to_path_buf(), path: from.clone(), pos: pos.clone() });
+            }
             // native libraries live in the engine, not in stdlib/. `attach #ps` turns
             // them on (and brings the struct their calls return into the program)
             if *std && spg_lexer::is_install_namespace(from) {
@@ -521,9 +526,64 @@ impl Resolver {
         from: &str,
         pos: &spg_parser::ast::Pos,
     ) -> Result<Vec<(String, Symbol)>, ModuleError> {
+        if native::is_native_path(from) {
+            return self.resolve_native(importer, dir, names, from, pos);
+        }
         let dep_path = self.load_dep(importer, dir, from, pos)?;
         let dep = self.loaded.get(&dep_path).expect("load_module just inserted it");
         self.pick_names(dep, importer, names, from, pos)
+    }
+
+    /// `use (x) from "m.so"`: opens the binary, checks the names asked for against its manifest
+    /// and registers each function with the runtime. the functions take the names `@native<id>.x`,
+    /// which the checker types from the manifest and the VM calls through the registry
+    fn resolve_native(
+        &mut self,
+        importer: &Path,
+        dir: &Path,
+        names: &[String],
+        from: &str,
+        pos: &spg_parser::ast::Pos,
+    ) -> Result<Vec<(String, Symbol)>, ModuleError> {
+        let native_error = |reason: String| ModuleError::NativeLoad {
+            importer: importer.to_path_buf(),
+            path: from.to_string(),
+            pos: pos.clone(),
+            reason,
+        };
+        let full = dir.join(from);
+        // the cache loads a binary once per content: a recompiled one is a new key, so its functions are new
+        let (fingerprint, library) = native::open_cached(&full).map_err(native_error)?;
+        check_native_names(&library.manifest, importer, names, from, pos)?;
+
+        let key = format!("native{:x}", fingerprint);
+        let mut out = Vec::with_capacity(names.len());
+        for name in names {
+            let function = library
+                .manifest
+                .functions
+                .iter()
+                .find(|f| &f.name == name)
+                .expect("checked against the manifest above");
+            if !native::is_int_only(function) {
+                return Err(native_error(format!(
+                    "function '{}' uses types other than int: only int parameters and results are supported for now",
+                    name
+                )));
+            }
+            let address = library.symbol(name).map_err(native_error)?;
+            spg_libs::dynamic::register(
+                &key,
+                name,
+                &native::signature(function),
+                function.params.len(),
+                address as usize,
+                Box::new(library.clone()),
+            )
+            .map_err(native_error)?;
+            out.push((name.clone(), Symbol { mangled: format!("@{}.{}", key, name), exported: true, pos: pos.clone() }));
+        }
+        Ok(out)
     }
 
     /// everything `from` exposes to importers (its exports plus what it
@@ -627,6 +687,27 @@ impl Resolver {
     }
 }
 
+/// every name asked for in `use` must be a function of the binary's manifest
+fn check_native_names(
+    manifest: &native::Manifest,
+    importer: &Path,
+    names: &[String],
+    from: &str,
+    pos: &spg_parser::ast::Pos,
+) -> Result<(), ModuleError> {
+    for name in names {
+        if !manifest.functions.iter().any(|f| &f.name == name) {
+            return Err(ModuleError::UnknownExport {
+                importer: importer.to_path_buf(),
+                module: from.to_string(),
+                name: name.clone(),
+                pos: pos.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// records an `as alias` on a statement. one alias is one file: the second statement
 /// that uses the same alias is an error
 fn note_alias(
@@ -723,5 +804,88 @@ mod verbatim_tests {
         assert_eq!(strip_verbatim(unc.clone()), unc);
         let plain = PathBuf::from("/home/x/a.spg");
         assert_eq!(strip_verbatim(plain.clone()), plain);
+    }
+}
+
+#[cfg(test)]
+mod native_import_tests {
+    use super::*;
+
+    /// writes `main.spg` into a fresh folder and resolves it
+    fn resolve_main(name: &str, source: &str) -> Result<Program, ModuleError> {
+        let dir = std::env::temp_dir().join(format!("spg_native_import_{}_{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = dir.join("main.spg");
+        std::fs::write(&entry, source).unwrap();
+        resolve(&entry)
+    }
+
+    const SOMA_MANIFEST: &str = "abi 1\nfn soma(a: i64, b: i64) -> i64";
+
+    #[test]
+    fn check_accepts_a_name_the_manifest_declares() {
+        let importer = Path::new("main.spg");
+        let pos = spg_parser::ast::Pos { line: 1, col: 1, len: 1, focus: 0, file: None };
+        let manifest = native::parse_manifest(SOMA_MANIFEST).unwrap();
+        assert!(check_native_names(&manifest, importer, &["soma".to_string()], "./m.so", &pos).is_ok());
+    }
+
+    #[test]
+    fn check_refuses_a_name_the_manifest_does_not_declare() {
+        let importer = Path::new("main.spg");
+        let pos = spg_parser::ast::Pos { line: 1, col: 1, len: 1, focus: 0, file: None };
+        let manifest = native::parse_manifest(SOMA_MANIFEST).unwrap();
+        let err = check_native_names(&manifest, importer, &["sub".to_string()], "./m.so", &pos).unwrap_err();
+        assert!(matches!(err, ModuleError::UnknownExport { ref name, .. } if name == "sub"));
+    }
+
+    #[test]
+    fn use_of_a_missing_binary_is_reported() {
+        let err = resolve_main("use_missing", "use (soma) from \"./missing.so\" as mod\n").unwrap_err();
+        assert!(matches!(err, ModuleError::NativeLoad { ref reason, .. } if reason.contains("cannot read the binary")));
+    }
+
+    #[test]
+    fn attach_of_a_binary_is_refused() {
+        let err = resolve_main("attach_refused", "attach \"./m.so\"\n").unwrap_err();
+        assert!(matches!(err, ModuleError::NativeAttach { .. }));
+    }
+
+    #[test]
+    fn attach_of_a_dll_is_refused_too() {
+        let err = resolve_main("attach_dll", "attach \"./m.dll\"\n").unwrap_err();
+        assert!(matches!(err, ModuleError::NativeAttach { .. }));
+    }
+}
+
+#[cfg(test)]
+mod edited_binary_tests {
+    use super::*;
+
+    /// the same process resolves a program twice, with the binary rebuilt in between (as the editor does)
+    #[test]
+    fn an_edited_binary_is_registered_again_in_the_same_process() {
+        let Ok(original) = std::env::var("SPG_TEST_NATIVE_SOMA") else { return };
+        let dir = std::env::temp_dir().join(format!("spg_edited_binary_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let binary = dir.join("libsoma.so");
+        std::fs::copy(&original, &binary).unwrap();
+        let entry = dir.join("main.spg");
+        std::fs::write(&entry, "use (soma) from \"./libsoma.so\" as mod\n").unwrap();
+
+        resolve(&entry).expect("the first build resolves");
+        let before: Vec<String> = spg_libs::dynamic::entries().into_iter().map(|e| e.1).collect();
+
+        let mut bytes = std::fs::read(&binary).unwrap();
+        bytes.extend_from_slice(b"rebuilt");
+        std::fs::write(&binary, &bytes).unwrap();
+        resolve(&entry).expect("the rebuilt binary resolves without a restart");
+
+        let after: Vec<String> = spg_libs::dynamic::entries().into_iter().map(|e| e.1).collect();
+        let new_modules: Vec<&String> = after.iter().filter(|m| !before.contains(m)).collect();
+        assert_eq!(new_modules.len(), 1, "the rebuilt binary gets its own module key: {:?}", after);
+        assert!(new_modules[0].starts_with("native"));
     }
 }

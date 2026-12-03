@@ -13,6 +13,7 @@
 mod chars;
 #[cfg(feature = "crypto")]
 mod crypto;
+pub mod dynamic;
 #[cfg(feature = "csv")]
 mod csvtext;
 mod file;
@@ -217,14 +218,18 @@ pub fn all_functions() -> Vec<(u16, &'static NativeModule, &'static NativeFn)> {
 
 /// the function behind a global index (no allocation: this runs on every library call)
 pub fn function(index: u16) -> Option<(&'static NativeModule, &'static NativeFn)> {
-    let mut left = index as usize;
-    for m in modules().iter().copied() {
-        if left < m.functions.len() {
-            return Some((m, &m.functions[left]));
+    // built once: the VM looks a function up on every call, so a scan over the modules is too slow
+    static TABLE: std::sync::OnceLock<Vec<(&'static NativeModule, &'static NativeFn)>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut out = Vec::new();
+        for m in modules().iter().copied() {
+            for f in m.functions {
+                out.push((m, f));
+            }
         }
-        left -= m.functions.len();
-    }
-    None
+        out
+    });
+    table.get(index as usize).copied()
 }
 
 thread_local! {
@@ -239,6 +244,11 @@ pub fn queue_handler(id: u64, args: Vec<LibValue>) {
 
 /// the handlers queued since the last call, in order, each with its arguments. the VM takes
 /// them after each library call
+/// true when a library has asked for handlers to run. a cheap check, so the VM can skip `take_handlers`
+pub fn handlers_pending() -> bool {
+    HANDLERS.with(|queue| !queue.borrow().is_empty())
+}
+
 pub fn take_handlers() -> Vec<(u64, Vec<LibValue>)> {
     HANDLERS.with(|queue| std::mem::take(&mut *queue.borrow_mut()))
 }

@@ -38,6 +38,12 @@ pub enum ModuleError {
     /// parsing an imported/entry file failed
     Parse { path: PathBuf, message: String, error: spg_parser::ParseError },
 
+    /// `attach "x.so"`: a binary comes in only by name, with `use`
+    NativeAttach { importer: PathBuf, path: String, pos: Pos },
+
+    /// a native binary could not be read, or its manifest is not usable
+    NativeLoad { importer: PathBuf, path: String, pos: Pos, reason: String },
+
     /// `import ... from "x"` where the path has no `.spg` extension.
     /// the extension is mandatory (it's how a file gets told apart from
     /// a directory). never inferred. no guessing.
@@ -119,6 +125,24 @@ impl fmt::Display for ModuleError {
                 f,
                 "'{}' is also the name of a type of library #{} (line {}, column {}): rename it here",
                 name, library, pos.line, pos.col
+            ),
+            ModuleError::NativeAttach { importer, path, pos } => write!(
+                f,
+                "binary \"{}\" cannot be attached: name the functions with `use`, e.g. use (name) from \"{}\" (in '{}' at line {}, column {})",
+                path,
+                path,
+                friendly(importer),
+                pos.line,
+                pos.col
+            ),
+            ModuleError::NativeLoad { importer, path, pos, reason } => write!(
+                f,
+                "cannot use native binary \"{}\": {} (in '{}' at line {}, column {})",
+                path,
+                reason,
+                friendly(importer),
+                pos.line,
+                pos.col
             ),
             ModuleError::MissingExtension { importer, path, pos } if path.is_empty() => write!(
                 f,
@@ -259,7 +283,9 @@ impl ModuleError {
             ModuleError::NativeNameTaken { file, pos, .. } => Located {
                 file: file.clone(), line: pos.line, col: pos.col, message: clean(&full),
             },
-            ModuleError::MissingExtension { importer, pos, .. }
+            ModuleError::NativeAttach { importer, pos, .. }
+            | ModuleError::NativeLoad { importer, pos, .. }
+            | ModuleError::MissingExtension { importer, pos, .. }
             | ModuleError::UnknownExport { importer, pos, .. }
             | ModuleError::ImportedNotReExported { importer, pos, .. }
             | ModuleError::NotExported { importer, pos, .. } => Located {

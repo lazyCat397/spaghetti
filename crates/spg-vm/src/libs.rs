@@ -20,17 +20,19 @@ const MAX_DEPTH: usize = 512;
 pub fn call(
     program: &Program,
     index: u16,
-    args: Vec<Value>,
+    args: &mut Vec<Value>,
     handlers: &mut Vec<Rc<Closure>>,
     caller_file: Option<&str>,
     caller_line: u32,
 ) -> Result<Value, RuntimeError> {
-    let (_, function) = spg_libs::function(index)
-        .ok_or_else(|| RuntimeError::Process { function: "lib", reason: format!("internal: no library function #{index}") })?;
+    // a function of a native binary: its index is past the static libraries
+    let Some((_, function)) = spg_libs::function(index) else {
+        return call_native_binary(index, args);
+    };
     // a function passed straight to the library becomes a handler: the VM keeps the closure and
     // the library keeps its number (see `spg_libs::queue_handler`)
     let args: Vec<LibValue> = args
-        .into_iter()
+        .drain(..)
         .map(|v| match v {
             Value::Func(closure) => {
                 handlers.push(closure);
@@ -75,6 +77,23 @@ fn to_lib(value: Value, depth: usize) -> LibValue {
         // a cell is never seen by user code: its contents are what a value means
         Value::Cell(cell) => to_lib(cell.borrow().clone(), depth),
         Value::Task(_) => LibValue::Opaque("task"),
+    }
+}
+
+/// a call of a native binary's function. `use` checked the signature: every argument and the
+/// result are `int` for now
+fn call_native_binary(index: u16, args: &mut Vec<Value>) -> Result<Value, RuntimeError> {
+    let mut ints = Vec::with_capacity(args.len());
+    for arg in args.drain(..) {
+        match arg {
+            Value::Int(n) => ints.push(n),
+            other => return Err(RuntimeError::TypeMismatch { expected: "int", found: other.type_name() }),
+        }
+    }
+    match spg_libs::dynamic::call(index, &ints) {
+        Some(Ok(n)) => Ok(Value::Int(n)),
+        Some(Err(reason)) => Err(RuntimeError::Process { function: "native", reason }),
+        None => Err(RuntimeError::Process { function: "lib", reason: format!("internal: no library function #{index}") }),
     }
 }
 
