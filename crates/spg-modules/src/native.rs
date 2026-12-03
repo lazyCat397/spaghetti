@@ -1,6 +1,6 @@
 //! Native binaries (`.so` on Linux, `.dll` on Windows) brought in with `use`.
 //!
-//! A binary carries its own manifest, written by `spg_export!` (see native-soma):
+//! A binary carries its own manifest, written by `spg_export!` (see native-sum):
 //! the ABI version and one line per exported function. This module reads that
 //! text. Loading the bytes is a separate step.
 
@@ -276,15 +276,15 @@ impl NativeLibrary {
 mod tests {
     use super::*;
 
-    const SOMA: &str = "abi 1\nfn soma(a: i64, b: i64) -> i64";
+    const SUM: &str = "abi 1\nfn sum(a: i64, b: i64) -> i64";
 
     #[test]
-    fn parses_the_soma_manifest() {
-        let manifest = parse_manifest(SOMA).unwrap();
+    fn parses_the_sum_manifest() {
+        let manifest = parse_manifest(SUM).unwrap();
         assert_eq!(manifest.abi, 1);
         assert_eq!(manifest.functions.len(), 1);
         let f = &manifest.functions[0];
-        assert_eq!(f.name, "soma");
+        assert_eq!(f.name, "sum");
         assert_eq!(f.ret, NativeType::Int);
         assert_eq!(f.params, vec![
             NativeParam { name: "a".into(), ty: NativeType::Int },
@@ -313,12 +313,12 @@ mod tests {
 
     #[test]
     fn rejects_a_manifest_without_the_abi_line() {
-        assert!(parse_manifest("fn soma(a: i64) -> i64").unwrap_err().contains("abi N"));
+        assert!(parse_manifest("fn sum(a: i64) -> i64").unwrap_err().contains("abi N"));
     }
 
     #[test]
     fn rejects_an_abi_version_it_does_not_speak() {
-        let err = parse_manifest("abi 2\nfn soma(a: i64) -> i64").unwrap_err();
+        let err = parse_manifest("abi 2\nfn sum(a: i64) -> i64").unwrap_err();
         assert!(err.contains("ABI version 2 is not supported"));
     }
 
@@ -330,14 +330,14 @@ mod tests {
 
     #[test]
     fn rejects_a_malformed_function_line() {
-        assert!(parse_manifest("abi 1\nsoma(a: i64) -> i64").is_err());
-        assert!(parse_manifest("abi 1\nfn soma(a i64) -> i64").is_err());
-        assert!(parse_manifest("abi 1\nfn soma(a: i64) i64").is_err());
+        assert!(parse_manifest("abi 1\nsum(a: i64) -> i64").is_err());
+        assert!(parse_manifest("abi 1\nfn sum(a i64) -> i64").is_err());
+        assert!(parse_manifest("abi 1\nfn sum(a: i64) i64").is_err());
     }
 
     #[test]
     fn signature_reads_like_the_checker_expects() {
-        let manifest = parse_manifest(SOMA).unwrap();
+        let manifest = parse_manifest(SUM).unwrap();
         assert_eq!(signature(&manifest.functions[0]), "(int, int) -> int");
         assert!(is_int_only(&manifest.functions[0]));
         let floats = parse_manifest("abi 1\nfn half(x: f64) -> f64").unwrap();
@@ -358,24 +358,24 @@ mod tests {
         assert!(err.contains("cannot read the binary"));
     }
 
-    /// needs the test binary built by native-soma: set SPG_TEST_NATIVE_SOMA to its path
-    /// (for example native-soma/target/debug/libnative_soma.so). without it the test does nothing
+    /// needs the test binary built by native-sum: set SPG_TEST_NATIVE_SUM to its path
+    /// (for example native-sum/target/debug/libnative_sum.so). without it the test does nothing
     #[test]
-    fn opens_the_soma_binary_and_calls_it() {
-        let Ok(path) = std::env::var("SPG_TEST_NATIVE_SOMA") else { return };
-        let lib = NativeLibrary::open(std::path::Path::new(&path)).expect("the soma binary opens");
-        assert_eq!(lib.manifest.functions[0].name, "soma");
+    fn opens_the_sum_binary_and_calls_it() {
+        let Ok(path) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
+        let lib = NativeLibrary::open(std::path::Path::new(&path)).expect("the sum binary opens");
+        assert_eq!(lib.manifest.functions[0].name, "sum");
 
-        let address = lib.symbol("soma").expect("soma is exported");
-        // SAFETY: the manifest declares soma(i64, i64) -> i64, the same signature as this cast
-        let soma: extern "C" fn(i64, i64) -> i64 = unsafe { std::mem::transmute(address) };
-        assert_eq!(soma(2, 3), 5);
+        let address = lib.symbol("sum").expect("sum is exported");
+        // SAFETY: the manifest declares sum(i64, i64) -> i64, the same signature as this cast
+        let sum: extern "C" fn(i64, i64) -> i64 = unsafe { std::mem::transmute(address) };
+        assert_eq!(sum(2, 3), 5);
     }
 
     #[test]
     fn symbol_reports_a_name_the_binary_does_not_export() {
-        let Ok(path) = std::env::var("SPG_TEST_NATIVE_SOMA") else { return };
-        let lib = NativeLibrary::open(std::path::Path::new(&path)).expect("the soma binary opens");
+        let Ok(path) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
+        let lib = NativeLibrary::open(std::path::Path::new(&path)).expect("the sum binary opens");
         assert!(lib.symbol("sub").unwrap_err().contains("does not export 'sub'"));
     }
 }
@@ -392,19 +392,19 @@ mod copy_tests {
         dir
     }
 
-    /// needs the test binary built by native-soma: set SPG_TEST_NATIVE_SOMA to its path
-    fn soma_path() -> Option<PathBuf> {
-        std::env::var("SPG_TEST_NATIVE_SOMA").ok().map(PathBuf::from)
+    /// needs the test binary built by native-sum: set SPG_TEST_NATIVE_SUM to its path
+    fn sum_path() -> Option<PathBuf> {
+        std::env::var("SPG_TEST_NATIVE_SUM").ok().map(PathBuf::from)
     }
 
     #[test]
     fn fingerprint_is_the_same_for_the_same_bytes() {
-        assert_eq!(fingerprint(b"soma v1"), fingerprint(b"soma v1"));
+        assert_eq!(fingerprint(b"sum v1"), fingerprint(b"sum v1"));
     }
 
     #[test]
     fn fingerprint_changes_when_one_byte_changes() {
-        assert_ne!(fingerprint(b"soma v1"), fingerprint(b"soma v2"));
+        assert_ne!(fingerprint(b"sum v1"), fingerprint(b"sum v2"));
         assert_ne!(fingerprint(b""), fingerprint(b"\0"));
     }
 
@@ -436,9 +436,9 @@ mod copy_tests {
 
     #[test]
     fn a_recompiled_binary_gets_a_new_fingerprint() {
-        let Some(original) = soma_path() else { return };
+        let Some(original) = sum_path() else { return };
         let dir = scratch("recompiled");
-        let target = dir.join("libsoma.so");
+        let target = dir.join("libsum.so");
         std::fs::copy(&original, &target).unwrap();
         let (first, _) = open_cached(&target).expect("the first build opens");
 
@@ -452,9 +452,9 @@ mod copy_tests {
 
     #[test]
     fn an_unchanged_binary_is_loaded_once() {
-        let Some(original) = soma_path() else { return };
+        let Some(original) = sum_path() else { return };
         let dir = scratch("unchanged");
-        let target = dir.join("libsoma.so");
+        let target = dir.join("libsum.so");
         std::fs::copy(&original, &target).unwrap();
         let (fp1, lib1) = open_cached(&target).unwrap();
         let (fp2, lib2) = open_cached(&target).unwrap();
@@ -464,20 +464,20 @@ mod copy_tests {
 
     #[test]
     fn the_original_file_can_be_replaced_while_it_is_loaded() {
-        let Some(original) = soma_path() else { return };
+        let Some(original) = sum_path() else { return };
         let dir = scratch("replace");
-        let target = dir.join("libsoma.so");
+        let target = dir.join("libsum.so");
         std::fs::copy(&original, &target).unwrap();
         let (_, lib) = open_cached(&target).unwrap();
         // the loaded copy is not the original: the original can be overwritten without touching it
         std::fs::write(&target, b"not a binary anymore").unwrap();
-        assert_eq!(lib.manifest.functions[0].name, "soma");
+        assert_eq!(lib.manifest.functions[0].name, "sum");
     }
 
     #[test]
     fn the_copy_is_removed_when_the_library_is_dropped() {
-        let Some(original) = soma_path() else { return };
-        let lib = NativeLibrary::open(&original).expect("the soma binary opens");
+        let Some(original) = sum_path() else { return };
+        let lib = NativeLibrary::open(&original).expect("the sum binary opens");
         let copy = lib.copy.clone().expect("the library keeps its copy");
         assert!(copy.exists());
         drop(lib);

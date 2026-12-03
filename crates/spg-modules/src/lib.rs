@@ -821,28 +821,28 @@ mod native_import_tests {
         resolve(&entry)
     }
 
-    const SOMA_MANIFEST: &str = "abi 1\nfn soma(a: i64, b: i64) -> i64";
+    const SUM_MANIFEST: &str = "abi 1\nfn sum(a: i64, b: i64) -> i64";
 
     #[test]
     fn check_accepts_a_name_the_manifest_declares() {
         let importer = Path::new("main.spg");
         let pos = spg_parser::ast::Pos { line: 1, col: 1, len: 1, focus: 0, file: None };
-        let manifest = native::parse_manifest(SOMA_MANIFEST).unwrap();
-        assert!(check_native_names(&manifest, importer, &["soma".to_string()], "./m.so", &pos).is_ok());
+        let manifest = native::parse_manifest(SUM_MANIFEST).unwrap();
+        assert!(check_native_names(&manifest, importer, &["sum".to_string()], "./m.so", &pos).is_ok());
     }
 
     #[test]
     fn check_refuses_a_name_the_manifest_does_not_declare() {
         let importer = Path::new("main.spg");
         let pos = spg_parser::ast::Pos { line: 1, col: 1, len: 1, focus: 0, file: None };
-        let manifest = native::parse_manifest(SOMA_MANIFEST).unwrap();
+        let manifest = native::parse_manifest(SUM_MANIFEST).unwrap();
         let err = check_native_names(&manifest, importer, &["sub".to_string()], "./m.so", &pos).unwrap_err();
         assert!(matches!(err, ModuleError::UnknownExport { ref name, .. } if name == "sub"));
     }
 
     #[test]
     fn use_of_a_missing_binary_is_reported() {
-        let err = resolve_main("use_missing", "use (soma) from \"./missing.so\" as mod\n").unwrap_err();
+        let err = resolve_main("use_missing", "use (sum) from \"./missing.so\" as mod\n").unwrap_err();
         assert!(matches!(err, ModuleError::NativeLoad { ref reason, .. } if reason.contains("cannot read the binary")));
     }
 
@@ -866,14 +866,14 @@ mod edited_binary_tests {
     /// the same process resolves a program twice, with the binary rebuilt in between (as the editor does)
     #[test]
     fn an_edited_binary_is_registered_again_in_the_same_process() {
-        let Ok(original) = std::env::var("SPG_TEST_NATIVE_SOMA") else { return };
+        let Ok(original) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
         let dir = std::env::temp_dir().join(format!("spg_edited_binary_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let binary = dir.join("libsoma.so");
+        let binary = dir.join("libsum.so");
         std::fs::copy(&original, &binary).unwrap();
         let entry = dir.join("main.spg");
-        std::fs::write(&entry, "use (soma) from \"./libsoma.so\" as mod\n").unwrap();
+        std::fs::write(&entry, "use (sum) from \"./libsum.so\" as mod\n").unwrap();
 
         resolve(&entry).expect("the first build resolves");
         let before: Vec<String> = spg_libs::dynamic::entries().into_iter().map(|e| e.1).collect();
