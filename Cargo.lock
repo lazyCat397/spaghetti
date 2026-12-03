@@ -1624,6 +1624,7 @@ dependencies = [
 name = "spg-modules"
 version = "1.0.0"
 dependencies = [
+ "libloading",
  "spg-lexer",
  "spg-libs",
  "spg-parser",
