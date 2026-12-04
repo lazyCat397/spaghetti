@@ -8,7 +8,7 @@ These fixes are in the correction set after 1.0.0 and will come in the next rele
 
 **Narrowing through a struct field.** With 1.0.0, the checker stopped with `type Node? has no fields` when an optional was narrowed through a struct field. The checker now follows the same path it uses for variables, so the check in chapter 7 works on `n.next` directly. The checker forgets what it knows about the field after an assignment to it or a call to a user function, so the check is repeated in those cases. With 1.0.0, copy the field into a local variable and test the local, which is what chapter 7 recommended:
 
-```javascript
+```typescript
 let nxt = n.next
 
 if (nxt != none) {

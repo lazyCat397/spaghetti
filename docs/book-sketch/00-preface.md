@@ -28,7 +28,7 @@ The standard library already follows the same pattern, with names such as `readL
 
 Here is a short program that uses all three:
 
-```javascript
+```typescript
 const MAX_LIVES: int = 3
 
 struct PlayerState { lives: int }

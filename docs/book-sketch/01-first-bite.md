@@ -6,7 +6,7 @@ This chapter runs your first program, declares a few variables, and reads your f
 
 Create a file named `hello.spg` with one line:
 
-```javascript
+```typescript
 print("Hello, Spaghetti!")
 ```
 
@@ -30,7 +30,7 @@ Hello, Spaghetti!
 
 A `let` names a value that can change. A `const` names a value that cannot. Copy this into a file called `score.spg`:
 
-```javascript
+```typescript
 let score = 10
 const name: string = "Spaghetti"
 score += 5
@@ -51,7 +51,7 @@ The first is that `score` has no type written next to it. Spaghetti works out th
 
 Now make a small mistake on purpose. Change the file to this:
 
-```javascript
+```typescript
 const c: int = 1
 c = 2
 ```

@@ -6,7 +6,7 @@ Chapter 2 introduced arrays. This chapter covers what you do with them, adds map
 
 An array keeps its values in order, and you read and write an element by its position, starting from zero:
 
-```javascript
+```typescript
 let numbers = [10, 20, 30]
 numbers[1] = 25
 @array.push(numbers, 40)
@@ -30,7 +30,7 @@ The most useful ones are:
 
 You can also test membership with `in`, which reads better in a condition. This example continues from the array above:
 
-```javascript
+```typescript
 print(30 in numbers)
 ```
 
@@ -44,7 +44,7 @@ true
 
 Three built-ins take a function and apply it to every element. They are the functional tools of the language: `map` transforms each value, `filter` keeps the values that pass a test, and `reduce` combines them into one result.
 
-```javascript
+```typescript
 let nums = [1, 2, 3, 4]
 
 let doubled = @array.map(nums, fn(x: int) -> int { return x * 2 })
@@ -68,7 +68,7 @@ These functions apply to any array, and the function you pass is an ordinary lam
 
 A map stores values by a key. Its type is written `map<K, V>`, where `K` is the type of the key and `V` is the type of the value:
 
-```javascript
+```typescript
 let ages: map<string, int> = ["Ana": 30, "Bruno": 25]
 
 ages["Carla"] = 41
@@ -88,7 +88,7 @@ Read a value with the key in brackets, and write one the same way. Writing to a 
 
 If a key might be missing, `@map.get` takes a fallback value to use instead. This example continues from the map above, so `ages` is still declared:
 
-```javascript
+```typescript
 print(@map.get(ages, "Dani", 0))
 ```
 
@@ -102,7 +102,7 @@ To add a key without brackets, use `@map.set(m, key, value)`. To remove one, use
 
 A `for` loop over a map gives the key and the value, in the order the keys were added:
 
-```javascript
+```typescript
 for (name, age in ages) {
     print(name, age)
 }
@@ -122,7 +122,7 @@ The loop variables go in parentheses, key first, then value, and the `for` requi
 
 Arrays, maps and structs are not copied when you assign them. A second name points to the same collection:
 
-```javascript
+```typescript
 let original = [1, 2, 3]
 let alias = original
 
@@ -140,7 +140,7 @@ The output is:
 
 When you want an independent copy, call `.copy()`:
 
-```javascript
+```typescript
 let original = [1, 2, 3]
 let independent = original.copy()
 
@@ -160,7 +160,7 @@ The output is:
 
 A `const` works differently from a `let`. When you declare a `const` with a collection, Spaghetti copies the whole value and freezes it, so it cannot be changed through that name:
 
-```javascript
+```typescript
 const palette = [1, 2, 3]
 print(palette[0])
 
@@ -181,7 +181,7 @@ This matters in two situations. A value taken out of a `const` also stays frozen
 
 1. The program is:
 
-```javascript
+```typescript
 let scores = [60, 85, 72, 91]
 let high = @array.filter(scores, fn(s: int) -> bool { return s >= 70 })
 
@@ -194,7 +194,7 @@ The output is `85`, `72` and `91`, one per line.
 
 2. The program is:
 
-```javascript
+```typescript
 let stock: map<string, int> = ["apple": 5, "pear": 0]
 stock["fig"] = 3
 print(@map.get(stock, "kiwi", 0))

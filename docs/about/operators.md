@@ -30,7 +30,7 @@ looser than `+` and `-`, so `1 << n + 1` means `1 << (n + 1)`.
 `i32`, `u8`, `u16`, `u32`, `u64`). Both sides must have the same type. A
 literal takes the type of the other side, as it does in arithmetic:
 
-```javascript
+```typescript
 let flags: u8 = 0b1010_0000
 print(flags & 0xF0)   // 160
 print(flags | 0x0F)   // 175
@@ -39,7 +39,7 @@ print(flags ^ 0xFF)   // 95
 
 `~` flips every bit of its operand, inside the width of its type:
 
-```javascript
+```typescript
 let b: u8 = 160
 print(~b)             // 95
 let n: i8 = -128
@@ -59,7 +59,7 @@ the left side. The right side (the count) can be any integer type.
   On `u64` it is logical: zeros fill in. The narrower unsigned types are never
   negative, so they behave the same either way.
 
-```javascript
+```typescript
 let c: i8 = 1
 print(c << 7)         // -128
 print(c << 8)         // 1
@@ -70,7 +70,7 @@ A count outside `0` to the width of the type is taken modulo that width:
 `1 << 64` on an `int` is `1`, and `1 << -1` is `1 << 63`. Under `#> strict`,
 such a count is a runtime error instead:
 
-```javascript
+```typescript
 #> strict
 let n = 64
 print(1 << n)         // error: shift by 64 in int: the count must be 0..64
@@ -89,7 +89,7 @@ takes the type: `let x: u64 = 1 << n` with a `u8` variable `n` is still a
 Each bitwise operator has a compound form, which works on variables, fields
 and array elements as the other compound operators do:
 
-```javascript
+```typescript
 let f = 12
 f &= 10      // 8
 f |= 1       // 9

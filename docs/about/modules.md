@@ -6,7 +6,7 @@ A Spaghetti program can be split across several files. One file can use the func
 
 A file keeps everything private by default. Put `public` in front of a declaration to share it:
 
-```javascript
+```typescript
 // mathlib.spg
 public fn square(x: int) -> int {
     return x * x
@@ -34,7 +34,7 @@ The fields of a struct need `public` too. Without it, another file cannot read t
 
 Use `use` with the names you want. The names always go in parentheses. The path is relative to the file that does the `use`, and it always ends in `.spg`:
 
-```javascript
+```typescript
 // main.spg
 use (square, Vec) from "./mathlib.spg"
 
@@ -46,13 +46,13 @@ print(v.x + v.y)     // 3
 
 You can use names from a file in a subfolder:
 
-```javascript
+```typescript
 use (shout) from "./utils/text.spg"
 ```
 
 The path can also come first. `from "./mathlib.spg" use (square, Vec)` means exactly the same as the line above:
 
-```javascript
+```typescript
 from "./mathlib.spg" use (square, Vec)
 ```
 
@@ -60,7 +60,7 @@ Only named lists exist. You list each name you want. There is no `use *` and no 
 
 Using a private name is an error:
 
-```javascript
+```typescript
 use (useHelper) from "./mathlib.spg"
 print(helper())
 // undefined function 'helper'
@@ -70,14 +70,14 @@ print(helper())
 
 Asking for a name the file does not declare is also an error:
 
-```javascript
+```typescript
 use (nope) from "./mathlib.spg"
 // module "./mathlib.spg" has no declaration named 'nope'
 ```
 
 The path must end in `.spg`:
 
-```javascript
+```typescript
 use (square) from "./mathlib"
 // module path "./mathlib" must end in '.spg'
 ```
@@ -86,7 +86,7 @@ use (square) from "./mathlib"
 
 Using a name does not share it. If `main.spg` uses `square` from `mathlib.spg`, another file that uses names from `main.spg` will not find `square` there. To pass a name on, write a `public ... from` line:
 
-```javascript
+```typescript
 // facade.spg
 public (square, version) from "./mathlib.spg"
 public (shout) from "./utils/text.spg"
@@ -94,7 +94,7 @@ public (shout) from "./utils/text.spg"
 
 Now another file can take the names from the facade, and it does not need to know where each one comes from:
 
-```javascript
+```typescript
 // app.spg
 use (square, version, shout) from "./facade.spg"
 
@@ -103,12 +103,12 @@ print(square(3), version, shout("hi"))   // 9 1.0 HI!
 
 If you take a name from a file that only uses it, the compiler points you to the fix:
 
-```javascript
+```typescript
 // fac2.spg
 use (square) from "./mathlib.spg"
 ```
 
-```javascript
+```typescript
 // another file
 use (square) from "./fac2.spg"
 // 'square' is only used by module "./fac2.spg", not exported from it
@@ -119,7 +119,7 @@ use (square) from "./fac2.spg"
 
 `use` lists names one by one. For a file with many public names, `attach` brings in all of them at once:
 
-```javascript
+```typescript
 attach "./mathlib.spg"
 
 print(square(4), version)   // 16 1.0
@@ -138,7 +138,7 @@ When names clash, the rules are:
 
 1. A name declared in the file itself wins over anything it attaches or uses:
 
-```javascript
+```typescript
 attach "./mathlib.spg"
 
 fn square(x: int) -> int { return 100 }
@@ -148,7 +148,7 @@ print(square(2))   // 100, the local one
 
 2. An explicit `use (name)` wins over `attach`:
 
-```javascript
+```typescript
 attach "./mathlib.spg"
 attach "./other.spg"
 
@@ -159,7 +159,7 @@ print(square(2))   // from mathlib, picked by the use
 
 3. Attaching the same file twice causes no conflict:
 
-```javascript
+```typescript
 attach "./mathlib.spg"
 attach "./mathlib.spg"
 
@@ -168,7 +168,7 @@ print(square(6))   // 36
 
 4. Two attaches that bring the same name from different files are only an error if the name is used. Here `square` comes from two files and is used, so the compiler stops and tells you to resolve it with a `use`:
 
-```javascript
+```typescript
 attach "./mathlib.spg"
 attach "./amb1.spg"
 
@@ -183,7 +183,7 @@ If `square` were never used, the program would still run.
 
 A name can come from a `use` or from a `attach`, but not from a local declaration as well:
 
-```javascript
+```typescript
 use (square) from "./mathlib.spg"
 fn square(x: int) -> int { return 100 }
 // 'square' conflicts with a local declaration
@@ -191,7 +191,7 @@ fn square(x: int) -> int { return 100 }
 
 Using the same name twice from `use` is also an error:
 
-```javascript
+```typescript
 use (square) from "./mathlib.spg"
 use (square) from "./facade.spg"
 // 'square' is imported more than once
@@ -199,7 +199,7 @@ use (square) from "./facade.spg"
 
 `attach` needs the file path with `.spg` too:
 
-```javascript
+```typescript
 attach "./mathlib"
 // module path "./mathlib" must end in '.spg'
 ```
@@ -208,7 +208,7 @@ attach "./mathlib"
 
 `attach` and `use` can also give the file a name with `as`. The names then come in under that name and a dot, and none of them enter the file's own scope:
 
-```javascript
+```typescript
 attach "./mathlib.spg" as m
 
 print(m.square(4))     // 16
@@ -221,7 +221,7 @@ print(m.tool.shown(3)) // 30
 
 With `use`, only the listed names come in:
 
-```javascript
+```typescript
 use (square, Vec) from "./mathlib.spg" as m
 
 print(m.square(5))     // 25
@@ -232,7 +232,7 @@ The path can come first, as in the plain form: `from "./mathlib.spg" use (square
 
 Types go through the alias as well:
 
-```javascript
+```typescript
 from "./mathlib.spg" use (Vec) as m
 
 fn length2(v: m.Vec) -> int {
@@ -256,14 +256,14 @@ The rules:
 
 If two files use each other, directly or through a chain, the compiler stops and shows the whole loop:
 
-```javascript
+```typescript
 // ca.spg
 use (pb) from "./cb.spg"
 
 public fn pa() -> int { return pb() }
 ```
 
-```javascript
+```typescript
 // cb.spg
 use (pa) from "./ca.spg"
 
@@ -280,7 +280,7 @@ Move the shared part into a third file that neither of them depends on.
 
 Types work the same as in one file. A struct or enum from another file can be used as a parameter, a return value, a field, or inside an array:
 
-```javascript
+```typescript
 use (Vec, Dir) from "./mathlib.spg"
 
 fn length2(v: Vec) -> int {

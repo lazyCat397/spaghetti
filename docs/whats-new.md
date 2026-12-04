@@ -7,7 +7,7 @@ example. For a full walkthrough of every feature, see `examples/`.
 
 The integer types now have `&`, `|`, `^`, the unary `~`, the shifts `<<` and `>>`, and their compound forms (`&=`, `|=`, `^=`, `<<=`, `>>=`). They work on `int` and on every sized integer type. Shifts keep the width of the left side, and `>>` on `u64` fills with zeros. See `about/operators.md` for the precedence and the rules on shift counts.
 
-```javascript
+```typescript
 let flags: u8 = 0b1010_0000
 print(flags & 0xF0)   // 160
 print(~flags)         // 95
@@ -18,7 +18,7 @@ print(1 << 10)        // 1024
 
 The library functions for `cmd`, `ps`, `http`, `ui`, `file`, `json` and `time` name their parameters, so you can pass them by name, in any order. This includes the methods of `ui` objects, such as `win.rect`, and the functions of `@file` and `@json`. Named arguments work the same way as for your own functions, and a name that the function does not declare is an error that points to it.
 
-```javascript
+```typescript
 attach #cmd
 
 let r = cmd.run(args: ["hello"], program: "echo")
@@ -30,7 +30,7 @@ Calls that pass everything by position still work. The other libraries keep posi
 
 **Breaking: struct fields and methods are private by default.** Before, every field of a struct could be used from another file. Now, a field or method is visible from another file only when it is marked `public`, the same rule namespaces already follow. A struct from another file also needs `public` on the struct itself.
 
-```javascript
+```typescript
 // before: every field was visible
 struct Person {
     name: string,
@@ -48,7 +48,7 @@ Code that read a private field, or built a struct from another file with a priva
 
 **Default values for fields.** A field can have a literal default, written with `=`. The default is used when a literal leaves the field out. See [Default values for fields](about/structs-and-enums.md#default-values-for-fields).
 
-```javascript
+```typescript
 struct Config {
     width: int = 800,
     title: string = "app"
@@ -61,7 +61,7 @@ print(Config { title: "game" }.width)   // 800
 
 **Breaking: lambdas share captured variables.** Before, a lambda copied the variables it read, and it could not assign to them. Now it shares them, and it can assign. Code that relied on the copy will see the new value.
 
-```javascript
+```typescript
 // before: a type error, and show() kept the copy from creation
 // now: the lambda shares the variable
 fn main() -> void {
@@ -91,7 +91,7 @@ Standard library modules (`attach #cmp`) now work in executables built with `spg
 
 `spg fmt --min` writes a compact layout, and `spg fmt --min-nc` writes the same without comments. The program is checked before the file is written, so the compact text is the same program.
 
-```javascript
+```typescript
 let arr = [1, 2, 3]
 print(arr)
 ```
@@ -102,7 +102,7 @@ becomes `let arr=[1,2,3];print(arr)`.
 
 A function can take type parameters, and its body is checked for each type it is called with. A bound says which types are allowed: a union such as `int or float`, or `Numeric`, which is every integer and float type.
 
-```javascript
+```typescript
 fn add<T: Numeric>(n: T) -> T {
     return n + T.from(1)
 }
@@ -116,7 +116,7 @@ Inside a generic, `T.from(1)` converts a literal to `T` exactly. Nothing is conv
 
 A type name that is not a builtin, a struct or an enum of the file is an error where it is written, in a field, a `let`, a parameter or a return type. Before, the mistake only showed up as a confusing mismatch at the value.
 
-```javascript
+```typescript
 struct Caixa {
     v: Foo        // error: unknown type 'Foo'
 }
@@ -126,7 +126,7 @@ struct Caixa {
 
 There are now integer types of several sizes: `i8`, `i16`, `i32`, `u8`, `u16`, `u32` and `u64`. There is also `f32`. `i64` is another name for `int`, and `f64` for `float`. Each sized type checks its range, and the full table, the overflow rules and the conversions are in [Numbers](standard-lib/numbers.md).
 
-```javascript
+```typescript
 let small: i8 = 100
 print(small + 100)               // -56, the result wraps around the range
 let big: u64 = 18446744073709551615
@@ -143,7 +143,7 @@ print(type(small))               // i8
 
 Names in `use` and `public ... from` always go in parentheses, and so does every `for` header. The forms without parentheses are errors now.
 
-```javascript
+```typescript
 use (a, b) from "x.spg"
 from "x.spg" use (a, b)
 public (a, b) from "x.spg"
@@ -159,7 +159,7 @@ for (k in 1..4 step 2) { print(k) }
 
 A namespace groups functions and static values under one name. It has no instances, so it is the right tool for helpers that belong together:
 
-```javascript
+```typescript
 public namespace som {
     let calls;
     fn add(a: int, b: int) -> int {
@@ -177,7 +177,7 @@ Statics are readable from outside, writable only from inside. Inside a file, eve
 
 ## `float::inf`, `float::nan` and `isNaN`
 
-```javascript
+```typescript
 let best = float::inf                // start above every float
 for (v in [3.0, 1.5, 2.0]) {
     if (v < best) {
@@ -199,7 +199,7 @@ JIT too.
 Constants that belong to a type are read with `::`. They are resolved when the
 program is compiled, so they cost nothing at run time.
 
-```javascript
+```typescript
 print(int::max)          // 9223372036854775807
 print(int::min)          // -9223372036854775808
 print(float::max)        // 1.7976931348623157e308
@@ -225,7 +225,7 @@ Completion after `int::` and `float::` lists the properties, with their values.
 
 Methods on `int`, `float`, `bool` and `string` are now declared with `int::methods.add(fn name(...) { ... })` and the like. `me` is the value the method is called on and is always implicit. The old `fn string.shout(s: string)` form is gone: it is now a compile error, with the new form in the message.
 
-```javascript
+```typescript
 string::methods.add(fn shout() -> string {
     return "${me}!"
 })
@@ -242,7 +242,7 @@ print(string::methods)        // the built-in names, then the added ones
 
 ## Destructuring `let`
 
-```javascript
+```typescript
 let (first, second) = [10, 20]
 print(first + second)   // 30
 
@@ -262,7 +262,7 @@ name. An array shorter than the names stops the program with an index error.
 
 ## Number literals
 
-```javascript
+```typescript
 let population = 1_000_000   // underscores between digits
 let mask = 0xFF_00           // hex: 65280
 let flags = 0b1010_0001      // binary: 161
@@ -280,7 +280,7 @@ let small = 2.5e-3           // 0.0025
 A type can be one of several types. Works anywhere a type is written: parameters,
 return values, `let`, struct fields, and `array<...>`.
 
-```javascript
+```typescript
 fn show(value: string or float) {
     print("${value}")
 }
@@ -301,7 +301,7 @@ Returns the type of a value as a string: `int`, `float`, `bool`, `string`,
 `array`, `map`, `fn`, `task`, `none`, or the declared name of a struct or enum.
 For the sized integers and `f32`, it gives their own name: `i8`, `u64`, `f32`.
 
-```javascript
+```typescript
 if (type(value) == "string") {
     print("got text")
 }
@@ -312,7 +312,7 @@ if (type(value) == "string") {
 Array and map literals take the type expected by their context: an annotated
 `let`, an assignment, a `return`, a field, or a named function argument.
 
-```javascript
+```typescript
 let scores: array<int> = [10, 20, 30]
 ```
 
@@ -322,7 +322,7 @@ Errors are specific: `this array's items are int, found string`.
 
 Usable as expressions, prefix or postfix, on variables, indexes, and fields.
 
-```javascript
+```typescript
 let i = 0
 let values = [5, 6, 7]
 let next = values[i++]
@@ -343,7 +343,7 @@ unions, and functions have no zero value. `const` always needs a value.
 
 ## Use and public with parentheses
 
-```javascript
+```typescript
 use (farewell) from "lib/farewell.spg"
 public (greet) from "lib/greet.spg"
 ```
@@ -352,7 +352,7 @@ The keywords changed: `export` is now `public`, `import` is now `use`, and `inst
 
 ## Loops
 
-```javascript
+```typescript
 let names = ["ana", "bia"]
 for (i, name in names) {
     print("${i}: ${name}")
@@ -371,7 +371,7 @@ for (name, age in ages) {
 
 ## Membership: `in`
 
-```javascript
+```typescript
 if (x in list) { }
 if (key in map) { }
 ```

@@ -10,7 +10,7 @@ Spaghetti source files use the `.spg` extension.
 
 ## A taste of Spaghetti
 
-```javascript
+```typescript
 fn double(x: int) -> int {
     return x * 2
 }
@@ -52,7 +52,7 @@ cargo build --release
 
 Your first program can be as simple as:
 
-```javascript
+```typescript
 print("Hello, Spaghetti!")
 ```
 

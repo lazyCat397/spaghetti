@@ -6,7 +6,7 @@ A **struct** groups named fields into one value. An **enum** is a type with a fi
 
 Declare a struct with its fields. Separate fields with commas:
 
-```javascript
+```typescript
 struct Point {
     x: int,
     y: int
@@ -15,14 +15,14 @@ struct Point {
 
 Create one with a struct literal. Every field must be given, and each value must match its type:
 
-```javascript
+```typescript
 let p = Point { x: 3, y: 4 }
 print(p.x)   // 3
 ```
 
 Read and write fields with a dot:
 
-```javascript
+```typescript
 p.x = 10
 p.y += 1
 print(p.x, p.y)   // 10 5
@@ -30,7 +30,7 @@ print(p.x, p.y)   // 10 5
 
 Structs can hold other structs, and you can chain dots as deep as you need:
 
-```javascript
+```typescript
 struct Box {
     point: Point,
     label: string
@@ -47,7 +47,7 @@ print(b.point.x)   // 50
 
 A field can also be optional. Use `none` for a missing link, which is how you build a linked list:
 
-```javascript
+```typescript
 struct Node {
     value: int,
     next: Node?
@@ -60,7 +60,7 @@ let n = Node { value: 1, next: none }
 
 `let { x, y } = point` reads fields by name:
 
-```javascript
+```typescript
 let { x, y } = Point { x: 3, y: 4 }
 print(x * y)            // 12
 ```
@@ -69,7 +69,7 @@ print(x * y)            // 12
 
 A struct value is a reference. Passing it to a function, or assigning it to another variable, does not copy it. Both names point to the same struct:
 
-```javascript
+```typescript
 fn move(q: Point) -> void {
     q.x += 100
 }
@@ -84,7 +84,7 @@ print(p.y)   // 0, `copy` is the same struct as `p`
 
 If you need an independent struct, use `.copy()`:
 
-```javascript
+```typescript
 let other = p.copy()
 ```
 
@@ -92,7 +92,7 @@ let other = p.copy()
 
 `==` and `!=` compare the fields. Two structs with the same field values are equal, even if they are different objects:
 
-```javascript
+```typescript
 let a = Point { x: 1, y: 2 }
 let b = Point { x: 1, y: 2 }
 
@@ -104,7 +104,7 @@ print(a == Point { x: 9, y: 2 })    // false
 
 `print` shows the struct name and its fields:
 
-```javascript
+```typescript
 print(p)   // Point { x: 110, y: 0 }
 ```
 
@@ -112,7 +112,7 @@ print(p)   // Point { x: 110, y: 0 }
 
 Fields and methods are **private by default**. Inside the file that declares a struct, everything is visible. From another file, only what is marked `public` can be used. Put `public` in front of the struct, and in front of each field and method that other files need:
 
-```javascript
+```typescript
 // models.spg
 public struct Person {
     public name: string,
@@ -125,7 +125,7 @@ public struct Person {
 }
 ```
 
-```javascript
+```typescript
 // main.spg
 use (Person) from "./models.spg"
 
@@ -141,7 +141,7 @@ The usual way to create a struct from another file is a literal. It can set only
 
 A literal that names a private field is an error, and so is a private field without a default that is left out. For those cases, write a public associated function next to the struct, and call it:
 
-```javascript
+```typescript
 // models.spg
 public struct Token {
     public kind: string,
@@ -153,7 +153,7 @@ public fn Token.new(kind: string) -> Token {
 }
 ```
 
-```javascript
+```typescript
 // main.spg
 use (Token) from "./models.spg"
 
@@ -167,7 +167,7 @@ The function is the path for logic: a value that is checked, generated or comput
 
 A field can have a default value, written with `=` after its type. It must be a literal: an `int`, `float`, `string` or `bool`. The default is used when a literal leaves that field out, and each value gets its own copy:
 
-```javascript
+```typescript
 struct Config {
     width: int = 800,
     title: string = "app"
@@ -183,7 +183,7 @@ A default must fit its field's type. In a generic struct, the literal must fit t
 
 A method is a function written inside the struct body. Call it with a dot:
 
-```javascript
+```typescript
 struct Counter {
     count: int,
 
@@ -202,7 +202,7 @@ Inside a method, `me` is the struct the method was called on. You do not write `
 
 Methods can take other parameters, and they can return the struct itself:
 
-```javascript
+```typescript
 struct Counter {
     count: int,
 
@@ -224,7 +224,7 @@ print(c.reset().count)   // 0
 
 Methods can build new structs of their own type:
 
-```javascript
+```typescript
 struct Rect {
     w: int,
     h: int,
@@ -249,14 +249,14 @@ Inside the struct body, fields are read as `me.field`. A bare name like `w` does
 
 A field is read without parentheses. A method needs parentheses:
 
-```javascript
+```typescript
 print(r.w)        // field: 2
 print(r.area())   // method: 6
 ```
 
 Calling a field or reading a method without calling it are both errors:
 
-```javascript
+```typescript
 p.x()
 // 'x' is a field of struct 'P', not a method (fields cannot be called)
 
@@ -268,7 +268,7 @@ p.get
 
 A `guard` block runs on every write to the struct's fields. It can refuse a write by throwing, and then the struct goes back to the state it had before the write:
 
-```javascript
+```typescript
 struct Age {
     years: int
 
@@ -292,7 +292,7 @@ print(a.years)   // 5
 
 Inside a guard, `me` is the whole struct, with all its fields. To name one field, put an alias in the header. The alias stands for that field, and it can be written to, so a guard can correct a value as well as refuse it:
 
-```javascript
+```typescript
 struct Score {
     points: int
 
@@ -314,7 +314,7 @@ Several fields can have aliases in the same header: `guard (me.value as v, me.ex
 
 A method needs a value to be called on. An **associated function** belongs to the type itself, so you call it on the type name. Write it at the top level of the file, with the type name before the function name, and leave out `me`:
 
-```javascript
+```typescript
 fn Point.origin() -> Point {
     return Point { x: 0, y: 0 }
 }
@@ -325,7 +325,7 @@ print(o)   // Point { x: 0, y: 0 }
 
 The same works for enums. Associated functions are the closest thing Spaghetti has to static methods:
 
-```javascript
+```typescript
 enum Light { Red, Yellow, Green }
 
 fn Light.first() -> Light {
@@ -339,7 +339,7 @@ print(Light.first())   // Red
 
 A **namespace** groups functions and static values under one name. It has no instances, so there is no `me` and nothing to build. Call its members with the name in front:
 
-```javascript
+```typescript
 public namespace som {
     let calls;                  // a static: starts as int 0, like any `let` without a value
 
@@ -367,7 +367,7 @@ Statics can be read from outside the namespace but not written: `som.calls = 0` 
 
 `public namespace` shares the namespace itself. Its members stay private to the file unless each one is marked `public`, so a helper inside the namespace can be left out of the public API:
 
-```javascript
+```typescript
 public namespace tool {
     let secret;                  // private: other files cannot read it
 
@@ -397,7 +397,7 @@ Limits, for now:
 
 Unknown field:
 
-```javascript
+```typescript
 let p = P { x: 1 }
 print(p.z)
 // struct 'P' has no field 'z'
@@ -405,7 +405,7 @@ print(p.z)
 
 Missing field in the literal:
 
-```javascript
+```typescript
 struct P { x: int, y: int }
 let p = P { x: 1 }
 // struct literal for 'P' is missing field(s): y
@@ -413,7 +413,7 @@ let p = P { x: 1 }
 
 Extra field in the literal:
 
-```javascript
+```typescript
 struct P { x: int }
 let p = P { x: 1, y: 2 }
 // struct 'P' has no field 'y'
@@ -421,7 +421,7 @@ let p = P { x: 1, y: 2 }
 
 Wrong value type:
 
-```javascript
+```typescript
 struct P { x: int }
 let p = P { x: "a" }
 // field 'x' of struct 'P' expects int, found string
@@ -431,7 +431,7 @@ let p = P { x: "a" }
 
 A struct can take type parameters, the same way a function can. Each type used gets its own copy of the struct and its methods, and the compiler checks every copy:
 
-```javascript
+```typescript
 struct Box<T: Numeric> {
     value: T
 
@@ -453,7 +453,7 @@ print(b.get())   // 2.5
 
 An enum lists the options a value can take. Each option is called a variant:
 
-```javascript
+```typescript
 enum Color { Red, Green, Blue }
 
 let c = Color.Green
@@ -462,14 +462,14 @@ print(c)   // Green
 
 Use the enum name, a dot, and the variant. Enums compare with `==` and `!=`, and only with the same enum:
 
-```javascript
+```typescript
 print(c == Color.Green)   // true
 print(c != Color.Red)     // true
 ```
 
 Printing an enum shows the variant name, also inside arrays and structs:
 
-```javascript
+```typescript
 let arr = [Color.Red, Color.Blue]
 print(arr)   // [Red, Blue]
 
@@ -483,7 +483,7 @@ print(l)     // Light { state: Blue }
 
 Enums are their own type. They are not `int`, and you cannot use them as numbers:
 
-```javascript
+```typescript
 print(Color.Red < Color.Green)   // error: operator Lt not supported for Color and Color
 let n: int = Color.Red           // error: declared type is int but value is Color
 ```
@@ -492,7 +492,7 @@ let n: int = Color.Red           // error: declared type is int but value is Col
 
 `when` picks the branch for each variant. An enum with every variant listed does not need an `else`:
 
-```javascript
+```typescript
 fn label(c: Color) -> string {
     when (c) {
         Color.Red {
@@ -516,7 +516,7 @@ If you leave a variant out, add an `else` branch. Without it, the compiler asks 
 
 `for` runs once for each variant, in the order they were declared:
 
-```javascript
+```typescript
 enum Color { Red, Green, Blue }
 
 for (each in Color) {
@@ -531,7 +531,7 @@ for (each in Color) {
 
 A variant can carry a value. Write `= value` after its name:
 
-```javascript
+```typescript
 enum Level { Low, Mid = 10, High }
 
 print(Level.Low.value)    // 0
@@ -543,7 +543,7 @@ Without `=`, a variant takes the previous value plus one. The first one starts a
 
 Values can be `int`, `float`, `string` or `bool`. All variants of the same enum must use the same type:
 
-```javascript
+```typescript
 enum Status { Ok = "ok", Failed = "failed" }
 print(Status.Failed.value)   // failed
 
@@ -553,7 +553,7 @@ print(Ratio.Half.value + Ratio.Full.value)   // 1.5
 
 Read the value with `.value`. It has the type of the enum's values, so `Ratio.Half.value` is a `float`. You can also loop and read the value:
 
-```javascript
+```typescript
 enum Level { Low, Mid = 10 }
 
 let total = 0
@@ -567,7 +567,7 @@ print(total)   // 10
 
 Comparing two enums compares the variant, not the value:
 
-```javascript
+```typescript
 enum Ns { one = 1, two = 2, three = 2 }
 
 print(Ns.two == Ns.three)               // false, different variants
@@ -578,7 +578,7 @@ print(Ns.two.value == Ns.three.value)   // true, same value
 
 Unknown variant. The error lists the valid ones:
 
-```javascript
+```typescript
 enum Color { Red, Green }
 let c = Color.Blue
 // enum 'Color' has no variant 'Blue' (variants: Red, Green)
@@ -586,35 +586,35 @@ let c = Color.Blue
 
 Repeated variant name:
 
-```javascript
+```typescript
 enum Color { Red, Red }
 // enum 'Color' already has a variant named 'Red'
 ```
 
 An enum with no variants:
 
-```javascript
+```typescript
 enum Color { }
 // enum 'Color' needs at least one variant
 ```
 
 Mixing value types:
 
-```javascript
+```typescript
 enum Plain { A, B = "x" }
 // enum 'Plain': variant 'B' has a string value but the earlier variants are int
 ```
 
 The enum name on its own is not a value:
 
-```javascript
+```typescript
 let x = Color
 // 'Color' is an enum, not a value; pick a variant ('Color.<Variant>') or loop over it ('for (x in Color)')
 ```
 
 Enums have no methods, but they can have associated functions. Calling a method on an enum value is an error:
 
-```javascript
+```typescript
 let c = Color.Red
 print(c.len())
 // type Color has no methods (cannot call '.len()' on it)

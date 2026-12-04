@@ -14,14 +14,14 @@ A runtime error or a thrown error stops the program, unless a `try` catches it. 
 
 Source errors look like this:
 
-```javascript
+```typescript
 let x: int = "a"
 // type error in main.spg at line 1, column 1: declared type is int but value is string
 ```
 
 Runtime errors look like this:
 
-```javascript
+```typescript
 print(10 / 0)
 // runtime error: division by zero
 //   at <main> (main.spg:1)
@@ -31,7 +31,7 @@ print(10 / 0)
 
 `throw` raises an error with a message. The message must be a `string`:
 
-```javascript
+```typescript
 fn check(n: int) -> int {
     if (n < 0) {
         throw "negative: " + @into.string(n)
@@ -43,14 +43,14 @@ fn check(n: int) -> int {
 
 Throwing anything other than a string is a type error:
 
-```javascript
+```typescript
 throw 5
 // 'throw' takes a string (the message), found int; build one with @into.string(...) or '+'
 ```
 
 A `throw` that nobody catches stops the program:
 
-```javascript
+```typescript
 throw "boom"
 // runtime error: unhandled exception: boom
 //   at <main> (main.spg:1)
@@ -60,7 +60,7 @@ throw "boom"
 
 Put the code that might fail inside `try`. Put the reaction inside `catch`. The name in parentheses holds the message as a `string`:
 
-```javascript
+```typescript
 try {
     print(check(4))
     print(check(-1))
@@ -79,7 +79,7 @@ When the error happens, the rest of the `try` block is skipped. The program cont
 
 A `throw` inside a function is caught by the `try` of the code that called it, no matter how many calls are in between. The error can also happen in the middle of an expression, and the expression is skipped:
 
-```javascript
+```typescript
 let x = 0
 
 try {
@@ -97,7 +97,7 @@ print(x)   // -1
 
 Inside `catch`, you can throw again. The new error goes to the next outer `try`:
 
-```javascript
+```typescript
 try {
     try {
         throw "inner"
@@ -113,7 +113,7 @@ try {
 
 `break` and `continue` work inside `try`. Leaving a `try` this way is safe, and any later `throw` is caught by the right handler:
 
-```javascript
+```typescript
 let i = 0
 
 while (i < 5) {
@@ -136,7 +136,7 @@ print(i)   // 4
 
 `return` inside `try` also works as expected:
 
-```javascript
+```typescript
 fn f() -> int {
     try {
         return 1
@@ -152,7 +152,7 @@ print(f())   // 1
 
 Runtime errors can be caught the same way as thrown ones. The message says what happened:
 
-```javascript
+```typescript
 try {
     print(10 / 0)
 } catch (e) {
@@ -178,7 +178,7 @@ try {
 
 A few errors cannot be caught. `@sys.exit` ends the program even inside `try`:
 
-```javascript
+```typescript
 try {
     @sys.exit(4)
 } catch (e) {
@@ -201,7 +201,7 @@ Spaghetti has no `finally` block. If you need code to run after a `try`, put it 
 
 A runtime error that is not caught prints a stack trace. It lists the functions that were running when the error happened, from the innermost to the outermost:
 
-```javascript
+```typescript
 fn divide(a: int, b: int) -> int {
     return a / b
 }
@@ -241,7 +241,7 @@ Traces show the line of the statement, not the exact column.
 
 A function that calls itself forever stops with a stack overflow error, after 100,000 nested calls:
 
-```javascript
+```typescript
 fn down(n: int) -> int {
     return down(n + 1)
 }
@@ -272,7 +272,7 @@ Each directive can appear only once.
 
 `timeout` stops the program if it runs for longer than the number of milliseconds you give:
 
-```javascript
+```typescript
 #> timeout 200
 while (true) {
 }
@@ -292,7 +292,7 @@ A timed-out program exits with code `124`.
 
 1. **Integer overflow.** Normally an `int` wraps around when it goes past its limit. With `strict`, the operation is a runtime error:
 
-```javascript
+```typescript
 #> strict
 let big: int = 9223372036854775807
 print(big + 1)
@@ -303,7 +303,7 @@ This error can be caught with `try`.
 
 2. **Shadowing.** A name that hides a name from an outer scope is an error. This includes a parameter or a local with the same name as a global:
 
-```javascript
+```typescript
 #> strict
 let n = 1
 fn f(n: int) -> int { return n }
@@ -314,7 +314,7 @@ Names that start with `_` are allowed to shadow, so `fn f(_n: int)` is fine.
 
 3. **Unreachable code.** Code after `return`, `break`, `continue` or `throw` in the same block is an error:
 
-```javascript
+```typescript
 #> strict
 fn f() -> int {
     return 1
@@ -327,7 +327,7 @@ fn f() -> int {
 
 This directive turns on the limits for the `ps` and `cmd` libraries. `ps.run` and `cmd.run` are off, and `ps.runFile` only accepts a `.ps1` file inside the folder of the script. Use it in a file that runs code you did not write. See [overview.md](../libraries/overview.md#safe-mode) for the details.
 
-```javascript
+```typescript
 #> safe-party
 attach #ps
 
@@ -340,7 +340,7 @@ Whoever runs a file can also turn the limits on with `spg run --safe-party`, wit
 
 An unknown directive is an error. If the name is close to a real one, the message suggests it:
 
-```javascript
+```typescript
 #> strct
 // unknown directive '#> strct' at line 1, column 1, did you mean '#> strict'?
 ```
@@ -349,7 +349,7 @@ Because the directive is not recognized, the message uses the plain tone.
 
 A directive after code is an error:
 
-```javascript
+```typescript
 print(1)
 #> strict
 // '#>' directive after code at line 2, column 1; directives must come before any code
@@ -357,7 +357,7 @@ print(1)
 
 A repeated directive is an error:
 
-```javascript
+```typescript
 #> strict
 #> strict
 // directive '#> strict' is written twice (duplicate at line 2, column 1)
@@ -365,7 +365,7 @@ A repeated directive is an error:
 
 `timeout` needs a number greater than `0`:
 
-```javascript
+```typescript
 #> timeout 0
 // directive '#> timeout' expects a whole number of milliseconds greater than 0, like `#> timeout 5000` (line 1, column 1)
 ```

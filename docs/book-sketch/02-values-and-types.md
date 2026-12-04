@@ -6,7 +6,7 @@ Every value in Spaghetti has a type, and the type decides what you can do with i
 
 There are two default number types. `int` is a whole number, and `float` is a number with a decimal part. They are separate types, and Spaghetti does not convert one into the other for you.
 
-```javascript
+```typescript
 let a = 1_000_000
 let b = 0xFF
 let c = 0b1010
@@ -24,13 +24,13 @@ Three things are on display here. The underscore in `1_000_000` is a digit separ
 
 The two types never meet by accident. Try this:
 
-```javascript
+```typescript
 let total = 3 + 2.5
 ```
 
 This is a type error. `3` is an `int`, `2.5` is a `float`, and Spaghetti will not decide for you which one to use. You say it yourself with `@into.float`:
 
-```javascript
+```typescript
 let total = @into.float(3) + 2.5
 print(total)
 ```
@@ -45,7 +45,7 @@ The rule is simple, and it saves you from a whole class of bugs. If two values h
 
 Each type also has useful constants, written with `::`. They are read-only:
 
-```javascript
+```typescript
 print(int::max)
 print(int::bits)
 print(float::nan)
@@ -65,7 +65,7 @@ NaN
 
 `int` is 64 bits. When you need a smaller number, or an unsigned one, Spaghetti gives you named types: `i8`, `i16`, `i32`, `u8`, `u16`, `u32` and `u64`. The `i` types are signed, so they can be negative. The `u` types are unsigned, so they start at zero. Each has a fixed range, and the compiler checks literals against it:
 
-```javascript
+```typescript
 let level: u8 = 250
 level += 10
 print(level)
@@ -79,7 +79,7 @@ The output is:
 
 `u8` only holds values from 0 to 255. Adding 10 to 250 gives 260, which does not fit, so the value wraps around to 4. That is the default. If you want overflow to be an error instead, add the strict directive at the top of the file:
 
-```javascript
+```typescript
 #> strict
 let level: u8 = 250
 level += 10
@@ -95,7 +95,7 @@ A `bool` is `true` or `false`. Conditions in `if` and `while` must be `bool`, so
 
 A `string` is text in double quotes. Inside double quotes, `${}` inserts the value of an expression. Inside single quotes, nothing is inserted, and the text stays exactly as written:
 
-```javascript
+```typescript
 let name = "Ana"
 print("Hello, ${name}!")
 print('Hello, ${name}!')
@@ -114,7 +114,7 @@ Use double quotes for most text, and single quotes when the text contains `${` o
 
 An array holds several values of the same type, in order. Write the values in square brackets, and read one with its position, starting from zero:
 
-```javascript
+```typescript
 let fruits = ["apple", "pear", "fig"]
 print(fruits[0])
 print(fruits[2])
@@ -133,7 +133,7 @@ Every element of an array has the same type. The array above is an array of stri
 
 Sometimes a value can legitimately be an `int` or a `string`. You write that with `or` between the types:
 
-```javascript
+```typescript
 let v: int or string = 7
 
 when (type(v)) {
@@ -166,7 +166,7 @@ You cannot do arithmetic on a union without narrowing it first, because the comp
 
 When a value might be missing, write the type with `?`. An optional `int?` is either an `int` or `none`:
 
-```javascript
+```typescript
 let age: int? = 30
 
 if (age == none) {
@@ -209,7 +209,7 @@ A `let` without a value gets a zero value, which depends on its type. An `int` b
 2. Without `#> strict`, 200 + 100 = 300, which wraps to 44 in a `u8`, so the output is `44`. With `#> strict`, the program stops with an error at the addition.
 3. One possible version:
 
-```javascript
+```typescript
 let v: float or bool = true
 
 when (type(v)) {

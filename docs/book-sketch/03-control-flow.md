@@ -6,7 +6,7 @@ Programs make decisions and repeat work. This chapter covers the tools for both:
 
 An `if` tests a `bool`, and the condition goes in parentheses:
 
-```javascript
+```typescript
 let temp = 25
 
 if (temp > 30) {
@@ -28,7 +28,7 @@ warm
 
 An `if` can also produce a value, as long as each branch has braces and gives a result:
 
-```javascript
+```typescript
 let age = 17
 let label = if (age >= 18) { "adult" } else { "minor" }
 print(label)
@@ -46,7 +46,7 @@ Use this form when you want one value out of a choice. Use the statement form wh
 
 When you compare one value against several cases, `when` reads better than a chain of `if`s. It takes a subject, and each arm lists the values it matches:
 
-```javascript
+```typescript
 let day = 6
 
 when (day) {
@@ -67,7 +67,7 @@ An arm can list several values, separated by commas. The `else` arm runs when no
 
 A `while` repeats as long as its condition is true:
 
-```javascript
+```typescript
 let n = 3
 
 while (n > 0) {
@@ -89,7 +89,7 @@ liftoff
 
 The condition is checked before each run of the body. If it starts false, the body never runs. When you need the body to run at least once, use `do`, which checks the condition at the end:
 
-```javascript
+```typescript
 let tries = 0
 
 do {
@@ -109,7 +109,7 @@ The output is:
 
 A `for` walks through a collection. The loop variable goes inside the parentheses, followed by `in`:
 
-```javascript
+```typescript
 let fruits = ["apple", "pear", "fig"]
 
 for (fruit in fruits) {
@@ -138,7 +138,7 @@ In the second loop, the index comes first, then the element. The index is always
 
 A range produces a sequence of numbers without making a list. Two dots, `..`, make a range that stops before its end. Three dots, `...`, make a range that includes its end. Both forms are easy to mix up, so it is worth seeing them side by side:
 
-```javascript
+```typescript
 for (i in 0..3) {
     print(i)
 }
@@ -163,7 +163,7 @@ The first loop goes from 0 up to but not including 3. The second includes 3. Use
 
 A step sets how far the counter moves each time:
 
-```javascript
+```typescript
 for (i in 0..10 step 2) {
     print(i)
 }
@@ -175,7 +175,7 @@ This prints `0`, `2`, `4`, `6` and `8`, each on its own line. The step works wit
 
 `break` leaves the loop right away. `continue` skips to the next run of the body. The following loop prints the odd numbers below 7 and then stops:
 
-```javascript
+```typescript
 for (n in 1...10) {
     if (n % 2 == 0) {
         continue
@@ -201,7 +201,7 @@ When `n` is even, `continue` skips the `print`. When `n` passes 6, `break` ends 
 
 A `throw` stops the current block and sends a value up to the nearest `catch`. In Spaghetti, the value you throw is a `string`, and the `catch` receives that same string:
 
-```javascript
+```typescript
 let age = -1
 
 try {
@@ -232,7 +232,7 @@ Only use `try` and `catch` for errors that the program can recover from. Most of
 
 1. A running total works. The loop adds each number to `total`:
 
-```javascript
+```typescript
 let total = 0
 
 for (i in 1...100) {
@@ -246,7 +246,7 @@ The output is `5050`.
 
 2. An `if` with `continue` is enough:
 
-```javascript
+```typescript
 let grades = [7, 4, 9, 3]
 
 for (g in grades) {
@@ -261,7 +261,7 @@ The output is `7` and `9`.
 
 3. One possible version. Each arm lists its range by value:
 
-```javascript
+```typescript
 for (n in [2, 5, 9]) {
     when (n) {
         1, 2, 3 { print("small") }

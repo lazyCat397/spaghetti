@@ -2,7 +2,7 @@
 
 `ui` opens windows and draws shapes, text and images. It also reads the keyboard and the mouse. A program is a loop: each frame, you read the input, change the objects, and let the window draw.
 
-```javascript
+```typescript
 attach #ui
 
 let win = ui.window("hello", 320, 180)
@@ -24,7 +24,7 @@ The examples in `examples/ui/` cover each feature on this page, and they are a g
 
 ## Windows and colors
 
-```javascript
+```typescript
 let win = ui.window("title", 400, 300)
 win.background = ui.hex("#1e1e28")
 ```
@@ -35,7 +35,7 @@ The window has `width` and `height` fields, which are whole numbers.
 
 Parameters can be given by name, in any order. The names are the ones in the signatures on this page:
 
-```javascript
+```typescript
 let box = win.rect(x: 20.0, y: 20.0, width: 80.0, height: 40.0, color: ui.hex(text: "#ff3300"))
 ```
 
@@ -43,7 +43,7 @@ let box = win.rect(x: 20.0, y: 20.0, width: 80.0, height: 40.0, color: ui.hex(te
 
 A shape is a rectangle, an ellipse, a line or a polygon. Each one is created on the window and returned as an object you can change:
 
-```javascript
+```typescript
 let box = win.rect(20.0, 20.0, 80.0, 40.0, ui.hex("#ff3300"))
 let disc = win.ellipse(120.0, 20.0, 40.0, 40.0, ui.hex("#b388ff"))
 let wire = win.line(10.0, 100.0, 150.0, 90.0, 6.0, ui.hex("#ffd23f"))
@@ -59,7 +59,7 @@ Positions and sizes are in pixels, and they are floats, so write `20.0` and not 
 
 Each shape has fields you can read and write:
 
-```javascript
+```typescript
 box.x = box.x + 2.0
 box.color = ui.rgb(0, 255, 120)
 ```
@@ -80,7 +80,7 @@ box.color = ui.rgb(0, 255, 120)
 
 A rotated shape turns around its pivot. To spin a square around its centre, keep the default pivot and change the rotation each frame:
 
-```javascript
+```typescript
 let spin = win.rect(60.0, 60.0, 80.0, 80.0, ui.hex("#ff3300"))
 
 while (true) {
@@ -101,14 +101,14 @@ Turned, transparent and outlined shapes can look jagged. Set `win.antialias = tr
 
 ## Text
 
-```javascript
+```typescript
 let label = win.label(16.0, 16.0, "Hello", ui.hex("#ffffff"), 16)
 label.text = "Hello again"
 ```
 
 `win.label(x, y, text, color, size)` draws text. `size` is in pixels, from 1 to 512. The bitmap font works without any file. For a nicer font, load a `.ttf` or `.otf` file. The path is relative to the `.spg` file:
 
-```javascript
+```typescript
 label.font = "../assets/fonts/LiberationSans-Regular.ttf"
 ```
 
@@ -126,7 +126,7 @@ Text has these fields:
 
 Use `\n` in the text to start a new line. To color part of a text, wrap it in tags:
 
-```javascript
+```typescript
 win.label(16.0, 20.0, "Life: %{#ff3300}100%{/} of 100", ui.hex("#ffffff"), 16)
 ```
 
@@ -136,7 +136,7 @@ To measure a text before drawing it, use `ui.textWidth(text, size, spacing)` and
 
 ## Images
 
-```javascript
+```typescript
 let sprite = win.image(20.0, 100.0, "../assets/images/sprite.png", 32, 32)
 sprite.x = sprite.x + 1.0
 sprite.visible = false
@@ -148,7 +148,7 @@ Images have `x`, `y`, `width`, `height` and `visible` fields, and `kill()` remov
 
 ## Keyboard and mouse
 
-```javascript
+```typescript
 if (win.isDown(Key.Right)) { box.x = box.x + 200.0 * dt }
 if (win.wasPressed(Key.Space)) { box.color = ui.rgb(0, 255, 120) }
 ```
@@ -162,7 +162,7 @@ Keys are in the `Key` enum, such as `Key.Space`, `Key.Left` and `Key.C`. The edi
 
 The mouse is read through the window:
 
-```javascript
+```typescript
 if (win.mouseDown(Mouse.Left) && win.mouseInside) {
     print(win.mouseX, win.mouseY)
 }
@@ -178,7 +178,7 @@ A very short tap that lasts less than one frame can be missed. This is a known l
 
 Two complete programs live in `examples/ui/`. Run them from a terminal:
 
-```javascript
+```typescript
 spg examples/ui/clock/main.spg
 spg examples/ui/shooter/main.spg
 ```

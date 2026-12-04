@@ -8,7 +8,7 @@ The messages in this chapter are the real output of the `spg` 1.0.0 binary, not 
 
 The most common error is one the checker finds before the program runs. Here is one, from a name that was never declared:
 
-```javascript
+```typescript
 print(missing + 1)
 ```
 
@@ -34,7 +34,7 @@ The most useful habit is to read the marker first. It tells you what the checker
 
 A type error means a value has a type the code does not accept. This is the error you will meet most often as you write Spaghetti. Here a variable declared as an `int` receives a `float`:
 
-```javascript
+```typescript
 let total: int = 3.5
 print(total)
 ```
@@ -57,7 +57,7 @@ The checker does not convert `3.5` for you. It offers two fixes, which are the t
 
 Function calls get the same care. If a function declares a parameter as `int`, passing a `string` is an error, and so is passing the wrong number of arguments. In this call, `add` needs two arguments and receives one:
 
-```javascript
+```typescript
 fn add(a: int, b: int) -> int {
     return a + b
 }
@@ -85,7 +85,7 @@ Notice the second `help` line. It mentions default values from chapter 4, which 
 
 Some problems only show up when the program runs, because they depend on values the checker cannot know in advance. An index outside an array is one of them:
 
-```javascript
+```typescript
 let a = [1, 2, 3]
 print(a[10])
 ```
@@ -108,7 +108,7 @@ This message has the same layout as the checker's, with one addition at the bott
 
 Division by zero works the same way:
 
-```javascript
+```typescript
 let d = 10 / 0
 print(d)
 ```
@@ -131,7 +131,7 @@ error[E0301]: division by zero
 
 The `throw` you met in chapter 3 is your own error. If nothing catches it, the program stops and prints it. Here nothing catches the `throw`:
 
-```javascript
+```typescript
 print(1)
 throw "boom"
 ```
@@ -151,7 +151,7 @@ error[E0300]: unhandled exception: boom
 
 The `1` comes first, because the program ran until the `throw`. The message then says that the exception was not handled, and shows the text you threw. A `throw` is for conditions the program cannot continue from, or that a caller can handle. Here is the same kind of check handled by a `catch`:
 
-```javascript
+```typescript
 fn checkAge(age: int) -> int {
     if (age < 0) {
         throw "age cannot be negative"
@@ -178,7 +178,7 @@ The `throw` leaves `checkAge` at once, and the `catch` runs with `e` set to the 
 
 Some errors mean the text is not a valid program at all. The checker stops before it can even talk about types. An unclosed string is one:
 
-```javascript
+```typescript
 print("unclosed
 ```
 
@@ -196,7 +196,7 @@ error[E0202]: string is never closed
 
 A statement that ends too early is another:
 
-```javascript
+```typescript
 let x = 5 +
 ```
 
@@ -233,7 +233,7 @@ Use `spg check file.spg` to see the errors without running the program, as chapt
 
 3. The `catch` block is the one from the section above, with the text changed:
 
-```javascript
+```typescript
 fn checkAge(age: int) -> int {
     if (age < 0) {
         throw "age cannot be negative"

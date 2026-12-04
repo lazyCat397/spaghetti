@@ -8,7 +8,7 @@ This page covers the `spg` command in more detail, the backend that runs your pr
 
 ### Commands
 
-```javascript
+```typescript
 spg run hello.spg          // run a program (same as: spg hello.spg)
 spg check hello.spg        // check types, do not run
 spg fmt hello.spg          // format the file in place
@@ -23,7 +23,7 @@ spg fmt --min hello.spg    // format in the compact layout (see below)
 
 `spg fmt --min` writes the file in a compact layout: no indentation, no blank lines, no spaces that are not needed, and a `;` where a line used to end. The comments stay. `spg fmt --min-nc` does the same and removes the comments too. Before writing, the formatter checks that the tokens, the comments and the parsed program are the same as before. The standard `spg fmt` layout does not change: running it on a compact file expands it again.
 
-```javascript
+```typescript
 let ex = 2
 if (ex == 2) {
    print(true)
@@ -34,7 +34,7 @@ if (ex == 2) {
 
 becomes:
 
-```javascript
+```typescript
 let ex=2;if(ex==2){print(true)}else{print(false)}
 ```
 
@@ -51,7 +51,7 @@ let ex=2;if(ex==2){print(true)}else{print(false)}
 
 `--time` is useful for measuring a change. The time it prints does not include starting the program, so for a short program it shows only a fraction of a millisecond.
 
-```javascript
+```typescript
 spg --time hello.spg
 ```
 
@@ -65,7 +65,7 @@ The JIT covers integers, floats, booleans, strings, arrays, structs and output. 
 
 To run everything in the VM, add `--no-jit`:
 
-```javascript
+```typescript
 spg --no-jit hello.spg
 ```
 
@@ -75,7 +75,7 @@ You rarely need this flag. It is useful when you want to rule out the JIT as the
 
 `spg build` produces one executable file. The file contains the Spaghetti runtime and your source code, so the person who runs it does not need Spaghetti installed:
 
-```javascript
+```typescript
 spg build hello.spg -o hello
 ```
 
@@ -83,7 +83,7 @@ The built program runs with the same speed as `spg run`. Its source is embedded 
 
 The default build file is about 13 MB, because it carries the whole runtime, with the JIT and every native library. `spg build --lean` makes a smaller file, about 3 MB, from `spg-lean`:
 
-```javascript
+```typescript
 spg build --lean hello.spg -o hello
 ```
 
@@ -93,7 +93,7 @@ The lean runtime has no JIT, so loops run several times slower than with the def
 
 `spg build --enc` makes the program hard to read. The names of its functions, variables, parameters and loop variables become random ones, and its comments go. The program runs the same way:
 
-```javascript
+```typescript
 spg build --enc hello.spg -o hello
 ```
 

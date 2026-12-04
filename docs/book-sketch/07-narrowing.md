@@ -6,7 +6,7 @@ Chapter 2 introduced unions and optionals, and chapter 3 introduced `if` and `wh
 
 A union such as `int or string` could be either type, so the checker will not let you add to it. Look at this:
 
-```javascript
+```typescript
 let v: int or string = 12
 
 if (type(v) == "int") {
@@ -24,7 +24,7 @@ The output is:
 
 Inside the `if`, the test `type(v) == "int"` tells the checker that `v` is an `int` in that block, so `v + 1` is allowed. In the `else` block, the checker knows `v` is not an `int`, so it is a `string` in this union, and it is used as one. If you then change the variable, this example continues from the one above, so `v` is still declared:
 
-```javascript
+```typescript
 v = "hi"
 
 if (type(v) == "int") {
@@ -46,7 +46,7 @@ The same code takes a different path, because `v` now holds a `string`. The narr
 
 A test can be combined with other conditions. The right side of `and` is checked only when the left side is true, so the checker already knows the type there:
 
-```javascript
+```typescript
 let w: int or string = 42
 
 if (type(w) == "int" and w > 10) {
@@ -68,7 +68,7 @@ The same works with `not`, and with `!=` in place of `==`.
 
 When a union has more than two members, an `if` chain narrows one member at a time. Each failed test removes that member from the list of possibilities for the next branch:
 
-```javascript
+```typescript
 let x: int or float or string = 2.5
 
 if (type(x) == "int") {
@@ -92,7 +92,7 @@ By the time the `else` runs, both `int` and `float` have been ruled out, so `x` 
 
 Sometimes you want to turn a union into one type, not just check which one it is. The conversions `.int()`, `.float()` and `.string()` work on a union by member. Each member converts according to its own type:
 
-```javascript
+```typescript
 let n: int or float = 3
 
 print(n.float() + 0.5)
@@ -110,7 +110,7 @@ Here `n` is an `int` at the moment, and `.float()` turns it into `3.0` before th
 
 An optional `T?` is narrowed by checking it against `none`. In the branch where the value is not `none`, it can be used as its plain type:
 
-```javascript
+```typescript
 let age: int? = 30
 
 if (age != none) {
@@ -130,7 +130,7 @@ You can check the optional with `==` and handle the `none` case in the `else` br
 
 Narrowing follows the variable, not the expression. If a function returns a union, store the result in a variable first, and then test the variable. This keeps the code easy to follow, and it is the form the checker understands best:
 
-```javascript
+```typescript
 let result: int or string = 12
 if (type(result) == "int") {
     print(result * 2)
@@ -155,7 +155,7 @@ Narrowing also affects speed. The just-in-time compiler from chapter 10 does not
 
 1. The first run prints `10`, and the second prints `ab!`:
 
-```javascript
+```typescript
 let v: int or string = 5
 
 if (type(v) == "int") {
@@ -175,7 +175,7 @@ if (type(v) == "int") {
 
 2. The program is:
 
-```javascript
+```typescript
 let n: int? = none
 
 if (n == none) {
@@ -193,7 +193,7 @@ The output is `no value`, then `big`.
 
 3. The program prints `text` for `"x"`, `int` for `2`, and `float` for `2.5`. The chain is the same for all three runs. Only the value changes:
 
-```javascript
+```typescript
 let x: int or float or string = "x"
 
 if (type(x) == "int") {

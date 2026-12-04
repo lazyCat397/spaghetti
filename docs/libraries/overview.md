@@ -5,7 +5,7 @@ The core of Spaghetti is always available. Everything else is a library, and you
 - Core built-ins start with `@`, such as `@math`, `@file` and `@json`. They are always there.
 - Libraries are installed with `attach #name`, and then they are used without the `@`. For example, `attach #ui` gives you `ui`.
 
-```javascript
+```typescript
 attach #ui
 
 let win = ui.window("hello", 320, 180)
@@ -13,7 +13,7 @@ let win = ui.window("hello", 320, 180)
 
 You can also load your own file with a path in quotes. That form is covered in [modules.md](../about/modules.md#attaching-a-whole-file).
 
-```javascript
+```typescript
 attach "./mathlib.spg"
 ```
 
@@ -41,7 +41,7 @@ The names of the functions in each library are listed in the editor. Type the li
 
 The `ps` library runs PowerShell from a program. It needs PowerShell on the computer. It uses `pwsh` when it is available, and falls back to `powershell.exe`.
 
-```javascript
+```typescript
 attach #ps
 
 let result = ps.run("Get-Date -Format yyyy")
@@ -66,14 +66,14 @@ If PowerShell is missing or broken, the call is a `throw`. A command that runs b
 
 When a program runs code you did not write, turn on safe mode. You can do it in the file, with the directive `#> safe-party` at the top, or when you run it, with the `--safe-party` flag:
 
-```javascript
+```typescript
 #> safe-party
 attach #ps
 
 let result = ps.runFile("check.ps1")
 ```
 
-```javascript
+```typescript
 spg run --safe-party main.spg
 ```
 
@@ -89,7 +89,7 @@ The flag can only tighten the rules. A file cannot switch it off with its own he
 
 The `cmd` library starts another program and waits for it. The program is started directly, with the arguments you give, and no shell reads them. So an argument cannot run anything you did not mean to pass.
 
-```javascript
+```typescript
 attach #cmd
 
 let result = cmd.run("git", ["status"])
@@ -120,7 +120,7 @@ Under safe mode, every `cmd.run` and `cmd.runWith` is off. See the safe mode sec
 
 The `crypto` library works on text. A text is treated as its UTF-8 bytes. Hashes come back as lowercase hex.
 
-```javascript
+```typescript
 attach #crypto
 
 print(crypto.sha256("abc"))

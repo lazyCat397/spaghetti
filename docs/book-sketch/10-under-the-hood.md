@@ -10,7 +10,7 @@ It reads the source and turns it into a tree that represents the program's struc
 
 You can see the bytecode for a program with `--dump-bytecode`. For a program that prints one line, it is short:
 
-```javascript
+```typescript
 print("Hello, Spaghetti!")
 ```
 
@@ -39,7 +39,7 @@ The JIT only handles the parts of a program it can translate exactly. Code that 
 
 Here is a loop that adds up a large range:
 
-```javascript
+```typescript
 let total = 0
 for (i in 0...30000000) {
     total += i % 7

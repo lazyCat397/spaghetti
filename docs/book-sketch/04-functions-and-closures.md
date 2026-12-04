@@ -6,7 +6,7 @@ A function gives a name to a piece of code, so you can use it many times and giv
 
 A function is declared with `fn`, followed by its name, its parameters in parentheses, and its return type after `->`:
 
-```javascript
+```typescript
 fn square(n: int) -> int {
     return n * n
 }
@@ -28,7 +28,7 @@ Names follow the conventions used in this book. Functions are camelCase, like `s
 
 A parameter can have a default value. When the caller leaves it out, the default is used:
 
-```javascript
+```typescript
 fn greet(name: string, greeting: string = "Hello") -> string {
     return "${greeting}, ${name}!"
 }
@@ -54,7 +54,7 @@ There is one rule: positional arguments, the ones without a name, come before na
 
 A function can be stored in a variable, passed to another function, and returned from one. Its type is written as `fn(int) -> int`, which reads as "takes an `int`, returns an `int`". You can write a function without a name, called a lambda, and store it:
 
-```javascript
+```typescript
 fn applyTwice(f: fn(int) -> int, x: int) -> int {
     return f(f(x))
 }
@@ -80,7 +80,7 @@ Lambdas can also leave out the return type. Spaghetti works it out from the body
 
 When a value goes through several functions, nesting the calls gets hard to read. The pipe `|>` takes the value on its left and passes it as the first argument to the call on its right:
 
-```javascript
+```typescript
 fn twice(x: int) -> int {
     return x * 2
 }
@@ -105,7 +105,7 @@ Read it from left to right. Five goes into `twice`, which gives 10, and that goe
 
 Here is the part that matters most in this chapter. A lambda or a nested function can use variables declared around it, and the change it makes is visible to the code outside. The lambda does not get a copy of the variable. It shares the same one:
 
-```javascript
+```typescript
 let calls = 0
 let count = fn() {
     calls += 1
@@ -128,7 +128,7 @@ The lambda `count` changes `calls`, which was declared outside it. After three c
 
 A function declared with `fn` inside another function works the same way:
 
-```javascript
+```typescript
 fn outer() {
     let total = 0
 
@@ -158,7 +158,7 @@ A nested function must be declared before it is called. Calling `add` above the 
 
 A function can call itself. This is called recursion, and it is the natural way to write some calculations:
 
-```javascript
+```typescript
 fn factorial(n: int) -> int {
     if (n <= 1) {
         return 1
@@ -181,7 +181,7 @@ Every recursive function needs a case where it stops without calling itself. Her
 
 Sometimes the same logic works for several numeric types. A generic function lets one declaration work for all of them, and the compiler creates a version for each type you use:
 
-```javascript
+```typescript
 fn largest<T: Numeric>(a: T, b: T) -> T {
     if (a > b) {
         return a
@@ -212,7 +212,7 @@ The output is:
 
 1. The program is:
 
-```javascript
+```typescript
 fn square(n: int) -> int {
     return n * n
 }
@@ -229,7 +229,7 @@ The output is `49` and `27`.
 
 2. One possible version:
 
-```javascript
+```typescript
 fn power(base: int, exp: int = 2) -> int {
     let result = 1
     for (i in 1...exp) {
@@ -246,7 +246,7 @@ The output is `9` and `32`. The default `exp` is 2, so `power(3)` is 3 times 3.
 
 3. The program is:
 
-```javascript
+```typescript
 let calls = 0
 let tick = fn() {
     calls += 1

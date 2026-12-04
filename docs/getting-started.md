@@ -41,7 +41,7 @@ The script copies `spg` and the `examples` folder to `~/.local/bin`, and install
 
 If `~/.local/bin` is not on your PATH, the script says so. Add this line to `~/.bashrc` or `~/.zshrc`, then open a new terminal:
 
-```javascript
+```typescript
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
@@ -51,7 +51,7 @@ To uninstall, remove the `spg` file and the `examples` folder from `~/.local/bin
 
 Run this in a terminal:
 
-```javascript
+```typescript
 spg --version
 ```
 
@@ -67,7 +67,7 @@ The part in brackets is the build id: the short git hash of the source the binar
 
 Create a file named `hello.spg` with this line:
 
-```javascript
+```typescript
 print("Hello, Spaghetti!")
 ```
 
@@ -89,7 +89,7 @@ You can also open the file in VSCode and press **Ctrl+F5** to run it.
 
 This program uses the main parts of the language. Copy it into a file named `tour.spg` and run it:
 
-```javascript
+```typescript
 // variables: let can change, const cannot
 let score = 10
 const name: string = "Spaghetti"
@@ -160,13 +160,13 @@ Hello, Spaghetti! Score: 15
 
 Spaghetti checks your program before it runs. If something is wrong, it tells you where:
 
-```javascript
+```typescript
 const c: int = 1
 c = 2
 // type error in c.spg at line 2, column 3: cannot assign to 'c' — it's declared as const
 ```
 
-```javascript
+```typescript
 let n = 1
 print(n + "a")
 // type error in t.spg at line 2, column 9: operator Add not supported for int and string

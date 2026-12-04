@@ -19,7 +19,7 @@ Each `@file` call reads or writes a whole file at once. There are no streams and
 
 **`@file.read(path)`** returns the whole content as a `string`.
 
-```javascript
+```typescript
 @file.write("notes.txt", "first line\nsecond line\n")
 @file.append("notes.txt", "third line\n")
 
@@ -31,7 +31,7 @@ print(@file.read("notes.txt"))
 
 **`@file.readLines(path)`** returns the content as an `array<string>`, one item per line. It accepts both `\n` and `\r\n` line endings, and it leaves out the empty line that comes after the last line break. It is the reading half of `writeLines`.
 
-```javascript
+```typescript
 print(@file.readLines("notes.txt"))   // [first line, second line, third line]
 ```
 
@@ -43,7 +43,7 @@ print(@file.readLines("notes.txt"))   // [first line, second line, third line]
 
 **`@file.isDir(path)`** returns `true` if the path is a folder.
 
-```javascript
+```typescript
 print(@file.exists("notes.txt"))   // true
 print(@file.exists("nope.txt"))    // false
 print(@file.isDir("."))            // true
@@ -52,7 +52,7 @@ print(@file.isDir("notes.txt"))    // false
 
 **`@file.list(folder)`** returns the names of the items in a folder, sorted. The names do not include the folder path.
 
-```javascript
+```typescript
 @file.mkdir("data")
 @file.write("data/b.txt", "B")
 @file.write("data/a.txt", "A")
@@ -62,7 +62,7 @@ print(@file.list("data"))   // [a.txt, b.txt]
 
 **`@file.join(a, b)`** joins two parts of a path with the separator of the current system:
 
-```javascript
+```typescript
 print(@file.join("data", "a.txt"))
 // data/a.txt on Linux and macOS, data\a.txt on Windows
 ```
@@ -75,7 +75,7 @@ print(@file.join("data", "a.txt"))
 
 **`@file.modifiedDate(path)`** returns the last change as text in UTC, in the same format as `@time.now()`, for example `2026-10-08T22:27:52Z`.
 
-```javascript
+```typescript
 print(@file.size("notes.txt"))             // 30
 print(@file.modified("notes.txt") > 0)     // true
 ```
@@ -86,7 +86,7 @@ Some systems do not record when a file was created, so Spaghetti does not offer 
 
 **`@file.mkdir(path)`** creates the folder and any missing parent folders. It does nothing if the folder already exists.
 
-```javascript
+```typescript
 @file.mkdir("data/deep/inside")
 print(@file.isDir("data/deep/inside"))   // true
 ```
@@ -95,7 +95,7 @@ print(@file.isDir("data/deep/inside"))   // true
 
 **`@file.rename(from, to)`** moves or renames a file or folder.
 
-```javascript
+```typescript
 @file.copy("data/a.txt", "data/c.txt")
 @file.rename("data/c.txt", "data/d.txt")
 
@@ -110,7 +110,7 @@ Deleting comes in two forms, so you choose when a whole folder can disappear.
 
 **`@file.deleteAll(path)`** removes a file, or a folder with everything inside it. Use it with care. It refuses to delete the root of the file system.
 
-```javascript
+```typescript
 @file.delete("data/a.txt")
 @file.delete("data/deep/inside")   // empty folder, removed
 @file.deleteAll("data")            // the whole folder, with everything in it
@@ -122,7 +122,7 @@ Deleting comes in two forms, so you choose when a whole folder can disappear.
 
 **`@file.writeBytes(path, bytes)`** writes an `array<int>` as bytes. Every item must be from `0` to `255`. The check happens before anything is written, so a bad item leaves the disk untouched.
 
-```javascript
+```typescript
 @file.writeBytes("bytes.bin", [72, 105, 0, 255])
 print(@file.readBytes("bytes.bin"))   // [72, 105, 0, 255]
 ```
@@ -131,14 +131,14 @@ print(@file.readBytes("bytes.bin"))   // [72, 105, 0, 255]
 
 Errors in `@file` are runtime errors. They stop the program unless you catch them. The message says the function, the path and the reason:
 
-```javascript
+```typescript
 print(@file.read("missing.txt"))
 // runtime error: @file.read("missing.txt"): no such file or directory
 ```
 
 Catching a missing file:
 
-```javascript
+```typescript
 try {
     print(@file.read("missing.txt"))
 } catch (e) {
@@ -149,28 +149,28 @@ try {
 
 Deleting a folder that still has items:
 
-```javascript
+```typescript
 @file.delete("full")
 // runtime error: @file.delete("full"): Directory not empty (os error 39)
 ```
 
 Asking for the size of a folder:
 
-```javascript
+```typescript
 print(@file.size("data"))
 // runtime error: @file.size("data"): is a directory
 ```
 
 Writing into a folder that does not exist:
 
-```javascript
+```typescript
 @file.write("nodir/none/x.txt", "hi")
 // runtime error: @file.write("nodir/none/x.txt"): no such file or directory
 ```
 
 Reading a file that is not text:
 
-```javascript
+```typescript
 @file.writeBytes("hi.bin", [255, 254])
 print(@file.read("hi.bin"))
 // runtime error: @file.read("hi.bin"): not valid UTF-8 text
@@ -178,7 +178,7 @@ print(@file.read("hi.bin"))
 
 Writing a byte outside `0` to `255`, which creates nothing:
 
-```javascript
+```typescript
 @file.writeBytes("bad.bin", [1, 300])
 // runtime error: @file.writeBytes: the item at index 1 is 300; bytes go from 0 to 255
 ```
@@ -193,7 +193,7 @@ Reading gives back a `string`, an `int`, a `float`, a `bool`, or a `string` for 
 
 A path is a list of names separated by dots. A number in the path picks an item from an array. An empty path `""` means the whole document.
 
-```javascript
+```typescript
 let text = "{\"owner\": {\"id\": 7}, \"tags\": [\"a\", \"b\"]}"
 
 print(@json.get(text, "owner.id"))   // 7
@@ -207,7 +207,7 @@ If a key or name in the path has a dot in it, escape the dot with a backslash: `
 
 **`@json.get(text, path)`** returns the value at the path. Strings are returned decoded, without the quotes. Numbers and booleans are returned as text, the way they were written. `null` is returned as `"null"`. Objects and arrays are returned as compact JSON, so you can read them again:
 
-```javascript
+```typescript
 let text = "{\"name\": \"spg\", \"size\": 42, \"ok\": true, \"tags\": [\"a\", \"b\"]}"
 
 print(@json.get(text, "name"))   // spg
@@ -218,7 +218,7 @@ print(@json.get(text, "tags"))   // ["a","b"]
 
 **`@json.getString(text, path, fallback)`**, **`@json.getInt(text, path, fallback)`**, **`@json.getFloat(text, path, fallback)`** and **`@json.getBool(text, path, fallback)`** return the value at the path as the kind you ask for. They are the typed version of `get`, and they work the same way as the `toml` and `json5` libraries. A missing path, or `null`, gives back the fallback. A value of another kind is an error, so a wrong type is never hidden by the fallback. `getInt` only accepts whole numbers, and `getFloat` accepts whole numbers too.
 
-```javascript
+```typescript
 let text = "{\"port\": 8080, \"ratio\": 1.50, \"debug\": true}"
 
 print(@json.getInt(text, "port", 3000))      // 8080
@@ -230,14 +230,14 @@ print(@json.getInt(text, "ratio", 0))        // error: the value at 'ratio' is a
 
 **`@json.has(text, path)`** returns `true` if the path exists. Use it before `get` when the key might be missing, because a missing path is an error for `get`:
 
-```javascript
+```typescript
 print(@json.has(text, "name"))   // true
 print(@json.has(text, "zz"))     // false
 ```
 
 **`@json.type(text, path)`** returns the kind of value at the path. The names are `string`, `number`, `bool`, `null`, `array` and `object`:
 
-```javascript
+```typescript
 print(@json.type(text, "size"))   // number
 print(@json.type(text, "tags"))   // array
 ```
@@ -246,13 +246,13 @@ print(@json.type(text, "tags"))   // array
 
 **`@json.keys(text, path)`** returns the keys of an object as an `array<string>`, in the order they appear in the text:
 
-```javascript
+```typescript
 print(@json.keys(text, ""))   // [name, size, ok, tags]
 ```
 
 **`@json.valid(text)`** returns `true` if the text is valid JSON:
 
-```javascript
+```typescript
 print(@json.valid("[1, 2]"))   // true
 print(@json.valid("[1,]"))     // false
 ```
@@ -261,7 +261,7 @@ print(@json.valid("[1,]"))     // false
 
 **`@json.set(text, path, value)`** returns new JSON text with the value at the path. Only the last step of the path can be new: the parent objects and arrays must already exist.
 
-```javascript
+```typescript
 let text = "{\"name\": \"spg\", \"owner\": {\"id\": 7}}"
 
 print(@json.set(text, "name", "new"))
@@ -273,7 +273,7 @@ print(@json.set(text, "owner.role", "admin"))
 
 Setting an index equal to the length of an array adds an item to the end:
 
-```javascript
+```typescript
 print(@json.set("[1, 2]", "2", 9))   // [1,2,9]
 ```
 
@@ -281,7 +281,7 @@ print(@json.set("[1, 2]", "2", 9))   // [1,2,9]
 
 **`@json.stringify(value)`** turns any Spaghetti value into compact JSON text. Structs become objects with their field names. Enums become the name of the variant. Map keys become text:
 
-```javascript
+```typescript
 struct Cfg {
     host: string,
     port: int,
@@ -303,7 +303,7 @@ Floats keep their decimal point: `@json.stringify(1.0)` gives `1.0`.
 
 **`@json.pretty(value)`** works like `stringify`, but puts each item on its own line with indentation:
 
-```javascript
+```typescript
 print(@json.pretty([[1, 2], [3]]))
 // [
 //   [
@@ -318,13 +318,13 @@ print(@json.pretty([[1, 2], [3]]))
 
 `pretty` takes a value. If you give it a text, it returns that text as a JSON string, with quotes and escapes. It does not reformat the JSON inside the text:
 
-```javascript
+```typescript
 print(@json.pretty("{\"a\": 1}"))   // "{\"a\": 1}"
 ```
 
 Values that have no JSON form are errors. These are `NaN`, infinity, and `void`:
 
-```javascript
+```typescript
 print(@json.stringify(0.0 / 0.0))
 // runtime error: @json.stringify: NaN has no JSON form (JSON has no NaN or infinity)
 ```
@@ -333,35 +333,35 @@ print(@json.stringify(0.0 / 0.0))
 
 Errors in `@json` are runtime errors, and you can catch them with `try`. A missing path is an error for `get`, and the message says where the search stopped:
 
-```javascript
+```typescript
 print(@json.get("{\"a\": 1}", "b"))
 // runtime error: @json.get: path not found: 'b' (the root object has no key 'b')
 ```
 
 Invalid JSON gives the line and column:
 
-```javascript
+```typescript
 print(@json.get("{oops", "a"))
 // runtime error: @json.get: invalid JSON: expected a string key (line 1, column 2)
 ```
 
 `len` only counts arrays and objects:
 
-```javascript
+```typescript
 print(@json.len("5", ""))
 // runtime error: @json.len: '' is a number: len only measures arrays and objects
 ```
 
 `set` can only create the last step of a path:
 
-```javascript
+```typescript
 print(@json.set("{\"a\": 1}", "b.c", 1))
 // runtime error: @json.set: path not found: 'b' (set only creates the LAST step of a path; the object has no key 'b')
 ```
 
 Index out of range in `set`:
 
-```javascript
+```typescript
 print(@json.set("[1, 2]", "5", 9))
 // runtime error: @json.set: path not found: '5' (index 5 is out of range: the root array has 2 item(s))
 ```

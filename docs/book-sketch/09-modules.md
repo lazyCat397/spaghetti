@@ -8,7 +8,7 @@ The examples in this chapter use the real `spg` 1.0.0 binary. Each one is a smal
 
 Start with a module, a file named `mathlib.spg`:
 
-```javascript
+```typescript
 public fn add(a: int, b: int) -> int {
     return a + b
 }
@@ -28,7 +28,7 @@ Privacy is the default on purpose. A module has a small public surface, and ever
 
 To use names from another file, list them in parentheses after `use`, followed by the file name:
 
-```javascript
+```typescript
 use (add, version) from "mathlib.spg"
 
 print(add(2, 3), version)
@@ -42,7 +42,7 @@ The output is:
 
 The parentheses are required, even when you only want one name. This is the form that always works. The same import can also be written with `from` first:
 
-```javascript
+```typescript
 from "mathlib.spg" use (add, version)
 ```
 
@@ -52,7 +52,7 @@ Both forms do the same thing. Choose the one that reads better in your project, 
 
 If you want every public name from a file, use `attach` with the file name:
 
-```javascript
+```typescript
 attach "mathlib.spg"
 
 print(add(1, 1), version)
@@ -72,7 +72,7 @@ The output is:
 
 Trying to use a private name is an error. In this program, `secret` exists in `mathlib.spg`, but it is not public:
 
-```javascript
+```typescript
 use (add, secret) from "mathlib.spg"
 
 print(add(1, 2))
@@ -88,7 +88,7 @@ The message names the module and the private name, so you know where to look. Ma
 
 A name can also be imported only once. If the same name comes in from two places in one file, the program refuses:
 
-```javascript
+```typescript
 use (add) from "mathlib.spg"
 use (add) from "reexport.spg"
 
@@ -101,7 +101,7 @@ This stops with `'add' is imported more than once`, and it shows where the first
 
 A module can share names it received from somewhere else. The line `public (add) from "mathlib.spg"` in a file called `reexport.spg` makes `add` public in that file too:
 
-```javascript
+```typescript
 use (add) from "reexport.spg"
 
 print(add(10, 5))
@@ -119,7 +119,7 @@ The file that uses `add` does not need to know where it really lives. This is us
 
 A namespace shared with `public` works like any other public name. Its functions and its variables must each be marked public, if they should be visible outside the file. A `public` struct can be used as a parameter type from another file:
 
-```javascript
+```typescript
 public struct Square { side: int }
 
 public namespace geometry {
@@ -144,7 +144,7 @@ In another file, you can read `geometry.made`, which is now public, and call `ge
 
 1. The importing file is:
 
-```javascript
+```typescript
 use (hello) from "greetings.spg"
 
 print(hello("Ana"))
@@ -162,7 +162,7 @@ The message says the name exists but is not exported. The fix is to put `public`
 
 3. The importing file is:
 
-```javascript
+```typescript
 attach "greetings.spg"
 
 print(hello("Bruno"))

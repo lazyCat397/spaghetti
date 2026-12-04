@@ -2,7 +2,7 @@
 
 A native binary is a compiled library (`.so` on Linux, `.dll` on Windows) whose functions you can call from Spaghetti. It is brought in with `use`, which names the functions you want and the file they come from:
 
-```javascript
+```typescript
 use (sum) from "./libsum.so" as math
 
 print(math.sum(2, 3))
@@ -10,7 +10,7 @@ print(math.sum(2, 3))
 
 Prints `5`. The `as math` part is optional. Without it, the names come into the file's scope directly:
 
-```javascript
+```typescript
 use (sum) from "./libsum.so"
 
 print(sum(40, 2))
@@ -67,7 +67,7 @@ spaghetti_export::spaghetti_export! {
 }
 ```
 
-```javascript
+```typescript
 use (half, is_even, tick) from "./libmath.so" as math
 
 print(math.half(3.0))    // 1.5
@@ -109,7 +109,7 @@ spaghetti_export::spaghetti_export! {
 }
 ```
 
-```javascript
+```typescript
 use (greet) from "./libgreet.so" as g
 
 print(g.greet("ana"))    // hello, ana

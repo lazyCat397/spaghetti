@@ -6,7 +6,7 @@ Spaghetti has `if`, `when`, `while`, `do`, and `for`, plus the `break` and `cont
 
 A condition goes in parentheses, and each branch uses braces:
 
-```javascript
+```typescript
 let score = 72
 
 if (score >= 90) {
@@ -26,7 +26,7 @@ passed
 
 An `if` can also produce a value, as long as every branch has braces and a result:
 
-```javascript
+```typescript
 let score = 72
 
 let result = if (score >= 70) {
@@ -48,7 +48,7 @@ passed
 
 `when` compares one value against several cases. Each arm lists the values it matches, and `else` catches everything else:
 
-```javascript
+```typescript
 let day = 6
 
 when (day) {
@@ -69,7 +69,7 @@ weekend
 
 `while` checks its condition before each run of the body:
 
-```javascript
+```typescript
 let n = 3
 
 while (n > 0) {
@@ -88,7 +88,7 @@ Output:
 
 `do` runs the body at least once and checks the condition after it:
 
-```javascript
+```typescript
 let tries = 0
 
 do {
@@ -108,7 +108,7 @@ Output:
 
 A `for` loop walks through a collection. The loop variable goes in parentheses, followed by `in`:
 
-```javascript
+```typescript
 let fruits = ["apple", "pear", "fig"]
 
 for (fruit in fruits) {
@@ -118,7 +118,7 @@ for (fruit in fruits) {
 
 Add a second name to get the index as well. The index comes first:
 
-```javascript
+```typescript
 for (i, fruit in fruits) {
     print(i, fruit)
 }
@@ -129,7 +129,7 @@ A range produces a sequence of whole numbers, without building a list. The two f
 - `..` stops before the upper bound. `0..5` iterates from `0` through `4`.
 - `...` includes the upper bound. `0...5` iterates from `0` through `5`.
 
-```javascript
+```typescript
 for (i in 0..5) {
     print(i)
 }
@@ -145,7 +145,7 @@ Output:
 4
 ```
 
-```javascript
+```typescript
 for (i in 0...5) {
     print(i)
 }
@@ -164,7 +164,7 @@ Output:
 
 Add `step` to change the increment:
 
-```javascript
+```typescript
 for (i in 0..10 step 2) {
     print(i)
 }
@@ -186,7 +186,7 @@ Ranges work with `int` and the smaller sized integers. A `u64` bound is rejected
 
 `continue` skips to the next run of the loop body. `break` leaves the loop:
 
-```javascript
+```typescript
 for (n in 1...10) {
     if (n % 2 == 0) {
         continue

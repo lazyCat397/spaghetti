@@ -6,7 +6,7 @@ Arrays and maps hold many values of one kind. A struct groups several values of 
 
 A struct has a name, written in PascalCase, and a list of fields with their types:
 
-```javascript
+```typescript
 struct Point { x: int, y: int }
 
 let p = Point { x: 3, y: 4 }
@@ -21,7 +21,7 @@ The output is:
 
 `Point { x: 3, y: 4 }` creates a value of type `Point`, and each field is read with a dot. A field can be changed the same way, as long as the struct allows it:
 
-```javascript
+```typescript
 p.x = 10
 print(p.x)
 ```
@@ -40,7 +40,7 @@ Structs are shared by reference, just like arrays and maps. A second name for th
 
 A method is a function that belongs to a struct. You write it inside the struct's braces. Inside a method, `me` means the value the method was called on:
 
-```javascript
+```typescript
 struct Point {
     x: int, y: int
 
@@ -61,7 +61,7 @@ The output is:
 
 `p.distanceSquared()` runs the method with `me` set to `p`. You do not pass `me` yourself, and you cannot. A method can also change its own struct, because `me` is a reference:
 
-```javascript
+```typescript
 struct Point {
     x: int, y: int
 
@@ -86,7 +86,7 @@ The output is:
 
 Some functions belong to a type but do not need an instance. They are declared at the top of the file, with the type name before a dot, and called the same way:
 
-```javascript
+```typescript
 struct Point { x: int, y: int }
 
 fn Point.origin() -> Point {
@@ -109,7 +109,7 @@ These are called associated functions. They work like constructors and helpers. 
 
 A struct can refuse values that break its own rules. Put a `guard` block in the struct, and it runs on every write to the struct's fields. If the guard throws, the write is refused and the old value stays:
 
-```javascript
+```typescript
 struct Age {
     years: int
 
@@ -144,7 +144,7 @@ The guard protects the value, not the code that writes it. Every assignment is c
 
 A struct can take a type parameter, the same way a function can. The parameter goes in angle brackets, with a bound like `Numeric`:
 
-```javascript
+```typescript
 struct Box<T: Numeric> {
     value: T
 
@@ -173,7 +173,7 @@ The output is:
 
 A namespace groups functions and state under one name, without creating any values. There is no `Point`-like instance to build. You just call the functions:
 
-```javascript
+```typescript
 namespace mathUtils {
     let calls = 0
 
@@ -212,7 +212,7 @@ To use a namespace or a function from another file, mark it with `public`. Chapt
 
 1. The program is:
 
-```javascript
+```typescript
 struct Point {
     x: int, y: int
 
@@ -228,7 +228,7 @@ The output is `25`.
 
 2. The program is:
 
-```javascript
+```typescript
 struct Point {
     x: int, y: int
 
@@ -247,7 +247,7 @@ The output is `3`.
 
 3. The program is:
 
-```javascript
+```typescript
 namespace geometry {
     let made = 0
 

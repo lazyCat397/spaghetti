@@ -6,7 +6,7 @@ In Spaghetti, a function can be stored in a variable, passed to another function
 
 A named function is declared with `fn`, a name, typed parameters, and a return type:
 
-```javascript
+```typescript
 fn double(x: int) -> int {
     return x * 2
 }
@@ -20,7 +20,7 @@ Every parameter needs a type. The return type comes after `->`. Use `-> void` wh
 
 A parameter can have a default value. When the caller leaves it out, the default is used:
 
-```javascript
+```typescript
 fn greet(name: string, greeting: string = "Hello") -> string {
     return "${greeting}, ${name}!"
 }
@@ -34,7 +34,7 @@ A named argument is written as `name: value`, and it can come in any order. Posi
 
 Named arguments work with named functions, with methods, and with the library functions that name their parameters, such as `cmd.run` and `http.get`:
 
-```javascript
+```typescript
 attach #http
 
 let r = http.get(url: "https://example.com", timeout: 5)
@@ -46,7 +46,7 @@ Builtins from `@` and lambdas or function values do not accept names, so call th
 
 A function type is written as `fn(parameter types) -> return type`:
 
-```javascript
+```typescript
 fn(int) -> int             // takes an int, returns an int
 fn(int, string) -> bool    // takes an int and a string, returns a bool
 fn() -> void               // takes nothing, returns nothing
@@ -56,7 +56,7 @@ The `-> ...` part is always required, even for `void`. `fn(int)` alone is an err
 
 You can use a function type anywhere a type is allowed: variables, parameters, return values, struct fields, and inside `array`:
 
-```javascript
+```typescript
 let f: fn(int) -> int = double
 
 fn apply(g: fn(int) -> int, value: int) -> int {
@@ -73,7 +73,7 @@ let handlers: array<fn() -> string> = [
 
 Write a function name without parentheses to use it as a value:
 
-```javascript
+```typescript
 fn double(x: int) -> int {
     return x * 2
 }
@@ -90,7 +90,7 @@ Writing the name with parentheses calls the function. Writing it without them gi
 
 A lambda is a function written inline, without a name:
 
-```javascript
+```typescript
 let add = fn(x: int, y: int) -> int {
     return x + y
 }
@@ -102,13 +102,13 @@ It works like any other function. It takes typed parameters, and it returns what
 
 A lambda passed directly as an argument:
 
-```javascript
+```typescript
 print(apply(fn(n: int) -> int { return n - 1 }, 10))   // 9
 ```
 
 A lambda that returns another lambda:
 
-```javascript
+```typescript
 fn makeAdder(n: int) -> fn(int) -> int {
     return fn(x: int) -> int {
         return x + n
@@ -124,20 +124,20 @@ print(makeAdder(2)(3))   // 5
 
 When a variable holds a function, call it with parentheses like any function:
 
-```javascript
+```typescript
 let f: fn(int) -> int = double
 print(f(4))   // 8
 ```
 
 You can also call a function right where it is written. This is an *immediately invoked* lambda:
 
-```javascript
+```typescript
 print(fn() -> int { return 7 }())   // 7
 ```
 
 At the start of a line, the same form is an expression and not a declaration:
 
-```javascript
+```typescript
 fn() {
     print("runs now")
 }()
@@ -149,7 +149,7 @@ To declare a named function, keep the name: `fn name(...)`.
 
 A lambda can use variables from the function where it was written. It does not get a copy: it shares the same variable, so it sees changes made after it was created, and it can change the variable too:
 
-```javascript
+```typescript
 fn main() -> void {
     let total = 10
 
@@ -168,7 +168,7 @@ main()
 
 A lambda can also keep its own state between calls. The variable lives as long as the function value does:
 
-```javascript
+```typescript
 fn makeCounter() -> fn() -> int {
     let count = 0
 
@@ -185,7 +185,7 @@ print(next())   // 2
 
 Nested lambdas share the variable too. A lambda inside a lambda reaches the variable of the function that originally owns it:
 
-```javascript
+```typescript
 fn outer() -> void {
     let a = 1
 
@@ -203,7 +203,7 @@ Each run of a loop creates a new variable, so a lambda created inside a loop kee
 
 Inside a lambda, you can also create variables of its own:
 
-```javascript
+```typescript
 let f = fn() -> int {
     let count = 0
     count += 1
@@ -217,7 +217,7 @@ print(f())   // 1
 
 Variables declared at the top of the file (globals) are not copied. The lambda reads and writes the real global, so it always sees the current value:
 
-```javascript
+```typescript
 let total = 10
 
 let g = fn() -> int {
@@ -230,7 +230,7 @@ print(g())   // 99
 
 Because of this, a lambda *can* change a global:
 
-```javascript
+```typescript
 let counter = 0
 
 let bump = fn() -> void {
@@ -248,7 +248,7 @@ Summary of the rule: **locals are copied, globals are shared.** If you want a va
 
 Calling something that is not a function:
 
-```javascript
+```typescript
 let x = 5
 print(x(1))
 // only functions can be called, and this value is not a function
@@ -256,7 +256,7 @@ print(x(1))
 
 Wrong argument type:
 
-```javascript
+```typescript
 let f = fn(x: int) -> int { return x }
 print(f("a"))
 // argument #1 expects int, got string
@@ -264,7 +264,7 @@ print(f("a"))
 
 Wrong number of arguments:
 
-```javascript
+```typescript
 let f = fn(x: int) -> int { return x }
 print(f(1, 2))
 // expects 1 argument(s), got 2
@@ -272,7 +272,7 @@ print(f(1, 2))
 
 A function with a return type that does not return on every path:
 
-```javascript
+```typescript
 let f = fn(x: int) -> int {
     if (x > 0) {
         return 1
@@ -283,7 +283,7 @@ let f = fn(x: int) -> int {
 
 Assigning a function with the wrong type:
 
-```javascript
+```typescript
 let f = fn() -> int { return 1 }
 let g: fn(int) -> int = f
 // declared type is fn(int) -> int but value is fn() -> int
@@ -293,7 +293,7 @@ let g: fn(int) -> int = f
 
 `print` shows a function as `<function>`:
 
-```javascript
+```typescript
 let f = fn(x: int) -> int { return x }
 print(f)   // <function>
 ```
@@ -302,7 +302,7 @@ print(f)   // <function>
 
 Declare a method with `int::methods.add`, `float::methods.add`, `bool::methods.add` or `string::methods.add`. The function is named, and `me` is the value it is called on. `me` is always there and always implicit, with or without other parameters:
 
-```javascript
+```typescript
 string::methods.add(fn shout() -> string {
     return "${me}!"
 })
@@ -317,7 +317,7 @@ print("spg".shout().shout())   // spg!!
 
 The call is only added at the top level of a file: inside a function or a block it is a compile error, so the list of methods is known before the program runs. Other parameters go after the function name as usual:
 
-```javascript
+```typescript
 string::methods.add(fn repeated(times: int) -> string {
     return @str.repeat(me, times)
 })
@@ -337,7 +337,7 @@ The `@array` and `@map` namespaces take functions for `map`, `filter` and `reduc
 
 A function can work on more than one type. Name its type parameters after the function, and give each one a bound: the types it accepts.
 
-```javascript
+```typescript
 fn dobro<T: int or float>(n: T) -> T {
     return n + n
 }
@@ -351,7 +351,7 @@ print(dobro(3), dobro(2.5))   // 6 5.0
 
 `Numeric` means every integer and float type: `int`, `i8`, `i16`, `i32`, `u8`, `u16`, `u32`, `u64`, `float` and `f32`.
 
-```javascript
+```typescript
 fn add<T: Numeric>(n: T) -> T {
     return n + T.from(1)
 }
@@ -370,7 +370,7 @@ Without `T.from`, `1 + 1.0` is still an error, as it is everywhere else in the l
 
 A parameter with no bound accepts any type. The body is checked for each type it is called with, so it works for whatever the body allows:
 
-```javascript
+```typescript
 fn soma2<T>(a: T, b: T) -> T {
     return a + b
 }
@@ -384,7 +384,7 @@ A generic with no bound is checked only where it is called. A generic whose para
 
 A type parameter can appear inside `array<T>` and `T?`. It is inferred from the value passed in:
 
-```javascript
+```typescript
 fn primeiro<T>(xs: array<T>) -> T? {
     if (@array.len(xs) == 0) {
         return none

@@ -2,7 +2,7 @@
 
 Sometimes a value may be missing. A function might not find what it looks for, or a variable might not be set yet. In Spaghetti, a type with a `?` at the end means "this value is a `T`, or it is `none`".
 
-```javascript
+```typescript
 let name: string? = none
 print(name ?? "nobody")   // nobody
 ```
@@ -11,14 +11,14 @@ print(name ?? "nobody")   // nobody
 
 Add `?` after any type:
 
-```javascript
+```typescript
 let age: int? = none
 let score: int? = 10
 ```
 
 Optional types work everywhere a type works: variables, parameters, return types, struct fields, and inside `array` and `map`:
 
-```javascript
+```typescript
 fn find(items: array<int>, target: int) -> int? {
     let i = 0
 
@@ -44,7 +44,7 @@ let values: array<int?> = [1, none, 3]
 
 An `int` never becomes `none`. A value of type `int` can go into an `int?`, but not the other way around:
 
-```javascript
+```typescript
 let n: int = 5
 let m: int? = n    // fine
 let k: int = m     // error: int? is not int
@@ -54,7 +54,7 @@ let k: int = m     // error: int? is not int
 
 Before you use an optional as its plain type, check it:
 
-```javascript
+```typescript
 let age: int? = 30
 
 if (age != none) {
@@ -64,7 +64,7 @@ if (age != none) {
 
 Inside the block, the compiler knows `age` is an `int`, so the arithmetic is allowed. The same works with `==` and `else`:
 
-```javascript
+```typescript
 if (age == none) {
     print("unknown")
 } else {
@@ -74,7 +74,7 @@ if (age == none) {
 
 It works in `while` too:
 
-```javascript
+```typescript
 let current: Node? = head
 
 while (current != none) {
@@ -89,7 +89,7 @@ Assigning to the variable ends the check. After `current = current.next`, `curre
 
 If a branch always leaves the block (with `return`, `throw`, `break` or `continue`), the rest of the block knows the check passed:
 
-```javascript
+```typescript
 fn double(x: int?) -> int {
     if (x == none) {
         return -1
@@ -101,7 +101,7 @@ fn double(x: int?) -> int {
 
 The same goes for `||`. If either side is `none`, you stop early:
 
-```javascript
+```typescript
 fn add(a: int?, b: int?) -> int {
     if (a == none || b == none) {
         return 0
@@ -115,7 +115,7 @@ fn add(a: int?, b: int?) -> int {
 
 The check works on plain variables only. It does not work on fields or array items:
 
-```javascript
+```typescript
 // this does NOT compile
 if (node.next != none) {
     print(node.next.value)
@@ -133,21 +133,21 @@ if (next != none) {
 
 `a ?? b` gives `a` when it has a value, and `b` when `a` is `none`:
 
-```javascript
+```typescript
 let port: int? = none
 let real = port ?? 8080   // 8080
 ```
 
 The left side must be optional. The right side is only evaluated when the left side is `none`, so it is safe to put a call there:
 
-```javascript
+```typescript
 let cache: int? = 10
 let value = cache ?? compute()   // compute() does not run here
 ```
 
 `??` chains from left to right, and it has the lowest precedence of the binary operators:
 
-```javascript
+```typescript
 let x: int? = none
 let y: int? = none
 let z = x ?? y ?? 0   // 0
@@ -159,7 +159,7 @@ let w = flag ?? other || true   // same as: flag ?? (other || true)
 
 If the right side is also optional, the result stays optional:
 
-```javascript
+```typescript
 let first: int? = find(items, 3)
 let second: int? = find(items, 4)
 let either = first ?? second   // int?
@@ -169,7 +169,7 @@ let either = first ?? second   // int?
 
 You can compare with `none`, and you can compare an optional with a plain value of its inner type:
 
-```javascript
+```typescript
 let x: int? = 3
 
 print(x == none)   // false
@@ -179,7 +179,7 @@ print(x != 4)      // true
 
 Two optionals of the same type can be compared too:
 
-```javascript
+```typescript
 let a: int? = none
 let b: int? = none
 
@@ -192,7 +192,7 @@ Comparing `int?` with `string?` is an error, because the types are different.
 
 `none` prints as `none`, both with `print` and inside a string:
 
-```javascript
+```typescript
 let x: int? = none
 
 print(x)                // none
@@ -205,7 +205,7 @@ In JSON, `none` becomes `null`.
 
 Using an optional as if it had a value. The compiler adds a hint to the message:
 
-```javascript
+```typescript
 let x: int? = 5
 print(x + 1)
 // type error ... operator Add not supported for int? and int (a T? may be none: check it with `!= none` first, or give it a default with `??`)
@@ -213,7 +213,7 @@ print(x + 1)
 
 Comparing two optionals of different types:
 
-```javascript
+```typescript
 let x: int? = 3
 let y: string? = "a"
 print(x == y)
@@ -222,21 +222,21 @@ print(x == y)
 
 Forgetting the type on `none`:
 
-```javascript
+```typescript
 let z = none
 // cannot tell which type 'none' belongs to; write it, e.g. 'let x: int? = none'
 ```
 
 `??` on a value that is not optional:
 
-```javascript
+```typescript
 print(5 ?? 3)
 // type error ... '??' needs an optional value on its left (like 'int?'), but found int
 ```
 
 `void?` has no meaning, because `void` holds no value. This one is a parse error:
 
-```javascript
+```typescript
 let a: void? = none
 // parse error ... expected a type that can hold a value (void? makes no sense)
 ```
@@ -245,7 +245,7 @@ let a: void? = none
 
 Narrowing works on variables. If a global variable is narrowed in one function, and another function sets it to `none` while the first one is still running, you get a runtime error:
 
-```javascript
+```typescript
 let g: int? = 5
 
 fn clear() -> void {
@@ -264,7 +264,7 @@ fn use() -> int {
 
 The error can be caught with `try`/`catch`. To avoid it, copy the global into a local before you check it:
 
-```javascript
+```typescript
 fn use() -> int {
     let current = g
 

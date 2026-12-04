@@ -11,7 +11,7 @@ This page covers two namespaces:
 
 **`@sys.args()`** returns the arguments given to the program, as an `array<string>`. Pass them after `--` when you run `spg`:
 
-```javascript
+```typescript
 // greet.spg
 print(@sys.args())
 
@@ -21,7 +21,7 @@ print(@sys.args())
 
 Everything after the first `--` goes to the program, including things that look like options. A second `--` is passed through as an ordinary argument:
 
-```javascript
+```typescript
 // spg prog.spg -- a -- b
 // [a, --, b]
 ```
@@ -32,7 +32,7 @@ Without `--`, an extra word after the file name is an error for `spg`, not a pro
 
 **`@sys.env(name, fallback)`** returns the value of an environment variable. If the variable does not exist, or its value is not valid text, it returns `fallback`:
 
-```javascript
+```typescript
 print(@sys.env("HOME_NOT_SET_HERE", "fallback"))   // fallback
 print(@sys.env("PATH", "none") != "none")          // true
 ```
@@ -41,7 +41,7 @@ print(@sys.env("PATH", "none") != "none")          // true
 
 **`@sys.readLine()`** reads one line from the standard input, without the line break. When there is no input left, it is a runtime error:
 
-```javascript
+```typescript
 let name = @sys.readLine()
 print("hello " + name)
 ```
@@ -53,7 +53,7 @@ print("hello " + name)
 
 **`@sys.readAll()`** reads everything that is left, and returns it as one string. At the end of the input it returns `""` and is not an error:
 
-```javascript
+```typescript
 let first = @sys.readLine()
 let rest = @sys.readAll()
 
@@ -66,7 +66,7 @@ Both functions write out anything printed so far before they wait, so a prompt s
 
 When there is no input, `readLine` is an error, and you can catch it:
 
-```javascript
+```typescript
 try {
     print(@sys.readLine())
 } catch (e) {
@@ -79,13 +79,13 @@ try {
 
 **`@sys.platform()`** returns the name of the operating system, such as `"linux"`, `"windows"` or `"macos"`:
 
-```javascript
+```typescript
 print(@sys.platform())   // linux
 ```
 
 **`@sys.cwd()`** returns the folder the program runs in:
 
-```javascript
+```typescript
 print(@sys.cwd() != "")   // true
 ```
 
@@ -93,7 +93,7 @@ print(@sys.cwd() != "")   // true
 
 **`@sys.exit(code)`** ends the program right away with that exit code. Anything printed before it is shown:
 
-```javascript
+```typescript
 print("before")
 @sys.exit(3)
 print("after")   // never runs
@@ -104,7 +104,7 @@ print("after")   // never runs
 
 `exit` cannot be caught. Even inside `try`, the program ends:
 
-```javascript
+```typescript
 try {
     @sys.exit(4)
 } catch (e) {
@@ -122,13 +122,13 @@ Exit codes are passed to the operating system, which keeps only the last 8 bits.
 
 **`@time.now()`** returns the current date and time in UTC, as text in ISO-8601 format:
 
-```javascript
+```typescript
 print(@time.now())   // 2026-10-11T21:36:44Z
 ```
 
 **`@time.unix()`** returns the number of milliseconds since 1970-01-01 (the Unix epoch), as an `int`. This is the same unit as `@file.modified`.
 
-```javascript
+```typescript
 print(@time.unix() > 1700000000000)   // true
 ```
 
@@ -136,7 +136,7 @@ print(@time.unix() > 1700000000000)   // true
 
 **`@time.elapsed()`** returns the time since the program started, as text. It uses units from the largest to the smallest, and it shows at most two of them:
 
-```javascript
+```typescript
 print(@time.elapsed())   // 50ms 608µs
 ```
 
@@ -149,7 +149,7 @@ The units are `h`, `m`, `s`, `ms`, `µs` and `ns`. It shows the largest unit tha
 
 `elapsed` returns text, so you cannot subtract two of its results. To measure a piece of code, take the difference of two `@time.unix()` values, which are plain integers:
 
-```javascript
+```typescript
 let start = @time.unix()
 
 // work here
@@ -162,7 +162,7 @@ print("took " + @into.string(took) + " ms")
 
 **`@time.sleep(ms)`** pauses the program for `ms` milliseconds. It takes an `int`, and `0` is allowed. A negative value is a runtime error:
 
-```javascript
+```typescript
 print(@time.elapsed())
 @time.sleep(1100)
 print(@time.elapsed())   // about 1s 100ms more than before
@@ -174,14 +174,14 @@ The program stops completely during the pause. Nothing else runs.
 
 Negative sleep:
 
-```javascript
+```typescript
 @time.sleep(-1)
 // runtime error: @time.sleep expects a non-negative number of milliseconds, got -1
 ```
 
 Mixing types:
 
-```javascript
+```typescript
 print(@time.unix() + "x")
 // operator Add not supported for int and string
 ```
