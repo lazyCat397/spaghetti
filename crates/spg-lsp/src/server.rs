@@ -1237,6 +1237,8 @@ impl<W: Write> Server<W> {
                         T::Function => 3,
                         T::Struct => 22,
                         T::Enum => 13,
+                        // `namespace som { ... }`: a namespace, offered as `som.`
+                        T::NamespaceKw => 9,
                         T::Let => 6,
                         T::Const => 21,
                         _ => continue,
@@ -1244,6 +1246,9 @@ impl<W: Write> Server<W> {
                     if let T::Ident(name) = &w[1].kind {
                         if seen.insert(name.clone()) {
                             let mut it = item(name, kind, labels.get(name).cloned(), None);
+                            if kind == 9 {
+                                it = with_namespace_insert(it, name);
+                            }
                             if let Some(md) = crate::docs::item_doc(&doc.text, w[1].line) {
                                 it = with_markdown_doc(it, md);
                             }
@@ -1307,6 +1312,20 @@ impl<W: Write> Server<W> {
                         _ => {}
                     }
                     i += 1;
+                }
+
+                // the aliases of this file: `use (...) from "x" as m` and `attach "x" as g` make `m` and
+                // `g` namespaces. picking one inserts `m.` and reopens the list on its members
+                for clause in crate::navigate::alias_clauses(&tokens) {
+                    if seen.insert(clause.alias.clone()) {
+                        let it = Json::obj(vec![
+                            ("label", Json::Str(clause.alias.clone())),
+                            ("kind", Json::int(9)),
+                            ("detail", Json::Str(format!("namespace of \"{}\"", clause.file))),
+                        ]);
+                        let it = with_namespace_insert(it, &clause.alias);
+                        items.push(with_sort(it, SORT_IMPORTED));
+                    }
                 }
 
                 // params of every function and lambda in the file. offered
@@ -1917,6 +1936,24 @@ fn with_markdown_doc(item: Json, md: String) -> Json {
         Json::Obj(mut pairs) => {
             pairs.retain(|(k, _)| k != "documentation");
             pairs.push(("documentation".to_string(), Json::obj(vec![("kind", Json::str("markdown")), ("value", Json::Str(md))])));
+            Json::Obj(pairs)
+        }
+        other => other,
+    }
+}
+
+/// a namespace name in a list: picking it inserts `name.` and reopens the list on its members
+fn with_namespace_insert(item: Json, name: &str) -> Json {
+    match item {
+        Json::Obj(mut pairs) => {
+            pairs.push(("insertText".to_string(), Json::Str(format!("{}.", name))));
+            pairs.push((
+                "command".to_string(),
+                Json::obj(vec![
+                    ("title", Json::str("Show namespace members")),
+                    ("command", Json::str("editor.action.triggerSuggest")),
+                ]),
+            ));
             Json::Obj(pairs)
         }
         other => other,
@@ -2717,6 +2754,70 @@ mod tests {
             sum.get("documentation").and_then(Json::as_str),
             Some("adds two integers, wrapping on overflow"),
         );
+    }
+
+    /// the functions of a standard library written in Spaghetti (`attach #cmp`) carry their `///` docs
+    /// into the completion, like the native libraries do. needs SPG_STD (the folder with cmp.spg)
+    #[test]
+    fn a_standard_library_function_offers_its_doc_in_completion() {
+        if std::env::var("SPG_STD").is_err() {
+            return;
+        }
+        let labels = complete_at("std_doc_cmp", "attach #cmp\ncmp.\n", 1, 4);
+        let near = labels
+            .iter()
+            .find(|i| i.get("label").and_then(Json::as_str) == Some("nearFloat"))
+            .unwrap_or_else(|| panic!("missing nearFloat: {:?}", labels_of(&labels)));
+        let doc = near.get("documentation").and_then(|d| d.get("value")).and_then(Json::as_str).unwrap_or("");
+        assert_eq!(doc, "true when a and b differ by at most tol");
+    }
+
+    /// the namespace names themselves are offered while typing a name: a `namespace` of the file,
+    /// and an alias made with `as`. both insert `name.` and reopen the members
+    #[test]
+    fn a_namespace_and_an_alias_are_offered_by_name_not_only_their_members() {
+        let (_f, uri) = tmp_file("compl_namespace_names", "let x = 1\n");
+        let text = "namespace tool {\n    fn f() -> int {\n        return 1\n    }\n}\n\
+                    use (sum) from \"./libnative_sum.so\" as mod\n\
+                    print(mo)\n\
+                    print(to)\n";
+        let at = |line: i64, character: i64| Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+            ("position", Json::obj(vec![("line", Json::int(line)), ("character", Json::int(character))])),
+        ]);
+        let (_, out) = session(vec![
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(7, "textDocument/completion", at(6, 8)),
+            req(8, "textDocument/completion", at(7, 8)),
+            note("exit", Json::Null),
+        ]);
+        let items_of = |id: f64| -> Vec<Json> {
+            out.iter()
+                .find(|m| m.get("id").and_then(Json::as_f64) == Some(id))
+                .unwrap()
+                .get("result")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let find = |items: &[Json], label: &str| -> Json {
+            items.iter()
+                .find(|i| i.get("label").and_then(Json::as_str) == Some(label))
+                .cloned()
+                .unwrap_or_else(|| panic!("missing {}: {:?}", label, labels_of(items)))
+        };
+
+        let for_alias = items_of(7.0);
+        let alias = find(&for_alias, "mod");
+        assert_eq!(alias.get("kind").and_then(Json::as_f64), Some(9.0));
+        assert_eq!(alias.get("insertText").and_then(Json::as_str), Some("mod."));
+
+        let for_namespace = items_of(8.0);
+        let namespace = find(&for_namespace, "tool");
+        assert_eq!(namespace.get("kind").and_then(Json::as_f64), Some(9.0));
+        assert_eq!(namespace.get("insertText").and_then(Json::as_str), Some("tool."));
     }
 
     /// every function of the binary is offered under `mod.`, with its types in the detail

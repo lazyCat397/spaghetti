@@ -2,33 +2,33 @@
 public namespace cmp {
     // numbers: the suffix says the type; Rel means the tolerance is a percent of the larger value
 
-    // float: true when |a - b| <= tol
+    /// true when a and b differ by at most tol
     public fn nearFloat(a: float, b: float, tol: float) -> bool {
         return @math.abs(a - b) <= tol
     }
 
-    // float, relative: true when |a - b| <= pct% of the larger of |a| and |b|
+    /// true when a and b differ by at most pct percent of the larger of the two
     public fn nearFloatRel(a: float, b: float, pct: float) -> bool {
         let biggest = @math.max(@math.abs(a), @math.abs(b))
         return @math.abs(a - b) <= biggest * pct / 100.0
     }
 
-    // int: true when |a - b| <= tol
+    /// true when a and b differ by at most tol
     public fn nearInt(a: int, b: int, tol: int) -> bool {
         return @math.abs(a - b) <= tol
     }
 
-    // strings. case-sensitive edit distance (Levenshtein): true when it is at most maxEdits
+    /// true when a and b differ by at most maxEdits edits (case-sensitive edit distance)
     public fn nearString(a: string, b: string, maxEdits: int) -> bool {
         return editDistance(a, b) <= maxEdits
     }
 
-    // strings, ignoring case: same as nearString after lowering both
+    /// like nearString, ignoring case
     public fn nearStringIgnoreCase(a: string, b: string, maxEdits: int) -> bool {
         return editDistance(@str.toLower(a), @str.toLower(b)) <= maxEdits
     }
 
-    // arrays. the ordered ones need the same length and compare pair by pair, so order matters
+    /// true when two float arrays have the same length and each pair is near. order matters
     public fn nearArray(a: array<float>, b: array<float>, tol: float) -> bool {
         if (@array.len(a) != @array.len(b)) {
             return false
@@ -43,6 +43,7 @@ public namespace cmp {
         return true
     }
 
+    /// true when two int arrays have the same length and each pair is within tol. order matters
     public fn nearIntArray(a: array<int>, b: array<int>, tol: int) -> bool {
         if (@array.len(a) != @array.len(b)) {
             return false
@@ -57,6 +58,7 @@ public namespace cmp {
         return true
     }
 
+    /// true when two string arrays have the same length and each pair is within maxEdits edits. order matters
     public fn nearStringArray(a: array<string>, b: array<string>, maxEdits: int) -> bool {
         if (@array.len(a) != @array.len(b)) {
             return false
@@ -71,8 +73,7 @@ public namespace cmp {
         return true
     }
 
-    // float arrays, order ignored: every element of a is matched to a different near element of b.
-    // exact (backtracking), so a tolerance never makes a wrong match stick
+    /// true when every float of a matches a different near float of b, in any order. the search is exact, so a tolerance never makes a wrong match stick
     public fn nearArrayUnordered(a: array<float>, b: array<float>, tol: float) -> bool {
         if (@array.len(a) != @array.len(b)) {
             return false
@@ -86,7 +87,7 @@ public namespace cmp {
         return matchFrom(a, b, used, 0, tol)
     }
 
-    // helper: can a[i..] be matched to unused elements of b?
+    /// helper: can a[i..] be matched to unused elements of b?
     fn matchFrom(a: array<float>, b: array<float>, used: array<bool>, i: int, tol: float) -> bool {
         if (i == @array.len(a)) {
             return true
@@ -105,7 +106,7 @@ public namespace cmp {
         return false
     }
 
-    // helper: classic two-row Levenshtein
+    /// helper: classic two-row Levenshtein
     fn editDistance(a: string, b: string) -> int {
         let n = @str.len(a)
         let m = @str.len(b)
