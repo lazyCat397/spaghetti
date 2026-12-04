@@ -1502,6 +1502,13 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
             bin(st, K::Int, K::Int, K::Int)?
         }
         OpCode::SizedArith { .. } => bin(st, K::Int, K::Int, K::Int)?,
+        OpCode::Bitwise { op: bop, .. } => {
+            if matches!(bop, spg_vm::chunk::BitOp::Not) {
+                un(st, K::Int, K::Int)?
+            } else {
+                bin(st, K::Int, K::Int, K::Int)?
+            }
+        }
         OpCode::NegInt => un(st, K::Int, K::Int)?,
         OpCode::AddFloat | OpCode::SubFloat | OpCode::MulFloat | OpCode::DivFloat | OpCode::ModFloat
         | OpCode::PowFloat => bin(st, K::Float, K::Float, K::Float)?,
@@ -2031,6 +2038,21 @@ fn heap_temps(stack: &[(CV, K)]) -> Vec<(CV, K)> {
 
 /// jumps to `fail` when `bad` is non-zero, otherwise continues in a new block.
 /// `temps` get released on the way out.
+/// the low `bits` of `v` as the type reads them: sign extended for a signed type, zero extended otherwise.
+/// the same rule as `arith::bitwise`'s truncate, so native and VM agree bit for bit
+fn native_truncate(b: &mut FunctionBuilder, v: CV, bits: u8, signed: bool) -> CV {
+    if bits >= 64 {
+        v
+    } else if signed {
+        let s = b.ins().iconst(I64, (64 - bits) as i64);
+        let up = b.ins().ishl(v, s);
+        b.ins().sshr(up, s)
+    } else {
+        let mask = b.ins().iconst(I64, (1i64 << bits) - 1);
+        b.ins().band(v, mask)
+    }
+}
+
 fn guard(b: &mut FunctionBuilder, h: Helpers, bad: CV, fail: Block, temps: Vec<(CV, K)>) {
     let cont = b.create_block();
     if temps.is_empty() {
@@ -2693,6 +2715,50 @@ fn lower(
                         let out = b.ins().bor(below, above);
                         let bad = b.ins().bor(overflow, out);
                         guard(b, h, bad, fail, heap_temps(&stack));
+                        stack.push((r, K::Int));
+                    }
+                }
+            }
+            OpCode::Bitwise { op: bop, bits, signed, .. } => {
+                use spg_vm::chunk::BitOp;
+                match bop {
+                    BitOp::Not => {
+                        let (x, _) = stack.pop().unwrap();
+                        let r = b.ins().bnot(x);
+                        let r = native_truncate(b, r, *bits, *signed);
+                        stack.push((r, K::Int));
+                    }
+                    BitOp::And | BitOp::Or | BitOp::Xor => {
+                        let (y, _) = stack.pop().unwrap();
+                        let (x, _) = stack.pop().unwrap();
+                        let r = match bop {
+                            BitOp::And => b.ins().band(x, y),
+                            BitOp::Or => b.ins().bor(x, y),
+                            _ => b.ins().bxor(x, y),
+                        };
+                        stack.push((r, K::Int));
+                    }
+                    BitOp::Shl | BitOp::Shr => {
+                        let (y, _) = stack.pop().unwrap();
+                        let (x, _) = stack.pop().unwrap();
+                        // a count outside 0..bits is decided by the VM (wrap, or the #> strict error): the call
+                        // fails over to it, as the other sized paths do
+                        let zero = b.ins().iconst(I64, 0);
+                        let width = b.ins().iconst(I64, *bits as i64);
+                        let below = b.ins().icmp(IntCC::SignedLessThan, y, zero);
+                        let above = b.ins().icmp(IntCC::SignedGreaterThanOrEqual, y, width);
+                        let bad = b.ins().bor(below, above);
+                        guard(b, h, bad, fail, heap_temps(&stack));
+                        let r = if *bop == BitOp::Shl {
+                            let shifted = b.ins().ishl(x, y);
+                            native_truncate(b, shifted, *bits, *signed)
+                        } else if !*signed && *bits == 64 {
+                            // u64: the shift fills with zeros
+                            b.ins().ushr(x, y)
+                        } else {
+                            // signed, and the narrower unsigned types (never negative): arithmetic
+                            b.ins().sshr(x, y)
+                        };
                         stack.push((r, K::Int));
                     }
                 }

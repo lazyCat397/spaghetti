@@ -92,6 +92,8 @@ The reason names the builtin, `TypeOf`, which is the one behind `type()`. That i
 
 The corrections made after 1.0.0 change this case. A union of `int`, `float` and `bool` now runs natively, `type()` checks included, so a loop like this one is no longer blocked. Unions that hold a `string`, an array or a struct still stay in the virtual machine, and the report names the reason in each of those cases.
 
+The bitwise operators are native too, `&`, `|`, `^`, `~`, `<<` and `>>` included. A shift whose count is out of range hands the call to the virtual machine, which applies the rule for the count (a wrap, or an error under `#> strict`), so the native code never has to decide an edge case by itself. One limit is worth knowing. A function whose parameter or return type is sized, such as `u8`, stays in the virtual machine, and the report says so. Take an `int` and convert it inside the function, and the function runs natively.
+
 The lesson is practical. When a loop is slower than you expect, run `--jit-report` first. Its reason tells you whether the JIT is involved at all.
 
 ## Other flags for looking inside

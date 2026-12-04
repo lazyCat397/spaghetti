@@ -20,6 +20,16 @@ if (nxt != none) {
 
 **Ranges that start from `u64`.** Ranges and loops now accept `u64` bounds. An unsigned loop stops correctly, and a step that would wrap past the largest value ends the loop instead of running forever.
 
+**Bitwise operators and shifts.** Integers now have `&`, `|`, `^`, the unary `~`, the shifts `<<` and `>>`, and the compound forms `&=`, `|=`, `^=`, `<<=` and `>>=`. They work on `int` and on every sized integer, and a shift keeps the type of its left side. With 1.0.0, the workaround was `*`, `/` and `%`, which is slower and harder to read. Chapter 2 shows the operators, and the reference page is `docs/about/operators.md`.
+
+```typescript
+let flags: u8 = 0b1010_0000
+print(flags & 0xF0)   // 160
+print(~flags)         // 95
+print(flags >> 4)     // 10
+print(flags << 1)     // 64: the bit that falls off the top is dropped
+```
+
 ## Partly fixed
 
 **`type()` and unions in the JIT.** Unions of `int`, `float` and `bool` now run natively. Functions and loops that receive, store, return and pass these unions stay in the native compiler, and `type(x) == "int"` compiles to a dedicated check instead of a string comparison. A function with work inside that returns a union went from about 400 ms in the virtual machine to about 18 ms. Two cases still stay in the virtual machine. The first is a union that holds a `string`, an array or a struct, because those values need reference counting before they can be native. The second is a variable that a closure captures. The `--jit-report` flag names the reason in each case, as chapter 10 explained.
@@ -30,7 +40,7 @@ if (nxt != none) {
 
 These gaps are real, and each has a clear workaround. They come after the items above.
 
-**Bitwise operators.** Spaghetti does not have `&`, `|`, `^`, `~`, `<<` or `>>` yet. Bit manipulation is possible with `*`, `/` and `%` on integers, which is slower and less clear. The sized integers from chapter 2 are the natural place to start this work.
+**Sized parameters in the JIT.** A function whose parameter or return type is sized, such as `u8` or `i16`, always stays in the virtual machine. The same function with an `int` signature is native, so a hot function can take an `int` and convert it with `@into.u8(...)` inside. The result is the same either way; only the speed differs.
 
 **Default values in lambdas.** Named functions accept defaults, as chapter 4 showed, but a lambda or a function value does not. Supporting it means adding the parameter defaults to the type `fn(...)`, so it is a design change, not a small fix. The workaround is a named function with the default, called by a lambda.
 

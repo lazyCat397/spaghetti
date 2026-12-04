@@ -100,5 +100,7 @@ f >>= 1      // 20
 
 ## Limitations
 
-- Functions that use these operators run in the VM, not as native code. The
-  results are the same; only the speed differs.
+- The JIT runs these operators as native code, with the same results as the
+  VM. A function whose parameters or return type are sized (`u8`, `i16`…) is
+  still run by the VM, as every such function is: take an `int` and convert it
+  with `@into.u8(...)` inside the function for the native path.

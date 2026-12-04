@@ -13,6 +13,7 @@ err/jit_borrow_oob.spg
 err/jit_native_throw_trace.spg
 err/opt_div_zero.spg
 err/opt_index_oob.spg
+err/shift_strict_native.spg
 err/substring_neg.spg
 err/substring_oob_utf8.spg
 err/substring_range.spg
@@ -35,6 +36,8 @@ ok/alias_types.spg
 ok/alias_use.spg
 ok/array_eq_empty.spg
 ok/basic.spg
+ok/bitwise_native.spg
+ok/bitwise_ops.spg
 ok/builtin_homonimo.spg
 ok/capture_each.spg
 ok/capture_owner_1.spg

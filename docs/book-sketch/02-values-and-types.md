@@ -89,6 +89,20 @@ Now the program stops with an error at the overflowing line, and the value never
 
 `int` is an alias for `i64`, and `float` is an alias for `f64`. You can use either name. There is also `f32`, a 32-bit float, for when memory matters more than precision.
 
+## Bits
+
+Integers have the bitwise operators `&` (and), `|` (or), `^` (xor) and the unary `~` (not). The shifts `<<` and `>>` move the bits left and right. A shift keeps the type of its left side, and the bits that fall off the edge of that type are dropped:
+
+```typescript
+let flags: u8 = 0b1010_0000
+print(flags & 0xF0)   // 160
+print(~flags)         // 95
+print(flags >> 4)     // 10
+print(flags << 1)     // 64
+```
+
+`~` flips every bit inside the width of the type, so `~flags` is 95 and not a negative number. A shift count outside the width is taken modulo the width, so `1 << 8` on a `u8` is `1`. With `#> strict` that count is an error instead. The full table of precedence and the rules for each type are in `docs/about/operators.md`.
+
 ## Booleans and strings
 
 A `bool` is `true` or `false`. Conditions in `if` and `while` must be `bool`, so `if (1)` is an error.
@@ -244,6 +258,7 @@ The output is `yes`, then `number 2.5`.
 - `int` and `float` are separate types, and they never mix without an explicit conversion.
 - Literals can use `_` as a separator, and `0x` and `0b` prefixes for hexadecimal and binary.
 - Sized integers have fixed ranges, and they wrap on overflow unless you ask for strict behavior with `#> strict`.
+- `&`, `|`, `^`, `~`, `<<` and `>>` work on integers, sized ones included. A shift keeps the type of its left side.
 - Strings in double quotes interpolate `${}`, and strings in single quotes do not.
 - An array holds values of one type, and you read an element with its position, starting from zero.
 - A union such as `int or string` accepts both types. `when (type(v))` tells them apart, and narrowing gives each arm the right type.

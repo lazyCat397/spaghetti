@@ -5,7 +5,7 @@ example. For a full walkthrough of every feature, see `examples/`.
 
 ## Bitwise operators and shifts
 
-The integer types now have `&`, `|`, `^`, the unary `~`, the shifts `<<` and `>>`, and their compound forms (`&=`, `|=`, `^=`, `<<=`, `>>=`). They work on `int` and on every sized integer type. Shifts keep the width of the left side, and `>>` on `u64` fills with zeros. See `about/operators.md` for the precedence and the rules on shift counts.
+The integer types now have `&`, `|`, `^`, the unary `~`, the shifts `<<` and `>>`, and their compound forms (`&=`, `|=`, `^=`, `<<=`, `>>=`). They work on `int` and on every sized integer type. Shifts keep the width of the left side, and `>>` on `u64` fills with zeros. The JIT runs them as native code. See `about/operators.md` for the precedence and the rules on shift counts.
 
 ```typescript
 let flags: u8 = 0b1010_0000

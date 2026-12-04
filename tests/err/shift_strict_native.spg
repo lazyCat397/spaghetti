@@ -1,0 +1,15 @@
+#> strict
+// hot and native: the count goes out of range on the last call, and the VM must raise the error
+fn shl8(x: int, n: int) -> int {
+    let y: u8 = @into.u8(x)
+    return @into.int(y << n)
+}
+let total = 0
+for (i in 0..300) {
+    let n = 1
+    if (i == 299) {
+        n = 8
+    }
+    total = total + shl8(3, n)
+}
+print(total)

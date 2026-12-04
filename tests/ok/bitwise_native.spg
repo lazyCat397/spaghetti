@@ -1,0 +1,45 @@
+// the native (JIT) path of the bitwise operators on sized ints: int signatures with sized locals inside,
+// over the edge cases, checked against the VM. (a sized parameter or return type keeps a function in the VM)
+fn shl8(x: int, n: int) -> int {
+    let y: u8 = @into.u8(x)
+    return @into.int(y << n)
+}
+fn shlI8(x: int, n: int) -> int {
+    let y: i8 = @into.i8(x)
+    return @into.int(y << n)
+}
+fn notU16(x: int) -> int {
+    let y: u16 = @into.u16(x)
+    return @into.int(~y)
+}
+fn notI8(x: int) -> int {
+    let y: i8 = @into.i8(x)
+    return @into.int(~y)
+}
+fn sarI32(x: int, n: int) -> int {
+    let y: i32 = @into.i32(x)
+    return @into.int(y >> n)
+}
+fn shrU64(x: int, n: int) -> int {
+    let y: u64 = @into.u64(x)
+    return @into.int(y >> n)
+}
+fn andOrXor(a: int, b: int) -> int {
+    return ((a & b) | (a ^ b)) + ((a ^ 255) & 1)
+}
+
+let total = 0
+for (i in 0..2000) {
+    let k = i % 9 - 3
+    total = total + shl8(i % 256, k) + shlI8(i % 127 - 63, k) + notU16(i % 65536)
+    total = total + notI8(i % 127 - 63) + sarI32(i - 1000, k) + shrU64(i, i % 64)
+    total = total + andOrXor(i, i * 3 - 999)
+}
+print(total)
+print(shl8(200, 1))
+print(shlI8(1, 7))
+print(shlI8(1, 8))
+print(notU16(0))
+print(notI8(5))
+print(sarI32(-1000, 3))
+print(shrU64(1, 0))

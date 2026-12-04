@@ -979,6 +979,7 @@ err friendly_parse_else.spg 'needs an '"'"'else'"'"''
 ok sized_operators.spg '8\n251\n11\n2.5\n3\n[4, 3]\n5\n5\ntrue\n'
 ok bitwise_ops.spg '2\n7\n5\n-1\n-6\n-1\n1024\n-4\n-9223372036854775808\n1\n-9223372036854775808\n24\ntrue\n3\n10\n160\n95\n-128\n1\n-16\n127\n8\n0\n65520\n9223372036854775808\n8\n18446744073709551614\n20\n240\n7\n2\n6611089760\n'
 ok bitwise_literals.spg '250\n48\n5\n9223372036854775808\n8\n127'
+ok bitwise_native.spg '134358219\n144\n-128\n1\n65535\n-6\n-125\n1'
 ok sized_literals.spg '7\n8\ntrue\n6\n5\n8\n1\n8\nfalse\na\neight\n0\n1\n2\nu16\n3.0\n12\n42\n'
 err friendly_parse_token.spg 'found '"'"'='"'"''
 err bit_mixed_types.spg "operator '&' not supported for u8 and i8"
@@ -986,6 +987,7 @@ err bit_shift_float.spg "operator '<<' not supported for int and float"
 err bit_not_bool.spg "operator '~' not supported for bool and bool"
 err shift_strict.spg "shift by 64 in int: the count must be 0..64 (#> strict)"
 err shift_strict_negative.spg "shift by -1 in int: the count must be 0..64 (#> strict)"
+err shift_strict_native.spg "shift by 8 in u8: the count must be 0..8 (#> strict)"
 err block_scope_if.spg 'undefined variable' 'x'
 
 say "multi-file: $pass ok, $fail failed${NOJIT_ONLY:+, $skipped skipped (VM-only: the JIT run covers them)}"
