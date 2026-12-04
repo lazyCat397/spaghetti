@@ -67,6 +67,95 @@ struct Doc {
     version: i64,
 }
 
+/// the functions a native binary declares, as completion items: the name and the signature the
+/// checker uses. `names` limits them to the ones the `use` asked for
+fn native_alias_members(path: &std::path::Path, names: Option<&[String]>) -> Vec<Json> {
+    let Ok((_, library)) = spg_modules::native::open_cached(path) else {
+        return Vec::new();
+    };
+    library
+        .manifest
+        .functions
+        .iter()
+        .filter(|f| names.map_or(true, |ns| ns.contains(&f.name)))
+        .map(|f| {
+            let mut item = vec![
+                ("label", Json::Str(f.name.clone())),
+                ("kind", Json::int(3)),
+                ("detail", Json::Str(spg_modules::native::display(f))),
+            ];
+            if let Some(doc) = &f.doc {
+                item.push(("documentation", Json::Str(doc.clone())));
+            }
+            Json::obj(item)
+        })
+        .collect()
+}
+
+/// the `alias.name` word under the cursor, read from the text of its line: (alias, name)
+fn native_member_under(text: &str, pos: (usize, usize)) -> Option<(String, String)> {
+    let line = text.lines().nth(pos.0)?;
+    let chars: Vec<char> = line.chars().collect();
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let col = pos.1.min(chars.len());
+    let mut start = col;
+    while start > 0 && is_word(chars[start - 1]) {
+        start -= 1;
+    }
+    let mut end = col;
+    while end < chars.len() && is_word(chars[end]) {
+        end += 1;
+    }
+    if start == end || start == 0 || chars[start - 1] != '.' {
+        return None;
+    }
+    let name: String = chars[start..end].iter().collect();
+    let alias_end = start - 1;
+    let mut alias_start = alias_end;
+    while alias_start > 0 && is_word(chars[alias_start - 1]) {
+        alias_start -= 1;
+    }
+    if alias_start == alias_end {
+        return None;
+    }
+    Some((chars[alias_start..alias_end].iter().collect(), name))
+}
+
+/// the call `alias.name(` the cursor is inside, on its line: (alias, name, index of the active argument)
+fn native_call_around(text: &str, pos: (usize, usize)) -> Option<(String, String, usize)> {
+    let line = text.lines().nth(pos.0)?;
+    let chars: Vec<char> = line.chars().collect();
+    let cursor = pos.1.min(chars.len());
+    let mut depth = 0i32;
+    let mut commas = 0usize;
+    let mut open = None;
+    for i in (0..cursor).rev() {
+        match chars[i] {
+            ')' => depth += 1,
+            '(' if depth == 0 => {
+                open = Some(i);
+                break;
+            }
+            '(' => depth -= 1,
+            ',' if depth == 0 => commas += 1,
+            _ => {}
+        }
+    }
+    let open = open?;
+    let (alias, name) = native_member_under(text, (pos.0, open))?;
+    Some((alias, name, commas))
+}
+
+/// the function's documentation in markdown: its signature as code, then its `///` text
+fn native_function_markdown(function: &spg_modules::native::NativeFunction) -> String {
+    let mut md = format!("```spg\n{}\n```", spg_modules::native::display(function));
+    if let Some(doc) = &function.doc {
+        md.push_str("\n\n");
+        md.push_str(doc);
+    }
+    md
+}
+
 struct Server<W: Write> {
     out: W,
     docs: HashMap<String, Doc>,
@@ -685,6 +774,20 @@ impl<W: Write> Server<W> {
         crate::navigate::alias_clauses(&tokens).into_iter().find(|c| c.alias == alias)
     }
 
+    /// the function `alias.name` names, when `alias` is a `use ... from "x.dll" as alias` of this document
+    fn native_function_of(&self, uri: &str, alias: &str, name: &str) -> Option<spg_modules::native::NativeFunction> {
+        let clause = self.alias_clause(uri, alias)?;
+        if !spg_modules::native::is_native_path(&clause.file) {
+            return None;
+        }
+        if clause.names.as_ref().map_or(false, |ns| !ns.iter().any(|n| n == name)) {
+            return None;
+        }
+        let dir = self.docs.get(uri)?.path.as_ref()?.parent()?.to_path_buf();
+        let (_, library) = spg_modules::native::open_cached(&dir.join(&clause.file)).ok()?;
+        library.manifest.functions.iter().find(|f| f.name == name).cloned()
+    }
+
     /// `g.`: the public names of the file `g` is an alias of (only the listed ones, for
     /// `use (a, b) from "x" as g`), each with its `///` doc
     fn alias_members(&self, uri: &str, alias: &str) -> Vec<Json> {
@@ -696,6 +799,10 @@ impl<W: Write> Server<W> {
         let Some(dir) = self.docs.get(uri).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()) else {
             return Vec::new();
         };
+        // `use (sum) from "x.dll" as g`: a binary has no source, so its names come from the manifest
+        if spg_modules::native::is_native_path(&clause.file) {
+            return native_alias_members(&dir.join(&clause.file), clause.names.as_deref());
+        }
         // `./util.spg` joins as `dir/./util.spg`: drop the `.` as `locate` does
         let path: PathBuf = dir.join(&clause.file).components().filter(|c| !matches!(c, std::path::Component::CurDir)).collect();
         let Some(text) = self.source_of(&path) else {
@@ -1454,6 +1561,18 @@ impl<W: Write> Server<W> {
     }
 
     fn hover(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Json> {
+        // `mod.sum` where `mod` is a native binary: the function's signature and `///` text
+        if let Some(pos) = pos {
+            let text = self.docs.get(uri).map(|d| d.text.clone()).unwrap_or_default();
+            if let Some((alias, name)) = native_member_under(&text, pos) {
+                if let Some(function) = self.native_function_of(uri, &alias, &name) {
+                    return Some(Json::obj(vec![(
+                        "contents",
+                        Json::obj(vec![("kind", Json::str("markdown")), ("value", Json::Str(native_function_markdown(&function)))]),
+                    )]));
+                }
+            }
+        }
         // a file name (attach, from, font, image) explains the file it names, through its `//!` doc
         let value = match self.file_name_hover(uri, pos) {
             Some(md) => md,
@@ -1570,6 +1689,26 @@ impl<W: Write> Server<W> {
     /// `textDocument/signatureHelp`: the call around the cursor, its signature,
     /// and which arg the cursor is on
     fn signature_help(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Json> {
+        if let Some(pos) = pos {
+            let text = self.docs.get(uri).map(|d| d.text.clone()).unwrap_or_default();
+            if let Some((alias, name, active)) = native_call_around(&text, pos) {
+                if let Some(function) = self.native_function_of(uri, &alias, &name) {
+                    let parameters: Vec<Json> = function
+                        .params
+                        .iter()
+                        .map(|p| Json::obj(vec![("label", Json::Str(format!("{}: {}", p.name, if matches!(p.ty, spg_modules::native::NativeType::Int) { "int" } else if matches!(p.ty, spg_modules::native::NativeType::Float) { "float" } else { "bool" })))]))
+                        .collect();
+                    return Some(Json::obj(vec![
+                        ("signatures", Json::Arr(vec![Json::obj(vec![
+                            ("label", Json::Str(spg_modules::native::display(&function))),
+                            ("parameters", Json::Arr(parameters)),
+                        ])])),
+                        ("activeSignature", Json::int(0)),
+                        ("activeParameter", Json::int(active as i64)),
+                    ]));
+                }
+            }
+        }
         let (tokens, at, _) = self.member_context(uri, pos)?;
         // `recv.f(`: the method of the receiver's struct wins over a free name `f`
         let decls = crate::navigate::declarations(&tokens);
@@ -2552,6 +2691,99 @@ mod tests {
     }
 
     #[test]
+    /// needs the test binary built by native-sum: set SPG_TEST_NATIVE_SUM to its path
+    #[test]
+    fn completion_after_a_native_alias_lists_the_binary_functions_with_signatures() {
+        let Ok(original) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
+        let (f, uri) = tmp_file("compl_native", "let x = 1\n");
+        std::fs::copy(&original, f.parent().unwrap().join("libnative_sum.so")).unwrap();
+        // `use (sum) from "x.so" as mod`: the names of the manifest, under `mod.`
+        let text = "use (sum) from \"./libnative_sum.so\" as mod\nprint(mod.)\n";
+        let (_, out) = session(vec![
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(9, "textDocument/completion", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+                ("position", Json::obj(vec![("line", Json::int(1)), ("character", Json::int(10))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let resp = out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(9.0)).unwrap();
+        let items = resp.get("result").unwrap().as_array().unwrap();
+        let sum = items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some("sum"))
+            .unwrap_or_else(|| panic!("missing sum: {:?}", labels_of(items)));
+        assert_eq!(sum.get("detail").and_then(Json::as_str), Some("sum(a: int, b: int) -> int"));
+        assert_eq!(
+            sum.get("documentation").and_then(Json::as_str),
+            Some("adds two integers, wrapping on overflow"),
+        );
+    }
+
+    /// every function of the binary is offered under `mod.`, with its types in the detail
+    #[test]
+    fn completion_after_a_native_alias_offers_every_type_of_the_binary() {
+        let Ok(original) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
+        let (f, uri) = tmp_file("compl_all_types", "let x = 1\n");
+        std::fs::copy(&original, f.parent().unwrap().join("libnative_sum.so")).unwrap();
+        let text = "use (sum, half, is_even, tick, greet) from \"./libnative_sum.so\" as mod\nprint(mod.)\n";
+        let (_, out) = session(vec![
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(9, "textDocument/completion", Json::obj(vec![
+                ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+                ("position", Json::obj(vec![("line", Json::int(1)), ("character", Json::int(10))])),
+            ])),
+            note("exit", Json::Null),
+        ]);
+        let resp = out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(9.0)).unwrap();
+        let items = resp.get("result").unwrap().as_array().unwrap();
+        let detail = |label: &str| {
+            items.iter()
+                .find(|i| i.get("label").and_then(Json::as_str) == Some(label))
+                .and_then(|i| i.get("detail").and_then(Json::as_str).map(str::to_string))
+                .unwrap_or_else(|| panic!("missing {}: {:?}", label, labels_of(items)))
+        };
+        assert_eq!(detail("sum"), "sum(a: int, b: int) -> int");
+        assert_eq!(detail("half"), "half(x: float) -> float");
+        assert_eq!(detail("is_even"), "is_even(n: int) -> bool");
+        assert_eq!(detail("tick"), "tick(n: int) -> void");
+        assert_eq!(detail("greet"), "greet(name: string) -> string");
+    }
+
+    /// hover and signature help for `mod.sum` on a native binary. needs SPG_TEST_NATIVE_SUM
+    #[test]
+    fn hover_and_signature_help_explain_a_native_function() {
+        let Ok(original) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
+        let (f, uri) = tmp_file("hover_native", "let x = 1\n");
+        std::fs::copy(&original, f.parent().unwrap().join("libnative_sum.so")).unwrap();
+        let text = "use (sum) from \"./libnative_sum.so\" as mod\nprint(mod.sum(2, 3))\n";
+        let open = note("textDocument/didOpen", Json::obj(vec![(
+            "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))]));
+        let at = |line: i64, character: i64| Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+            ("position", Json::obj(vec![("line", Json::int(line)), ("character", Json::int(character))])),
+        ]);
+        let (_, out) = session(vec![
+            open,
+            // on `sum` in `mod.sum`
+            req(8, "textDocument/hover", at(1, 11)),
+            // after `mod.sum(2, ` : the second argument is active
+            req(9, "textDocument/signatureHelp", at(1, 17)),
+            note("exit", Json::Null),
+        ]);
+        let result = |id: f64| out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(id)).unwrap().get("result").unwrap().clone();
+
+        let hover = result(8.0);
+        let value = hover.get("contents").and_then(|c| c.get("value")).and_then(Json::as_str).unwrap().to_string();
+        assert!(value.contains("sum(a: int, b: int) -> int"), "hover: {}", value);
+        assert!(value.contains("adds two integers, wrapping on overflow"), "hover: {}", value);
+
+        let help = result(9.0);
+        let sig = &help.get("signatures").unwrap().as_array().unwrap()[0];
+        assert_eq!(sig.get("label").and_then(Json::as_str), Some("sum(a: int, b: int) -> int"));
+        assert_eq!(help.get("activeParameter").and_then(Json::as_f64), Some(1.0));
+    }
+
     fn completion_after_alias_dot_lists_the_public_names_of_the_file() {
         let (f, uri) = tmp_file("compl_alias", "let x = 1\n");
         std::fs::write(

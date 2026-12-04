@@ -33,6 +33,17 @@ fn lifted_name(name: &str) -> String {
 /// (its own top-level symbols plus whatever it imported)
 pub type NameMap = HashMap<String, String>;
 
+/// an alias of a native binary (`use (sum) from "x.dll" as mod`): what it brings in and what the binary has
+#[derive(Clone, Debug)]
+pub struct NativeAlias {
+    /// the path as written in the `use`
+    pub from: String,
+    /// the names the `use` lists
+    pub imported: Vec<String>,
+    /// every function the binary exports, listed or not
+    pub exports: Vec<String>,
+}
+
 pub struct Renamer<'a> {
     map: &'a NameMap,
     /// names that two `attach`s provide with DIFFERENT meanings. harmless
@@ -48,6 +59,7 @@ pub struct Renamer<'a> {
     lifted: Vec<Stmt>,
     /// the names `as file` introduces in this module. `file` alone is not a value
     aliases: HashSet<String>,
+    native_aliases: std::collections::HashMap<String, NativeAlias>,
     /// every misuse of an alias in this module (write to a member, unknown member, alias as
     /// a value), as (where, message), in source order. the first one is reported
     alias_faults: std::cell::RefCell<Vec<(Pos, String)>>,
@@ -62,6 +74,7 @@ impl<'a> Renamer<'a> {
             shadowed: Vec::new(),
             lifted: Vec::new(),
             aliases: HashSet::new(),
+            native_aliases: std::collections::HashMap::new(),
             alias_faults: std::cell::RefCell::new(Vec::new()),
         }
     }
@@ -74,6 +87,11 @@ impl<'a> Renamer<'a> {
     /// the ambiguous names that were actually used, first use first
     pub fn used_ambiguous(&self) -> Vec<String> {
         self.hits.borrow().clone()
+    }
+
+    pub fn with_native_aliases(mut self, natives: std::collections::HashMap<String, NativeAlias>) -> Self {
+        self.native_aliases = natives;
+        self
     }
 
     pub fn with_aliases(mut self, names: HashSet<String>) -> Self {
@@ -397,7 +415,27 @@ impl<'a> Renamer<'a> {
         if let Expr::Field { object, field, pos } = expr {
             if let Expr::Ident(root, _) = object.as_ref() {
                 if !self.is_local(root) && self.aliases.contains(root) {
-                    self.fault(pos, format!("'{root}.{field}' does not exist: '{root}' has no public name '{field}' (check the file, or that it is marked public)"));
+                    let message = match self.native_aliases.get(root) {
+                        // the binary has it, but the `use` did not list it
+                        Some(native) if native.exports.iter().any(|e| e == field) => {
+                            let mut names = native.imported.clone();
+                            names.push(field.clone());
+                            format!(
+                                "'{root}.{field}' is in the binary \"{}\" but was not imported: list it in the use, e.g. use ({}) from \"{}\" as {root}",
+                                native.from,
+                                names.join(", "),
+                                native.from
+                            )
+                        }
+                        Some(native) => format!(
+                            "'{root}.{field}' does not exist: the binary \"{}\" has no function '{field}'",
+                            native.from
+                        ),
+                        None => format!(
+                            "'{root}.{field}' does not exist: '{root}' has no public name '{field}' (check the file, or that it is marked public)"
+                        ),
+                    };
+                    self.fault(pos, message);
                     return;
                 }
             }

@@ -297,12 +297,16 @@ pub fn sig_param_names(sig: &str) -> Option<Vec<String>> {
 
 /// every overload of a library function that names its parameters, in the order they are declared
 pub fn lib_named_overloads(name: &str) -> Vec<Vec<String>> {
-    spg_libs::all_functions()
+    let statics = spg_libs::all_functions()
         .into_iter()
         .filter(|(_, module, f)| format!("@{}.{}", module.name, f.name) == name)
-        .filter_map(|(_, _, f)| sig_param_names(f.sig))
-        .filter(|names| !names.is_empty())
-        .collect()
+        .filter_map(|(_, _, f)| sig_param_names(f.sig));
+    // functions of native binaries: their signature, with the names, is registered at run time
+    let natives = spg_libs::dynamic::entries()
+        .into_iter()
+        .filter(|(_, module, fname, _)| format!("@{}.{}", module, fname) == name)
+        .filter_map(|(_, _, _, sig)| sig_param_names(&sig));
+    statics.chain(natives).filter(|names| !names.is_empty()).collect()
 }
 
 pub fn parse_sig(sig: &str) -> (Vec<Ty>, Ty) {
@@ -981,4 +985,30 @@ pub fn native_method_names(ty: &Ty) -> Vec<String> {
     names.sort();
     names.dedup();
     names
+}
+
+#[cfg(test)]
+mod native_named_args_tests {
+    use super::*;
+
+    extern "C" fn first(a: i64, _b: i64) -> i64 {
+        a
+    }
+
+    #[test]
+    fn a_registered_binary_function_offers_its_parameter_names_for_named_args() {
+        spg_libs::dynamic::register(
+            "nativenamedtest",
+            "first",
+            "(a: int, b: int) -> int",
+            2,
+            first as usize,
+            Box::new(()),
+        )
+        .unwrap();
+        assert_eq!(
+            lib_named_overloads("@nativenamedtest.first"),
+            vec![vec!["a".to_string(), "b".to_string()]]
+        );
+    }
 }

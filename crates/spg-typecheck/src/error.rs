@@ -883,6 +883,12 @@ impl TypeError {
 /// library (only the core ones are written with `@`, so `@regex.matches` would be wrong)
 fn shown(name: &str) -> String {
     let base = display_name(name);
+    // a function of a native binary: its internal name is `@native<id>.<fn>`, shown as `<fn>`
+    if let Some(rest) = base.strip_prefix("@native") {
+        if let Some((_, function)) = rest.split_once('.') {
+            return function.to_string();
+        }
+    }
     if let Some(rest) = base.strip_prefix('@') {
         if let Some((ns, _)) = rest.split_once('.') {
             if spg_libs::module(ns).is_some_and(|m| m.kind == spg_libs::Kind::Attach) {

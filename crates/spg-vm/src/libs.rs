@@ -82,19 +82,74 @@ fn to_lib(value: Value, depth: usize) -> LibValue {
 
 /// a call of a native binary's function. `use` checked the signature: every argument and the
 /// result are `int` for now
-fn call_native_binary(index: u16, args: &mut Vec<Value>) -> Result<Value, RuntimeError> {
-    let mut ints = Vec::with_capacity(args.len());
-    for arg in args.drain(..) {
+/// a value as it crosses to a native binary: an int, a float as its bits, a bool as 0 or 1
+pub fn to_abi(value: Value) -> Result<i64, RuntimeError> {
+    match value {
+        Value::Int(n) => Ok(n),
+        Value::Float(f) => Ok(f.to_bits() as i64),
+        Value::Bool(b) => Ok(b as i64),
+        other => Err(RuntimeError::TypeMismatch { expected: "int, float or bool", found: other.type_name() }),
+    }
+}
+
+/// a result back from a native binary, read as the kind its signature declares. a string result
+/// is copied out of the binary's record, and the binary frees its own memory
+pub fn from_abi(raw: i64, kind: spg_libs::dynamic::Kind) -> Value {
+    use spg_libs::dynamic::{Kind, StrOut};
+    match kind {
+        Kind::Int => Value::Int(raw),
+        Kind::Float => Value::Float(f64::from_bits(raw as u64)),
+        Kind::Bool => Value::Bool(raw != 0),
+        Kind::String => {
+            if raw == 0 {
+                return Value::String(std::rc::Rc::new(String::new()));
+            }
+            let out = raw as *mut StrOut;
+            // SAFETY: a string result is a StrOut the binary built; it stays valid until its own
+            // `free` runs, and that happens only after the bytes are copied
+            let text = unsafe {
+                let bytes = std::slice::from_raw_parts((*out).ptr, (*out).len);
+                let text = String::from_utf8_lossy(bytes).into_owned();
+                ((*out).free)(out);
+                text
+            };
+            Value::String(std::rc::Rc::new(text))
+        }
+        Kind::Void => Value::Void,
+    }
+}
+
+/// a call to a native binary's function with its argument values. a string argument is handed over
+/// as a record that points at its text, and the text is kept alive until the call returns
+pub fn call_native_values(index: u16, args: Vec<Value>) -> Result<Value, RuntimeError> {
+    use spg_libs::dynamic::StrIn;
+    let mut raw = Vec::with_capacity(args.len());
+    // the records and the texts they point at live until the call returns, so the addresses are valid
+    let mut records: Vec<Box<StrIn>> = Vec::new();
+    let mut texts: Vec<std::rc::Rc<String>> = Vec::new();
+    for arg in args {
         match arg {
-            Value::Int(n) => ints.push(n),
-            other => return Err(RuntimeError::TypeMismatch { expected: "int", found: other.type_name() }),
+            Value::String(text) => {
+                let record = Box::new(StrIn { ptr: text.as_ptr(), len: text.len() });
+                raw.push(&*record as *const StrIn as i64);
+                records.push(record);
+                texts.push(text);
+            }
+            other => raw.push(to_abi(other)?),
         }
     }
-    match spg_libs::dynamic::call(index, &ints) {
-        Some(Ok(n)) => Ok(Value::Int(n)),
+    let answer = spg_libs::dynamic::call(index, &raw);
+    drop(records);
+    drop(texts);
+    match answer {
+        Some(Ok((n, kind))) => Ok(from_abi(n, kind)),
         Some(Err(reason)) => Err(RuntimeError::Process { function: "native", reason }),
         None => Err(RuntimeError::Process { function: "lib", reason: format!("internal: no library function #{index}") }),
     }
+}
+
+fn call_native_binary(index: u16, args: &mut Vec<Value>) -> Result<Value, RuntimeError> {
+    call_native_values(index, args.drain(..).collect())
 }
 
 fn from_lib(program: &Program, value: LibValue, function: &'static str) -> Result<Value, RuntimeError> {

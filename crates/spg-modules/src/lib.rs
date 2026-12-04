@@ -334,6 +334,8 @@ impl Resolver {
         let mut aliases: Vec<(String, spg_parser::ast::Pos)> = Vec::new();
         // the dotted names an alias brings in (`file.x`), each with where it was used
         let mut aliased: HashMap<String, spg_parser::ast::Pos> = HashMap::new();
+        // the aliases that name a native binary, with what each lists and what the binary exports
+        let mut native_aliases: HashMap<String, rename::NativeAlias> = HashMap::new();
 
         for stmt in &program.stmts {
             let (names, from, pos, is_reexport, alias) = match stmt {
@@ -343,6 +345,15 @@ impl Resolver {
             };
             if let Some(alias) = alias {
                 note_alias(&mut aliases, alias, pos, path)?;
+                if native::is_native_path(from) && !is_reexport {
+                    let exports = native::open_cached(&dir.join(from))
+                        .map(|(_, lib)| lib.manifest.functions.iter().map(|f| f.name.clone()).collect())
+                        .unwrap_or_default();
+                    native_aliases.insert(
+                        alias.clone(),
+                        rename::NativeAlias { from: from.clone(), imported: names.clone(), exports },
+                    );
+                }
             }
 
             let resolved = self.resolve_names(path, &dir, names, from, pos)?;
@@ -493,7 +504,8 @@ impl Resolver {
         let alias_names: std::collections::HashSet<String> = aliases.iter().map(|(a, _)| a.clone()).collect();
         let mut renamer = Renamer::new(&name_map)
             .with_ambiguous(ambiguous.keys().cloned().collect())
-            .with_aliases(alias_names);
+            .with_aliases(alias_names)
+            .with_native_aliases(native_aliases);
         renamer.rename_program(&mut program.stmts);
         if let Some(name) = renamer.used_ambiguous().into_iter().next() {
             let (first, second) = ambiguous.remove(&name).expect("only ambiguous names are recorded");
@@ -565,14 +577,8 @@ impl Resolver {
                 .iter()
                 .find(|f| &f.name == name)
                 .expect("checked against the manifest above");
-            if !native::is_int_only(function) {
-                return Err(native_error(format!(
-                    "function '{}' uses types other than int: only int parameters and results are supported for now",
-                    name
-                )));
-            }
             let address = library.symbol(name).map_err(native_error)?;
-            spg_libs::dynamic::register(
+            let index = spg_libs::dynamic::register(
                 &key,
                 name,
                 &native::signature(function),
@@ -581,6 +587,10 @@ impl Resolver {
                 Box::new(library.clone()),
             )
             .map_err(native_error)?;
+            // a binary built with spaghetti-export can report its panics; an older one just cannot
+            if let Ok(take_panic) = library.symbol("spg_take_panic") {
+                spg_libs::dynamic::set_panic_check(index, take_panic as usize);
+            }
             out.push((name.clone(), Symbol { mangled: format!("@{}.{}", key, name), exported: true, pos: pos.clone() }));
         }
         Ok(out)
@@ -887,5 +897,46 @@ mod edited_binary_tests {
         let new_modules: Vec<&String> = after.iter().filter(|m| !before.contains(m)).collect();
         assert_eq!(new_modules.len(), 1, "the rebuilt binary gets its own module key: {:?}", after);
         assert!(new_modules[0].starts_with("native"));
+    }
+}
+
+#[cfg(test)]
+mod alias_member_tests {
+    use super::*;
+
+    /// resolves a program that uses the sum binary under `mod`, with `source` as its body
+    fn resolve_with_binary(name: &str, source: &str) -> Result<Program, ModuleError> {
+        let dir = std::env::temp_dir().join(format!("spg_alias_member_{}_{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(std::env::var("SPG_TEST_NATIVE_SUM").unwrap(), dir.join("libnative_sum.so")).unwrap();
+        let entry = dir.join("main.spg");
+        std::fs::write(&entry, source).unwrap();
+        resolve(&entry)
+    }
+
+    #[test]
+    fn a_function_the_binary_has_but_the_use_did_not_list_says_so() {
+        let Ok(_) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
+        let err = resolve_with_binary(
+            "not_listed",
+            "use (sum) from \"./libnative_sum.so\" as mod\nprint(mod.sub(1, 2))\n",
+        )
+        .unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("is in the binary"), "{}", text);
+        assert!(text.contains("use (sum, sub) from \"./libnative_sum.so\" as mod"), "{}", text);
+    }
+
+    #[test]
+    fn a_function_the_binary_does_not_have_says_so() {
+        let Ok(_) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
+        let err = resolve_with_binary(
+            "no_such",
+            "use (sum) from \"./libnative_sum.so\" as mod\nprint(mod.nope(1, 2))\n",
+        )
+        .unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("the binary \"./libnative_sum.so\" has no function 'nope'"), "{}", text);
     }
 }

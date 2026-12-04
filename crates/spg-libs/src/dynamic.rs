@@ -7,12 +7,62 @@
 use std::any::Any;
 use std::sync::Mutex;
 
+/// the type of a value that crosses to a native binary and back. every value crosses as an `i64`
+/// (a float as its bits, a bool as 0 or 1), so the kind is only needed to read the result
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Int,
+    Float,
+    Bool,
+    String,
+    Void,
+}
+
+/// a string argument, as the binary reads it: a pointer and a length, valid for the call only.
+/// the VM keeps the text alive, and the binary copies it if it needs to keep it.
+/// the layout is the one `spaghetti-export` declares
+#[repr(C)]
+pub struct StrIn {
+    pub ptr: *const u8,
+    pub len: usize,
+}
+
+/// a string result, as the binary hands it back: the text, its capacity, and the function that frees
+/// it. the binary allocates and frees everything, so the VM only copies the bytes and calls `free`.
+/// the layout is the one `spaghetti-export` declares
+#[repr(C)]
+pub struct StrOut {
+    pub ptr: *mut u8,
+    pub len: usize,
+    pub cap: usize,
+    pub free: unsafe extern "C" fn(*mut StrOut),
+}
+
+fn parse_kind(text: &str) -> Option<Kind> {
+    match text.trim() {
+        "int" => Some(Kind::Int),
+        "float" => Some(Kind::Float),
+        "bool" => Some(Kind::Bool),
+        "string" => Some(Kind::String),
+        "void" => Some(Kind::Void),
+        _ => None,
+    }
+}
+
+/// the result kind of a signature `(params) -> result`
+fn result_kind(sig: &str) -> Option<Kind> {
+    parse_kind(sig.rsplit_once("->")?.1)
+}
+
 struct Registered {
     module: String,
     name: String,
-    /// `(int, int) -> int`: the signature the checker reads, from the binary's manifest
+    /// `(a: int, b: int) -> int`: the signature the checker reads, from the binary's manifest
     sig: String,
     arity: usize,
+    result: Kind,
+    /// the binary's `spg_take_panic`, when it has one: asked after each call for a caught panic
+    panic_check: usize,
     address: usize,
     // keeps the binary loaded while its functions can still be called
     _keep_alive: Box<dyn Any + Send>,
@@ -40,6 +90,8 @@ pub fn register(
     if arity > 4 {
         return Err(format!("native function '{}' takes {} arguments: at most 4 are supported", name, arity));
     }
+    let result = result_kind(sig)
+        .ok_or_else(|| format!("native function '{}' has no known result type in '{}'", name, sig))?;
     let mut registry = REGISTRY.lock().map_err(|_| "native registry is poisoned".to_string())?;
     if let Some(pos) = registry.iter().position(|r| r.module == module && r.name == name) {
         return Ok((base() as usize + pos) as u16);
@@ -53,6 +105,8 @@ pub fn register(
         name: name.to_string(),
         sig: sig.to_string(),
         arity,
+        result,
+        panic_check: 0,
         address,
         _keep_alive: keep_alive,
     });
@@ -76,17 +130,46 @@ pub fn entries() -> Vec<(u16, String, String, String)> {
         .collect()
 }
 
-/// calls a dynamic function with `i64` arguments. `None` when `index` is not a dynamic one
-pub fn call(index: u16, args: &[i64]) -> Option<Result<i64, String>> {
-    let (address, arity) = {
+/// records the binary's `spg_take_panic` for a function, so its panics reach the program as errors
+pub fn set_panic_check(index: u16, address: usize) {
+    if let Ok(mut registry) = REGISTRY.lock() {
+        if let Some(entry) = (index as usize).checked_sub(base() as usize).and_then(|i| registry.get_mut(i)) {
+            entry.panic_check = address;
+        }
+    }
+}
+
+/// the message of a panic the binary caught during the call, if it caught one
+unsafe fn caught_panic(check: usize) -> Option<String> {
+    let take: unsafe extern "C" fn() -> *mut StrOut = std::mem::transmute(check);
+    let out = take();
+    if out.is_null() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(std::slice::from_raw_parts((*out).ptr, (*out).len)).into_owned();
+    ((*out).free)(out);
+    Some(text)
+}
+
+/// calls a dynamic function with its arguments as `i64`. returns the raw result with its kind, so
+/// the caller reads it as an int, a float (its bits) or a bool. `None` when `index` is not a dynamic one
+pub fn call(index: u16, args: &[i64]) -> Option<Result<(i64, Kind), String>> {
+    let (address, arity, result, panic_check) = {
         let registry = REGISTRY.lock().ok()?;
         let entry = registry.get((index as usize).checked_sub(base() as usize)?)?;
-        (entry.address, entry.arity)
+        (entry.address, entry.arity, entry.result, entry.panic_check)
     };
     if args.len() != arity {
         return Some(Err(format!("expected {} arguments, found {}", arity, args.len())));
     }
-    Some(Ok(call_address(address, args)))
+    let raw = call_address(address, args);
+    if panic_check != 0 {
+        // SAFETY: the check is the binary's own `spg_take_panic`, read when the binary was registered
+        if let Some(message) = unsafe { caught_panic(panic_check) } {
+            return Some(Err(format!("the native function panicked: {}", message)));
+        }
+    }
+    Some(Ok((raw, result)))
 }
 
 /// calls the function at `address`, typed by its argument count. the caller guarantees
@@ -148,20 +231,20 @@ mod tests {
     #[test]
     fn calls_a_registered_function_with_its_arguments() {
         let index = register("testmod", "add2", "(int, int) -> int", 2, add2 as usize, Box::new(())).unwrap();
-        assert_eq!(call(index, &[2, 3]).unwrap().unwrap(), 5);
+        assert_eq!(call(index, &[2, 3]).unwrap().unwrap().0, 5);
         assert_eq!(describe(index), Some(("testmod".to_string(), "add2".to_string())));
     }
 
     #[test]
     fn calls_a_function_with_no_arguments() {
         let index = register("testmod", "answer2", "() -> int", 0, answer as usize, Box::new(())).unwrap();
-        assert_eq!(call(index, &[]).unwrap().unwrap(), 42);
+        assert_eq!(call(index, &[]).unwrap().unwrap().0, 42);
     }
 
     #[test]
     fn calls_a_function_with_four_arguments() {
         let index = register("testmod", "sum4", "(int, int, int, int) -> int", 4, sum4 as usize, Box::new(())).unwrap();
-        assert_eq!(call(index, &[1, 2, 3, 4]).unwrap().unwrap(), 10);
+        assert_eq!(call(index, &[1, 2, 3, 4]).unwrap().unwrap().0, 10);
     }
 
     #[test]
@@ -188,6 +271,20 @@ mod tests {
         let index = register("testmod", "listed", "(int) -> int", 1, add2 as usize, Box::new(())).unwrap();
         let found = entries().into_iter().find(|e| e.0 == index).unwrap();
         assert_eq!((found.1.as_str(), found.2.as_str(), found.3.as_str()), ("testmod", "listed", "(int) -> int"));
+    }
+
+    #[test]
+    fn the_result_kind_comes_from_the_signature() {
+        let index = register("testmod", "halfish", "(float) -> float", 1, add2 as usize, Box::new(())).unwrap();
+        assert_eq!(call(index, &[0]).unwrap().unwrap().1, Kind::Float);
+        let index = register("testmod", "tickish", "(int) -> void", 1, add2 as usize, Box::new(())).unwrap();
+        assert_eq!(call(index, &[0]).unwrap().unwrap().1, Kind::Void);
+    }
+
+    #[test]
+    fn a_signature_without_a_known_result_is_refused() {
+        let err = register("testmod", "odd", "(int) -> map", 1, add2 as usize, Box::new(())).unwrap_err();
+        assert!(err.contains("no known result type"));
     }
 
     #[test]

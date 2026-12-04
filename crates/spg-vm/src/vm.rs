@@ -980,21 +980,29 @@ impl<'p> Vm<'p> {
             }
 
             // a function of a native binary: its index is past the static libraries. the arguments
-            // go straight from the stack into a fixed array, with no allocation (a binary takes at most 4)
+            // go from the stack into a fixed array, with no allocation (a binary takes at most 4). a
+            // string argument takes the slower path, which keeps its text alive for the call
             OpCode::CallBuiltin { id: spg_typecheck::BuiltinId::Lib(index), argc }
                 if index >= spg_libs::dynamic::base() =>
             {
-                let mut ints = [0i64; 4];
-                for slot in ints[..argc].iter_mut().rev() {
-                    *slot = match frame.pop()? {
-                        Value::Int(n) => n,
-                        other => return Err(RuntimeError::TypeMismatch { expected: "int", found: other.type_name() }),
-                    };
+                let mut vals: [Value; 4] = [Value::Void, Value::Void, Value::Void, Value::Void];
+                for i in (0..argc).rev() {
+                    vals[i] = frame.pop()?;
                 }
-                match spg_libs::dynamic::call(index, &ints[..argc]) {
-                    Some(Ok(n)) => frame.push(Value::Int(n)),
-                    Some(Err(reason)) => return Err(RuntimeError::Process { function: "native", reason }),
-                    None => return Err(RuntimeError::Process { function: "lib", reason: format!("internal: no library function #{index}") }),
+                if vals[..argc].iter().any(|v| matches!(v, Value::String(_))) {
+                    let args: Vec<Value> = vals[..argc].iter_mut().map(|v| std::mem::replace(v, Value::Void)).collect();
+                    let value = crate::libs::call_native_values(index, args)?;
+                    frame.push(value);
+                } else {
+                    let mut raw = [0i64; 4];
+                    for i in 0..argc {
+                        raw[i] = crate::libs::to_abi(std::mem::replace(&mut vals[i], Value::Void))?;
+                    }
+                    match spg_libs::dynamic::call(index, &raw[..argc]) {
+                        Some(Ok((n, kind))) => frame.push(crate::libs::from_abi(n, kind)),
+                        Some(Err(reason)) => return Err(RuntimeError::Process { function: "native", reason }),
+                        None => return Err(RuntimeError::Process { function: "lib", reason: format!("internal: no library function #{index}") }),
+                    }
                 }
             }
             // a function of a native library (ps, http, ...): the library does the work on plain values

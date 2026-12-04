@@ -1,6 +1,6 @@
 //! Native binaries (`.so` on Linux, `.dll` on Windows) brought in with `use`.
 //!
-//! A binary carries its own manifest, written by `spg_export!` (see native-sum):
+//! A binary carries its own manifest, written by `spaghetti_export!` (see native-sum):
 //! the ABI version and one line per exported function. This module reads that
 //! text. Loading the bytes is a separate step.
 
@@ -13,6 +13,10 @@ pub enum NativeType {
     Int,
     Float,
     Bool,
+    /// text: passed as a pointer and length, returned as an owned copy made by the binary
+    Str,
+    /// a result only: the function returns nothing
+    Void,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,22 +30,39 @@ pub struct NativeFunction {
     pub name: String,
     pub params: Vec<NativeParam>,
     pub ret: NativeType,
+    /// the `///` text of the function in the binary's source, one line, if it has any
+    pub doc: Option<String>,
 }
 
-/// the signature as the checker reads it: `(int, int) -> int`
+/// the signature as the checker reads it, with the parameter names so named arguments work:
+/// `(a: int, b: int) -> int`
 pub fn signature(function: &NativeFunction) -> String {
-    let name_of = |ty: NativeType| match ty {
+    let params: Vec<String> = function
+        .params
+        .iter()
+        .map(|p| format!("{}: {}", p.name, type_name(p.ty)))
+        .collect();
+    format!("({}) -> {}", params.join(", "), type_name(function.ret))
+}
+
+/// the signature for people to read, with the parameter names: `sum(a: int, b: int) -> int`
+pub fn display(function: &NativeFunction) -> String {
+    let params: Vec<String> = function
+        .params
+        .iter()
+        .map(|p| format!("{}: {}", p.name, type_name(p.ty)))
+        .collect();
+    format!("{}({}) -> {}", function.name, params.join(", "), type_name(function.ret))
+}
+
+fn type_name(ty: NativeType) -> &'static str {
+    match ty {
         NativeType::Int => "int",
         NativeType::Float => "float",
         NativeType::Bool => "bool",
-    };
-    let params: Vec<&str> = function.params.iter().map(|p| name_of(p.ty)).collect();
-    format!("({}) -> {}", params.join(", "), name_of(function.ret))
-}
-
-/// true when every parameter and the result are `int`, the only types the runtime calls so far
-pub fn is_int_only(function: &NativeFunction) -> bool {
-    function.ret == NativeType::Int && function.params.iter().all(|p| p.ty == NativeType::Int)
+        NativeType::Str => "string",
+        NativeType::Void => "void",
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +77,8 @@ pub fn is_native_path(path: &str) -> bool {
     path.ends_with(".so") || path.ends_with(".dll")
 }
 
-/// reads the manifest text: an `abi N` line, then one `fn name(p: type, ...) -> type` line per function
+/// reads the manifest text: an `abi N` line, then one `fn name(p: type, ...) -> type` line per function,
+/// and optionally one `doc name text` line per function with its documentation
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let mut lines = text.lines().filter(|line| !line.trim().is_empty());
 
@@ -70,8 +92,21 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     }
 
     let mut functions = Vec::new();
+    let mut docs: Vec<(String, String)> = Vec::new();
     for line in lines {
-        functions.push(parse_function(line)?);
+        if let Some(rest) = line.strip_prefix("doc ") {
+            let (name, text) = rest.split_once(' ').ok_or_else(|| format!("malformed doc line '{}'", line))?;
+            docs.push((name.to_string(), text.trim().to_string()));
+        } else {
+            functions.push(parse_function(line)?);
+        }
+    }
+    for (name, text) in docs {
+        let function = functions
+            .iter_mut()
+            .find(|f| f.name == name)
+            .ok_or_else(|| format!("documentation for '{}', which the manifest does not declare", name))?;
+        function.doc = Some(text);
     }
     Ok(Manifest { abi, functions })
 }
@@ -94,19 +129,32 @@ fn parse_function(line: &str) -> Result<NativeFunction, String> {
     if !inside.is_empty() {
         for part in inside.split(',') {
             let (pname, pty) = part.split_once(':').ok_or_else(bad)?;
-            params.push(NativeParam { name: pname.trim().to_string(), ty: parse_type(pty.trim())? });
+            params.push(NativeParam { name: pname.trim().to_string(), ty: parse_param_type(pty.trim())? });
         }
     }
 
-    Ok(NativeFunction { name, params, ret: parse_type(ret_text)? })
+    Ok(NativeFunction { name, params, ret: parse_return_type(ret_text)?, doc: None })
 }
 
-fn parse_type(text: &str) -> Result<NativeType, String> {
+/// a parameter's type, by the name the binary's manifest uses for it
+fn parse_param_type(text: &str) -> Result<NativeType, String> {
     match text {
         "i64" => Ok(NativeType::Int),
         "f64" => Ok(NativeType::Float),
         "bool" => Ok(NativeType::Bool),
-        other => Err(format!("type '{}' cannot cross the native boundary (use i64, f64 or bool)", other)),
+        "string" => Ok(NativeType::Str),
+        "void" => Err("'void' is only a result: a parameter needs i64, f64, bool or string".to_string()),
+        other => Err(format!("type '{}' cannot cross the native boundary (use i64, f64, bool or string)", other)),
+    }
+}
+
+/// a result's type: as a parameter, plus `void` for a function that returns nothing
+fn parse_return_type(text: &str) -> Result<NativeType, String> {
+    match text {
+        "void" => Ok(NativeType::Void),
+        other => parse_param_type(other).map_err(|_| {
+            format!("type '{}' cannot cross the native boundary (use i64, f64, bool, string or void)", other)
+        }),
     }
 }
 
@@ -202,7 +250,7 @@ impl NativeLibrary {
     }
 
     /// copies `bytes` to a unique file, loads the copy, checks its ABI version and reads its manifest.
-    /// nothing is called except the two functions every `spg_export!` binary has
+    /// nothing is called except the two functions every `spaghetti_export!` binary has
     fn load(path: &std::path::Path, bytes: &[u8], fp: u64) -> Result<NativeLibrary, String> {
         let dir = copy_dir();
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create the folder for native copies: {}", e))?;
@@ -225,22 +273,22 @@ impl NativeLibrary {
         // SAFETY: opening a library runs its initializers; the binary is the user's own
         let library = unsafe { libloading::Library::new(copy) }.map_err(|e| format!("cannot open the binary: {}", e))?;
 
-        // SAFETY: the symbol is declared by spg_export! with exactly this signature
+        // SAFETY: the symbol is declared by spaghetti_export! with exactly this signature
         let abi = unsafe {
             let version: libloading::Symbol<AbiVersionFn> = library
                 .get(b"spg_abi_version\0")
-                .map_err(|_| "no spg_abi_version: the binary was not built with spg_export!".to_string())?;
+                .map_err(|_| "no spg_abi_version: the binary was not built with spaghetti_export!".to_string())?;
             version()
         };
         if abi != SUPPORTED_ABI {
             return Err(format!("ABI version {} is not supported (this engine speaks ABI {})", abi, SUPPORTED_ABI));
         }
 
-        // SAFETY: the symbol is declared by spg_export! and returns a static NUL-terminated text
+        // SAFETY: the symbol is declared by spaghetti_export! and returns a static NUL-terminated text
         let text = unsafe {
             let manifest: libloading::Symbol<ManifestFn> = library
                 .get(b"spg_manifest\0")
-                .map_err(|_| "no spg_manifest: the binary was not built with spg_export!".to_string())?;
+                .map_err(|_| "no spg_manifest: the binary was not built with spaghetti_export!".to_string())?;
             let ptr = manifest();
             if ptr.is_null() {
                 return Err("the manifest of the binary is null".to_string());
@@ -307,6 +355,24 @@ mod tests {
     }
 
     #[test]
+    fn attaches_the_doc_line_to_its_function() {
+        let manifest = parse_manifest("abi 1\nfn sum(a: i64, b: i64) -> i64\ndoc sum adds two integers").unwrap();
+        assert_eq!(manifest.functions[0].doc.as_deref(), Some("adds two integers"));
+    }
+
+    #[test]
+    fn a_function_without_a_doc_line_has_no_doc() {
+        let manifest = parse_manifest(SUM).unwrap();
+        assert_eq!(manifest.functions[0].doc, None);
+    }
+
+    #[test]
+    fn refuses_a_doc_for_a_function_the_manifest_does_not_declare() {
+        let err = parse_manifest("abi 1\nfn sum(a: i64) -> i64\ndoc other hello").unwrap_err();
+        assert!(err.contains("which the manifest does not declare"));
+    }
+
+    #[test]
     fn rejects_an_empty_manifest() {
         assert!(parse_manifest("").unwrap_err().contains("empty"));
     }
@@ -323,8 +389,30 @@ mod tests {
     }
 
     #[test]
+    fn accepts_float_bool_and_void_results() {
+        let manifest = parse_manifest("abi 1\nfn a(x: f64) -> f64\nfn b(x: bool) -> bool\nfn c() -> void").unwrap();
+        assert_eq!(manifest.functions[0].ret, NativeType::Float);
+        assert_eq!(manifest.functions[1].ret, NativeType::Bool);
+        assert_eq!(manifest.functions[2].ret, NativeType::Void);
+    }
+
+    #[test]
+    fn accepts_string_parameters_and_results() {
+        let manifest = parse_manifest("abi 1\nfn greet(name: string) -> string").unwrap();
+        assert_eq!(manifest.functions[0].params[0].ty, NativeType::Str);
+        assert_eq!(manifest.functions[0].ret, NativeType::Str);
+        assert_eq!(signature(&manifest.functions[0]), "(name: string) -> string");
+    }
+
+    #[test]
+    fn refuses_void_as_a_parameter() {
+        let err = parse_manifest("abi 1\nfn a(x: void) -> i64").unwrap_err();
+        assert!(err.contains("'void' is only a result"));
+    }
+
+    #[test]
     fn rejects_a_type_that_cannot_cross_the_boundary() {
-        let err = parse_manifest("abi 1\nfn name() -> string").unwrap_err();
+        let err = parse_manifest("abi 1\nfn name() -> map").unwrap_err();
         assert!(err.contains("cannot cross the native boundary"));
     }
 
@@ -338,10 +426,16 @@ mod tests {
     #[test]
     fn signature_reads_like_the_checker_expects() {
         let manifest = parse_manifest(SUM).unwrap();
-        assert_eq!(signature(&manifest.functions[0]), "(int, int) -> int");
-        assert!(is_int_only(&manifest.functions[0]));
-        let floats = parse_manifest("abi 1\nfn half(x: f64) -> f64").unwrap();
-        assert!(!is_int_only(&floats.functions[0]));
+        assert_eq!(signature(&manifest.functions[0]), "(a: int, b: int) -> int");
+        let typed = parse_manifest("abi 1\nfn half(x: f64) -> f64\nfn tick(n: i64) -> void").unwrap();
+        assert_eq!(signature(&typed.functions[0]), "(x: float) -> float");
+        assert_eq!(signature(&typed.functions[1]), "(n: int) -> void");
+    }
+
+    #[test]
+    fn display_shows_the_parameter_names() {
+        let manifest = parse_manifest(SUM).unwrap();
+        assert_eq!(display(&manifest.functions[0]), "sum(a: int, b: int) -> int");
     }
 
     #[test]
@@ -376,7 +470,7 @@ mod tests {
     fn symbol_reports_a_name_the_binary_does_not_export() {
         let Ok(path) = std::env::var("SPG_TEST_NATIVE_SUM") else { return };
         let lib = NativeLibrary::open(std::path::Path::new(&path)).expect("the sum binary opens");
-        assert!(lib.symbol("sub").unwrap_err().contains("does not export 'sub'"));
+        assert!(lib.symbol("nope").unwrap_err().contains("does not export 'nope'"));
     }
 }
 
