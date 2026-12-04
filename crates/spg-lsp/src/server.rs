@@ -3522,3 +3522,5 @@ fn linked_paths(tokens: &[spg_lexer::Token], dir: &std::path::Path) -> Vec<PathB
     }
     out
 }
+
+// fuck, this is getting large
