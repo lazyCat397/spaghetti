@@ -237,6 +237,13 @@ pub enum BinaryOp {
     Div,
     Mod,
     Pow,
+    /// `a & b`, `a | b`, `a ^ b`: bitwise on int or a sized int (both sides the same type)
+    BitAnd,
+    BitOr,
+    BitXor,
+    /// `a << n`, `a >> n`: shifts. the count is any integer; the result has the left side's type
+    Shl,
+    Shr,
     Eq,
     NotEq,
     Lt,
@@ -253,6 +260,8 @@ pub enum BinaryOp {
 pub enum UnaryOp {
     Neg,
     Not,
+    /// `~a`: bitwise not, in the width of the type (`~0u8` is 255)
+    BitNot,
 }
 
 // statements. control flow and declarations, no value produced

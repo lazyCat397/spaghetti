@@ -10,7 +10,7 @@ use crate::sched::{Sched, Unsend};
 use crate::builtins::call_builtin_on_stack;
 use crate::field_ops;
 use crate::index_ops;
-use crate::chunk::{Chunk, NativeKind, OpCode, Program};
+use crate::chunk::{BitOp, Chunk, NativeKind, OpCode, Program};
 use crate::arith;
 use crate::error::RuntimeError;
 use crate::value::{Closure, TaskCell, TaskOutcome, Value};
@@ -647,6 +647,15 @@ impl<'p> Vm<'p> {
             OpCode::PowInt => binary_int(frame, |a, b| arith::pow(a, b))?,
             OpCode::SizedArith { op, lo, hi, wraps, ty } => {
                 binary_int(frame, |a, b| arith::sized(op, a, b, lo, hi, wraps, ty))?
+            }
+            OpCode::Bitwise { op, bits, signed, ty } => {
+                if op == BitOp::Not {
+                    // unary `~`: one operand, nothing to pair it with
+                    let a = expect_int(frame.pop()?)?;
+                    frame.push(Value::Int(arith::bitwise(op, a, 0, bits, signed, ty)?));
+                } else {
+                    binary_int(frame, |a, b| arith::bitwise(op, a, b, bits, signed, ty))?
+                }
             }
             OpCode::AddFloat => binary_float(frame, |a, b| a + b)?,
             OpCode::SubFloat => binary_float(frame, |a, b| a - b)?,

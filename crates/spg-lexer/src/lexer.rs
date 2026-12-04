@@ -914,6 +914,31 @@ impl<'a> Lexer<'a> {
                 self.advance();
                 TokenKind::PipeArrow
             }
+            '|' => {
+                if self.peek() == Some('=') {
+                    self.advance();
+                    TokenKind::PipeEq
+                } else {
+                    TokenKind::Pipe
+                }
+            }
+            '&' => {
+                if self.peek() == Some('=') {
+                    self.advance();
+                    TokenKind::AmpEq
+                } else {
+                    TokenKind::Amp
+                }
+            }
+            '^' => {
+                if self.peek() == Some('=') {
+                    self.advance();
+                    TokenKind::CaretEq
+                } else {
+                    TokenKind::Caret
+                }
+            }
+            '~' => TokenKind::Tilde,
             ':' => {
                 if self.peek() == Some(':') {
                     self.advance();

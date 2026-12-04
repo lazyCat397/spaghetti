@@ -50,7 +50,20 @@ const KEYWORDS: &[&str] = &[
 /// but a call `f(x)` and a lambda or type `function(x)` take none
 const SPACED_PAREN_KEYWORDS: &[&str] = &["if", "elif", "while", "for", "return", "catch", "when", "else", "in", "try", "throw", "guard", "use", "public"];
 
-const TWO_CHAR: &[&str] = &["==", "!=", "<=", ">=", "->", "+=", "-=", "*=", "/=", "%=", "**", "..", "&&", "||", "??", "|>", "::", "++", "--"];
+const TWO_CHAR: &[&str] = &["==", "!=", "<=", ">=", "->", "+=", "-=", "*=", "/=", "%=", "**", "..", "&&", "||", "??", "|>", "::", "++", "--", "&=", "|=", "^=", "<<", ">>"];
+
+/// the three-character operators: `<<=` and `>>=` (the shift compounds)
+const THREE_CHAR: &[&str] = &["<<=", ">>="];
+
+/// how many type-argument brackets an atom closes: `>` one, `>>` two (`array<array<int>>`), anything else none.
+/// `>>` only ever closes brackets inside a type: a shift never sits inside one
+fn closes_generic(text: &str) -> usize {
+    match text {
+        ">" => 1,
+        ">>" => 2,
+        _ => 0,
+    }
+}
 
 /// the end (exclusive) of the `"..."` string that starts at `i`
 fn scan_double_quoted(c: &[char], mut i: usize) -> usize {
@@ -225,7 +238,14 @@ fn scan(src: &str) -> Vec<Piece> {
             i += 3;
             continue;
         }
-        // two-character operators first, then a single character
+        // three-character operators (`<<=`, `>>=`), then two-character, then a single character
+        if let Some(three) = c.get(i..i + 3).map(|s| s.iter().collect::<String>()) {
+            if THREE_CHAR.contains(&three.as_str()) {
+                out.push(Piece::Atom(Atom { text: three, class: Class::Punct }));
+                i += 3;
+                continue;
+            }
+        }
         if let Some(two) = c.get(i..i + 2).map(|s| s.iter().collect::<String>()) {
             if TWO_CHAR.contains(&two.as_str()) {
                 out.push(Piece::Atom(Atom { text: two, class: Class::Punct }));
@@ -252,7 +272,7 @@ fn is_unary_position(prev: Option<&Atom>) -> bool {
 fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bool {
     let p = prev.text.as_str();
     let n = next.text.as_str();
-    if prev_unary && (p == "-" || p == "!") {
+    if prev_unary && (p == "-" || p == "!" || p == "~") {
         return false;
     }
     if matches!(p, "(" | "[") || matches!(n, ")" | "]" | "," | ";" | ":" | ".") {
@@ -277,6 +297,11 @@ fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bo
         return false;
     }
     if n == "(" {
+        // after an operator (`a + (b)`, `x & (y)`, `= (z)`) the paren opens a new operand: it is spaced
+        // `>` is left out: it may close type parameters (`fn add<T>(`), which hug the paren
+        if prev.class == Class::Punct && !matches!(p, ")" | "]" | "}" | "(" | "[" | "," | ">" | ">>") {
+            return true;
+        }
         return prev.class == Class::Keyword && SPACED_PAREN_KEYWORDS.contains(&p);
     }
     if n == "[" {
@@ -286,7 +311,7 @@ fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bo
     if n == "<" && opens_generic(p) {
         return false;
     }
-    if (p == "<" || n == ">") && generic > 0 {
+    if (p == "<" || closes_generic(n) > 0) && generic > 0 {
         return false;
     }
     if p == "{" {
@@ -400,11 +425,11 @@ pub fn format_source(src: &str) -> String {
                 }
                 if atom.text == "<" && (fn_name_prev || prev.as_ref().is_some_and(|p| opens_generic(&p.text))) {
                     generic += 1;
-                } else if atom.text == ">" && generic > 0 {
-                    generic -= 1;
+                } else if closes_generic(&atom.text) > 0 && generic > 0 {
+                    generic = generic.saturating_sub(closes_generic(&atom.text));
                 }
                 prev_unary = atom.class == Class::Punct
-                    && matches!(atom.text.as_str(), "-" | "!")
+                    && matches!(atom.text.as_str(), "-" | "!" | "~")
                     && is_unary_position(prev.as_ref());
                 fn_name_prev = atom.class == Class::Ident && prev.as_ref().is_some_and(|p| p.text == "fn");
                 prev = Some(atom);
@@ -582,7 +607,7 @@ fn compact_semi(last_cont: bool, next: Option<&Atom>, stack: &[Open]) -> bool {
         Some(a) => match a.class {
             // `-` and `(` and `[` start a statement after a newline (the parser stops there);
             // any other punctuation is a continuation or a closing bracket
-            Class::Punct => matches!(a.text.as_str(), "(" | "[" | "-" | "!" | "++" | "--"),
+            Class::Punct => matches!(a.text.as_str(), "(" | "[" | "-" | "!" | "~" | "++" | "--"),
             Class::Keyword => !matches!(a.text.as_str(), "else" | "elif" | "catch"),
             _ => true,
         },
@@ -683,13 +708,13 @@ fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
                 }
                 let was_closed_when = closed_when;
                 closed_when = false;
-                let closing = a.text == ">" && generic > 0;
+                let closing = closes_generic(&a.text) > 0 && generic > 0;
                 let opening = a.text == "<"
                     && (fn_name_prev || last.as_ref().is_some_and(|p| opens_generic(&p.text)));
                 if opening {
                     generic += 1;
                 } else if closing {
-                    generic -= 1;
+                    generic = generic.saturating_sub(closes_generic(&a.text));
                 }
                 if a.class == Class::Punct {
                     match a.text.as_str() {
@@ -887,6 +912,18 @@ mod tests {
         assert_eq!(fmt("let a = x - 3\n"), "let a = x - 3\n");
         assert_eq!(fmt("let m: map<string,int> = [:]\n"), "let m: map<string, int> = [:]\n");
         assert_eq!(fmt("let xs: array<int> = []\n"), "let xs: array<int> = []\n");
+    }
+
+    #[test]
+    fn bitwise_operators_and_shifts_are_kept_and_spaced() {
+        assert_eq!(fmt("let x = a&b|c^d\n"), "let x = a & b | c ^ d\n");
+        assert_eq!(fmt("let x = 1<<n>>2\n"), "let x = 1 << n >> 2\n");
+        assert_eq!(fmt("x<<=2\n"), "x <<= 2\n");
+        assert_eq!(fmt("x>>=2\n"), "x >>= 2\n");
+        assert_eq!(fmt("x&=y\nx|=y\nx^=y\n"), "x &= y\nx |= y\nx ^= y\n");
+        assert_eq!(fmt("let y = ~a\n"), "let y = ~a\n");
+        assert_eq!(fmt("let g: array<array<int>> = [[1]]\n"), "let g: array<array<int>> = [[1]]\n");
+        assert_eq!(fmt("print(a + (b))\n"), "print(a + (b))\n");
     }
 
     #[test]

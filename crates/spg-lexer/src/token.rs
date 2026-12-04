@@ -89,6 +89,18 @@ pub enum TokenKind {
     OrOr,
     /// `|>`: the pipe. `x |> f()` is `f(x)`. same as `then`.
     PipeArrow,
+    /// `&`: bitwise and (`a & b`). `&&` is AndAnd
+    Amp,
+    /// `|`: bitwise or (`a | b`). `||` is OrOr, `|>` is PipeArrow
+    Pipe,
+    /// `^`: bitwise xor (`a ^ b`)
+    Caret,
+    /// `~`: bitwise not (`~a`), unary
+    Tilde,
+    /// `&=`, `|=`, `^=`: the bitwise compound assignments
+    AmpEq,
+    PipeEq,
+    CaretEq,
     /// `?`: marks an optional type (`int?`). a question mark with a job.
     Question,
     /// `??`: the default-value operator (`x ?? 0`). the fallback.
@@ -230,6 +242,13 @@ pub fn describe(kind: &TokenKind) -> String {
         Slash => "'/'".to_string(),
         Percent => "'%'".to_string(),
         Lt => "'<'".to_string(),
+        Amp => "'&'".to_string(),
+        Pipe => "'|'".to_string(),
+        Caret => "'^'".to_string(),
+        Tilde => "'~'".to_string(),
+        AmpEq => "'&='".to_string(),
+        PipeEq => "'|='".to_string(),
+        CaretEq => "'^='".to_string(),
         Gt => "'>'".to_string(),
         Not => "'!'".to_string(),
         Semicolon => "';'".to_string(),

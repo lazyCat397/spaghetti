@@ -3,6 +3,17 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Bitwise operators and shifts
+
+The integer types now have `&`, `|`, `^`, the unary `~`, the shifts `<<` and `>>`, and their compound forms (`&=`, `|=`, `^=`, `<<=`, `>>=`). They work on `int` and on every sized integer type. Shifts keep the width of the left side, and `>>` on `u64` fills with zeros. See `about/operators.md` for the precedence and the rules on shift counts.
+
+```javascript
+let flags: u8 = 0b1010_0000
+print(flags & 0xF0)   // 160
+print(~flags)         // 95
+print(1 << 10)        // 1024
+```
+
 ## Named arguments for libraries
 
 The library functions for `cmd`, `ps`, `http`, `ui`, `file`, `json` and `time` name their parameters, so you can pass them by name, in any order. This includes the methods of `ui` objects, such as `win.rect`, and the functions of `@file` and `@json`. Named arguments work the same way as for your own functions, and a name that the function does not declare is an error that points to it.

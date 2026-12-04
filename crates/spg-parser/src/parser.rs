@@ -182,6 +182,19 @@ impl Parser {
         self.tokens.get(self.pos + 1).is_some_and(|t| std::mem::discriminant(&t.kind) == std::mem::discriminant(kind))
     }
 
+    /// whether the current token and the one after it are `first` and `second`, written with no space
+    /// between them on the same line. `<<` and `>>` are two tokens (types use `>` one at a time, as in
+    /// `array<array<int>>`), so a shift is recognized here by its adjacent pair
+    fn adjacent_pair(&self, first: &TokenKind, second: &TokenKind) -> bool {
+        let (Some(a), Some(b)) = (self.tokens.get(self.pos), self.tokens.get(self.pos + 1)) else {
+            return false;
+        };
+        std::mem::discriminant(&a.kind) == std::mem::discriminant(first)
+            && std::mem::discriminant(&b.kind) == std::mem::discriminant(second)
+            && a.line == b.line
+            && b.col == a.col + 1
+    }
+
     /// whether the current token sits on a later line than the one before it.
     /// a line break alone never ends a statement, so this is only used where
     /// the next token could also start a new statement: `(`, `[`, `-`.
@@ -329,9 +342,11 @@ impl Parser {
                     return Ok(Stmt::ExprStmt(Expr::IncDec { target, delta, prefix: true, pos }));
                 }
 
-                if let Some(op) = self.peek_compound_op() {
+                if let Some((op, width)) = self.peek_compound_op() {
                     let pos = self.peek_pos();
-                    self.advance(); // +=/-=/*=//=/%=
+                    for _ in 0..width {
+                        self.advance(); // +=/-=/*=//=/%=/&=/|=/^= (one token), <<= and >>= (two)
+                    }
                     let rhs = self.parse_expr()?;
                     return match expr {
                         // plain `x OP= rhs` desugars to `x = x OP rhs`
@@ -376,15 +391,26 @@ impl Parser {
     /// true when the current token is one of the compound-assignment
     /// operators (+=, -=, *=, /=, %=), mapped to the `BinaryOp` it desugars
     /// to.
-    fn peek_compound_op(&self) -> Option<BinaryOp> {
-        match &self.peek().kind {
-            TokenKind::PlusEq => Some(BinaryOp::Add),
-            TokenKind::MinusEq => Some(BinaryOp::Sub),
-            TokenKind::StarEq => Some(BinaryOp::Mul),
-            TokenKind::SlashEq => Some(BinaryOp::Div),
-            TokenKind::PercentEq => Some(BinaryOp::Mod),
-            _ => None,
+    /// the operator and the number of tokens it takes (`<<=` and `>>=` are two)
+    fn peek_compound_op(&self) -> Option<(BinaryOp, usize)> {
+        if self.adjacent_pair(&TokenKind::Lt, &TokenKind::LtEq) {
+            return Some((BinaryOp::Shl, 2));
         }
+        if self.adjacent_pair(&TokenKind::Gt, &TokenKind::GtEq) {
+            return Some((BinaryOp::Shr, 2));
+        }
+        let op = match &self.peek().kind {
+            TokenKind::PlusEq => BinaryOp::Add,
+            TokenKind::MinusEq => BinaryOp::Sub,
+            TokenKind::StarEq => BinaryOp::Mul,
+            TokenKind::SlashEq => BinaryOp::Div,
+            TokenKind::PercentEq => BinaryOp::Mod,
+            TokenKind::AmpEq => BinaryOp::BitAnd,
+            TokenKind::PipeEq => BinaryOp::BitOr,
+            TokenKind::CaretEq => BinaryOp::BitXor,
+            _ => return None,
+        };
+        Some((op, 1))
     }
 
     /// builds the right `Stmt::Assign`/`Stmt::IndexAssign` from an
@@ -1813,8 +1839,12 @@ impl Parser {
     }
 
     fn parse_comparison(&mut self) -> Result<Expr, ParseError> {
-        let mut left = self.parse_term()?;
+        let mut left = self.parse_bitor()?;
         loop {
+            // `<<=` and `>>=` start with a `<` or `>` that is not a comparison: leave them to the statement
+            if self.adjacent_pair(&TokenKind::Lt, &TokenKind::LtEq) || self.adjacent_pair(&TokenKind::Gt, &TokenKind::GtEq) {
+                break;
+            }
             let op = match &self.peek().kind {
                 TokenKind::Lt => BinaryOp::Lt,
                 TokenKind::Gt => BinaryOp::Gt,
@@ -1824,6 +1854,68 @@ impl Parser {
                 _ => break,
             };
             let pos = self.peek_pos();
+            self.advance();
+            let right = self.parse_bitor()?;
+            let span = self.expr_span(&left, pos);
+            left = Expr::Binary { left: Box::new(left), op, right: Box::new(right), pos: span };
+        }
+        Ok(left)
+    }
+
+    /// `a | b`: bitwise or. binds looser than `^`, tighter than the comparisons (as in Rust, so
+    /// `flags & 1 == 1` reads as `(flags & 1) == 1`)
+    fn parse_bitor(&mut self) -> Result<Expr, ParseError> {
+        let mut left = self.parse_bitxor()?;
+        while self.check(&TokenKind::Pipe) {
+            let pos = self.peek_pos();
+            self.advance();
+            let right = self.parse_bitxor()?;
+            let span = self.expr_span(&left, pos);
+            left = Expr::Binary { left: Box::new(left), op: BinaryOp::BitOr, right: Box::new(right), pos: span };
+        }
+        Ok(left)
+    }
+
+    /// `a ^ b`: bitwise xor
+    fn parse_bitxor(&mut self) -> Result<Expr, ParseError> {
+        let mut left = self.parse_bitand()?;
+        while self.check(&TokenKind::Caret) {
+            let pos = self.peek_pos();
+            self.advance();
+            let right = self.parse_bitand()?;
+            let span = self.expr_span(&left, pos);
+            left = Expr::Binary { left: Box::new(left), op: BinaryOp::BitXor, right: Box::new(right), pos: span };
+        }
+        Ok(left)
+    }
+
+    /// `a & b`: bitwise and
+    fn parse_bitand(&mut self) -> Result<Expr, ParseError> {
+        let mut left = self.parse_shift()?;
+        while self.check(&TokenKind::Amp) {
+            let pos = self.peek_pos();
+            self.advance();
+            let right = self.parse_shift()?;
+            let span = self.expr_span(&left, pos);
+            left = Expr::Binary { left: Box::new(left), op: BinaryOp::BitAnd, right: Box::new(right), pos: span };
+        }
+        Ok(left)
+    }
+
+    /// `a << n` and `a >> n`, written as two adjacent `<` or `>` (see `adjacent_pair`). binds looser
+    /// than `+ -`, as in Rust, so `1 << n + 1` is `1 << (n + 1)`
+    fn parse_shift(&mut self) -> Result<Expr, ParseError> {
+        let mut left = self.parse_term()?;
+        loop {
+            let op = if self.adjacent_pair(&TokenKind::Lt, &TokenKind::Lt) {
+                BinaryOp::Shl
+            } else if self.adjacent_pair(&TokenKind::Gt, &TokenKind::Gt) {
+                BinaryOp::Shr
+            } else {
+                break;
+            };
+            let pos = self.peek_pos();
+            self.advance();
             self.advance();
             let right = self.parse_term()?;
             let span = self.expr_span(&left, pos);
@@ -1881,6 +1973,11 @@ impl Parser {
                 self.advance();
                 let expr = self.parse_unary()?;
                 Ok(Expr::Unary { op: UnaryOp::Not, expr: Box::new(expr), pos })
+            }
+            TokenKind::Tilde => {
+                self.advance();
+                let expr = self.parse_unary()?;
+                Ok(Expr::Unary { op: UnaryOp::BitNot, expr: Box::new(expr), pos })
             }
             // `++x` / `--x`: prefix increment/decrement, an expression that
             // yields the NEW value. the target is checked later (see IncDec)
@@ -2230,6 +2327,13 @@ fn symbol_text(k: &TokenKind) -> &'static str {
         TokenKind::StarEq => "*=",
         TokenKind::SlashEq => "/=",
         TokenKind::PercentEq => "%=",
+        TokenKind::Amp => "&",
+        TokenKind::Pipe => "|",
+        TokenKind::Caret => "^",
+        TokenKind::Tilde => "~",
+        TokenKind::AmpEq => "&=",
+        TokenKind::PipeEq => "|=",
+        TokenKind::CaretEq => "^=",
         TokenKind::PlusPlus => "++",
         TokenKind::MinusMinus => "--",
         TokenKind::Lt => "<",

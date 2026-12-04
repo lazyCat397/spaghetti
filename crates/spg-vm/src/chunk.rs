@@ -23,6 +23,18 @@ pub enum SizedOp {
     Pow,
 }
 
+/// a bitwise operation on an int or a sized int. see `OpCode::Bitwise`
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BitOp {
+    And,
+    Or,
+    Xor,
+    Shl,
+    Shr,
+    /// unary `~`: the one operand
+    Not,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum OpCode {
     // ---- constants / literals (the boring part) ----
@@ -95,6 +107,11 @@ pub enum OpCode {
     /// wrap: its range is 0..=i64::MAX, the most the i64 runtime holds, so any result outside it
     /// is an error, with or without `#> strict`. that is NOT 64-bit unsigned arithmetic.
     SizedArith { op: SizedOp, lo: i64, hi: i64, wraps: bool, ty: &'static str },
+    /// a bitwise operation (`&` `|` `^` `<<` `>>`, and unary `~` as `Not`) on an int (`bits` 64, signed)
+    /// or a sized int. `bits` and `signed` give its width and sign: `<<` and `~` keep only those bits (sign
+    /// extended when signed), `>>` is logical for u64 and arithmetic otherwise. a shift count is taken modulo
+    /// `bits`; with `#> strict` a count outside 0..bits is an error instead. no result leaves the type's range
+    Bitwise { op: BitOp, bits: u8, signed: bool, ty: &'static str },
     AddFloat,
     SubFloat,
     MulFloat,

@@ -1731,6 +1731,11 @@ impl<'a> FunctionCompiler<'a> {
                     self.chunk.emit(OpCode::Const(zero));
                     self.compile_expr(expr)?;
                     self.emit_arith(&BinaryOp::Sub, expr.ty());
+                } else if matches!(op, UnaryOp::BitNot) {
+                    // `~x`: the bits of x's type, complemented (see OpCode::Bitwise)
+                    self.compile_expr(expr)?;
+                    let (bits, signed) = int_shape(expr.ty());
+                    self.chunk.emit(OpCode::Bitwise { op: spg_vm::chunk::BitOp::Not, bits, signed, ty: sized_name(expr.ty()) });
                 } else {
                     self.compile_expr(expr)?;
                     let opcode = match (op, expr.ty()) {
@@ -1836,6 +1841,12 @@ impl<'a> FunctionCompiler<'a> {
     /// emits `op` for two operands of type `ty` already on the stack. the one place that picks
     /// the arithmetic opcode, so `x OP y`, `x++`, `x OP= y` and `-x` agree for every numeric type
     fn emit_arith(&mut self, op: &BinaryOp, ty: &Ty) {
+        // bitwise and shifts: one opcode carrying the type's width and sign. see OpCode::Bitwise
+        if let Some(bop) = bit_op(op) {
+            let (bits, signed) = int_shape(ty);
+            self.chunk.emit(OpCode::Bitwise { op: bop, bits, signed, ty: sized_name(ty) });
+            return;
+        }
         // u64 arithmetic: unsigned, wraps at 2^64 (an error under `#> strict`). see OpCode::U64Arith
         if *ty == Ty::U64 {
             if let Some(sop) = sized_op(op) {
@@ -2062,6 +2073,33 @@ fn type_name_test<'a>(left: &'a TypedExpr, right: &'a TypedExpr) -> Option<(&'a 
 /// the arithmetic operators (`f32` rounds their results)
 fn sized_op_is_arith(op: &BinaryOp) -> bool {
     matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod | BinaryOp::Pow)
+}
+
+/// the bitwise operation for a binary operator (`&` `|` `^` `<<` `>>`); None for every other operator
+fn bit_op(op: &BinaryOp) -> Option<spg_vm::chunk::BitOp> {
+    use spg_vm::chunk::BitOp;
+    match op {
+        BinaryOp::BitAnd => Some(BitOp::And),
+        BinaryOp::BitOr => Some(BitOp::Or),
+        BinaryOp::BitXor => Some(BitOp::Xor),
+        BinaryOp::Shl => Some(BitOp::Shl),
+        BinaryOp::Shr => Some(BitOp::Shr),
+        _ => None,
+    }
+}
+
+/// the width in bits and the sign of an integer type: `int` is 64 signed, `u64` is 64 unsigned
+fn int_shape(ty: &Ty) -> (u8, bool) {
+    match ty {
+        Ty::I8 => (8, true),
+        Ty::I16 => (16, true),
+        Ty::I32 => (32, true),
+        Ty::U8 => (8, false),
+        Ty::U16 => (16, false),
+        Ty::U32 => (32, false),
+        Ty::U64 => (64, false),
+        _ => (64, true),
+    }
 }
 
 /// the sized-int arithmetic opcode for a binary operator (comparisons are not arithmetic: None)

@@ -3727,11 +3727,20 @@ impl Checker {
                 return None;
             }
         }
-        // arithmetic made only of int literals, for a sized type: each literal takes that type, as in a binary operation
+        // `~5` for a sized type: the literal takes that type, as in `~` on a sized value
+        if let Expr::Unary { op: UnaryOp::BitNot, expr: inner, .. } = expr {
+            if target.sized_bounds().is_some() && is_int_literal_tree(inner) {
+                let typed = self.check_expr_expecting(inner, Some(target))?;
+                return Some(TypedExpr::Unary { op: UnaryOp::BitNot, expr: Box::new(typed), ty: target.clone() });
+            }
+        }
+        // arithmetic made only of int literals, for a sized type: each literal takes that type, as in a binary operation.
+        // a shift's count keeps its own type (`1 << 63` for u64: only the 1 takes u64), so only its left side takes it
         if let Expr::Binary { left, op, right, pos } = expr {
-            if target.sized_bounds().is_some() && is_int_literal_tree(expr) {
+            let shift = matches!(op, BinaryOp::Shl | BinaryOp::Shr);
+            if target.sized_bounds().is_some() && (is_int_literal_tree(expr) || (shift && is_int_literal_tree(left))) {
                 let typed_left = self.check_expr_expecting(left, Some(target))?;
-                let typed_right = self.check_expr_expecting(right, Some(target))?;
+                let typed_right = if shift { self.check_expr(right)? } else { self.check_expr_expecting(right, Some(target))? };
                 let result_ty = self.binary_result_type(op, typed_left.ty(), typed_right.ty(), pos)?;
                 return Some(TypedExpr::Binary {
                     left: Box::new(typed_left),
@@ -4363,11 +4372,12 @@ impl Checker {
                         }
                     }
                 }
-                if (literal_int(left).is_some() || matches!(&**left, Expr::UIntLit(..))) && typed_left.ty() == &Ty::Int && typed_right.ty().sized_bounds().is_some() {
+                let shift = matches!(op, BinaryOp::Shl | BinaryOp::Shr);
+                if !shift && (literal_int(left).is_some() || matches!(&**left, Expr::UIntLit(..))) && typed_left.ty() == &Ty::Int && typed_right.ty().sized_bounds().is_some() {
                     let target = typed_right.ty().clone();
                     typed_left = self.check_expr_expecting(left, Some(&target))?;
                 }
-                if (literal_int(right).is_some() || matches!(&**right, Expr::UIntLit(..))) && typed_right.ty() == &Ty::Int && typed_left.ty().sized_bounds().is_some() {
+                if !shift && (literal_int(right).is_some() || matches!(&**right, Expr::UIntLit(..))) && typed_right.ty() == &Ty::Int && typed_left.ty().sized_bounds().is_some() {
                     let target = typed_left.ty().clone();
                     typed_right = self.check_expr_expecting(right, Some(&target))?;
                 }
@@ -4427,6 +4437,7 @@ impl Checker {
                     (UnaryOp::Neg, Ty::F32) => Ty::F32,
                     (UnaryOp::Neg, t @ (Ty::I8 | Ty::I16 | Ty::I32)) => t.clone(),
                     (UnaryOp::Not, Ty::Bool) => Ty::Bool,
+                    (UnaryOp::BitNot, t) if is_integer_ty(t) => t.clone(),
                     (_, other) => {
                         self.errors.push(TypeError::InvalidOperandTypes {
                             op: format!("{:?}", op),
@@ -5013,6 +5024,11 @@ impl Checker {
             (Add | Sub | Mul | Div | Mod | Pow, a, b) if a == b && a.sized_bounds().is_some() => a.clone(),
             (Add, Ty::String, Ty::String) => Ty::String, // string concatenation
 
+            // bitwise and/or/xor: both sides the same integer type (int or a sized int), result that type
+            (BitAnd | BitOr | BitXor, a, b) if a == b && is_integer_ty(a) => a.clone(),
+            // shifts: the left side's type; the count is any integer (its value is taken modulo the width)
+            (Shl | Shr, a, b) if is_integer_ty(a) && is_integer_ty(b) => a.clone(),
+
             // `x == none`, `x != none`, and an optional against a plain value (`x == 3`)
             (Eq | NotEq, Ty::Optional(i), other) | (Eq | NotEq, other, Ty::Optional(i))
                 if matches!(other, Ty::NoneLit) || **i == *other || matches!(other, Ty::Optional(j) if j == i) =>
@@ -5048,6 +5064,11 @@ impl Checker {
         };
         Some(ty)
     }
+}
+
+/// an integer type, for the bitwise operators: `int` or any sized int (`i8`..`u64`)
+pub(crate) fn is_integer_ty(t: &Ty) -> bool {
+    matches!(t, Ty::Int) || t.sized_bounds().is_some()
 }
 
 /// figures out a builtin's return type when it's a wildcard
@@ -6018,10 +6039,23 @@ fn adapt_block_tail(block: &mut TypedBlock, target: &Ty) {
 fn is_int_literal_tree(e: &Expr) -> bool {
     match e {
         Expr::Binary { left, op, right, .. } => {
-            matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod | BinaryOp::Pow)
-                && is_int_literal_tree(left)
+            matches!(
+                op,
+                BinaryOp::Add
+                    | BinaryOp::Sub
+                    | BinaryOp::Mul
+                    | BinaryOp::Div
+                    | BinaryOp::Mod
+                    | BinaryOp::Pow
+                    | BinaryOp::BitAnd
+                    | BinaryOp::BitOr
+                    | BinaryOp::BitXor
+                    | BinaryOp::Shl
+                    | BinaryOp::Shr
+            ) && is_int_literal_tree(left)
                 && is_int_literal_tree(right)
         }
+        Expr::Unary { op: UnaryOp::BitNot, expr, .. } => is_int_literal_tree(expr),
         _ => literal_int(e).is_some(),
     }
 }

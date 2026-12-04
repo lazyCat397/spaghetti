@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::chunk::SizedOp;
+use crate::chunk::{BitOp, SizedOp};
 use crate::error::RuntimeError;
 
 static STRICT: AtomicBool = AtomicBool::new(false);
@@ -181,6 +181,53 @@ pub(crate) fn u64_arith(op: SizedOp, a: i64, b: i64) -> Result<i64, RuntimeError
         return Err(RuntimeError::UnsignedOverflow { op: name });
     }
     Ok(r as i64)
+}
+
+/// the bitwise operations. `a` and `b` are the values, already in the type's range (`lo..=hi`), so `&`,
+/// `|`, `^` and `>>` never leave it. `<<` and `~` can: they keep only the type's `bits`, which is a
+/// truncation (sign extended when `signed`), and a shifted-out bit is not an error (as in Rust).
+/// a shift count is taken modulo `bits`; `#> strict` makes a count outside 0..bits an error.
+pub(crate) fn bitwise(op: BitOp, a: i64, b: i64, bits: u8, signed: bool, ty: &'static str) -> Result<i64, RuntimeError> {
+    Ok(match op {
+        BitOp::And => a & b,
+        BitOp::Or => a | b,
+        BitOp::Xor => a ^ b,
+        BitOp::Not => truncate(!a, bits, signed),
+        BitOp::Shl | BitOp::Shr => {
+            let width = bits as i64;
+            let count = if (0..width).contains(&b) {
+                b
+            } else if STRICT.load(Ordering::Relaxed) {
+                return Err(RuntimeError::ShiftOutOfRange { count: b, ty, bits });
+            } else {
+                b.rem_euclid(width)
+            };
+            let count = count as u32;
+            if op == BitOp::Shl {
+                truncate(a << count, bits, signed)
+            } else if !signed && bits == 64 {
+                // u64: its bits are the value, so the shift fills with zeros
+                ((a as u64) >> count) as i64
+            } else {
+                // signed (sign extended, so arithmetic) and the narrower unsigned types (zero extended,
+                // non-negative, so arithmetic is the same as logical)
+                a >> count
+            }
+        }
+    })
+}
+
+/// the low `bits` of `v`, as the type reads them: sign extended for a signed type, zero extended otherwise.
+/// 64 bits is the whole value
+fn truncate(v: i64, bits: u8, signed: bool) -> i64 {
+    if bits >= 64 {
+        v
+    } else if signed {
+        let s = 64 - bits as u32;
+        (v << s) >> s
+    } else {
+        v & ((1i64 << bits) - 1)
+    }
 }
 
 /// `@into.T(v)` / `@into.Tw(v)`: an int into a sized type. in range: the value itself. out of range:

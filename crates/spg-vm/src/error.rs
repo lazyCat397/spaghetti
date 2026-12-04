@@ -79,6 +79,8 @@ pub enum RuntimeError {
     UnsignedOverflow { op: &'static str },
     /// a sized int (`i8`, `u8`, `u64`) left its range: an error under `#> strict`, or always for `u64`
     SizedOutOfRange { ty: &'static str, op: &'static str, lo: i64, hi: i64, wraps: bool },
+    /// a shift count outside 0..bits, under `#> strict` (without strict the count wraps modulo the width)
+    ShiftOutOfRange { count: i64, ty: &'static str, bits: u8 },
     /// more nested calls than `vm::MAX_CALL_DEPTH` (usually infinite recursion. classic.)
     StackOverflow { limit: usize },
     /// `@json.*`: invalid JSON text, a path to nowhere, a value with no JSON form
@@ -153,6 +155,11 @@ impl fmt::Display for RuntimeError {
             RuntimeError::UnsignedOverflow { op } => {
                 write!(f, "{} overflow in u64: the result does not fit in u64 (#> strict)", op)
             }
+            RuntimeError::ShiftOutOfRange { count, ty, bits } => write!(
+                f,
+                "shift by {} in {}: the count must be 0..{} (#> strict)",
+                count, ty, bits
+            ),
             RuntimeError::SizedOutOfRange { ty, op, lo, hi, wraps } => {
                 if *wraps {
                     write!(f, "{} overflow in {}: the result is outside {}'s range {}..={} (#> strict)", op, ty, ty, lo, hi)

@@ -1,0 +1,14 @@
+// literals take the sized type they are assigned to, in bitwise operations and shifts
+let x: u8 = ~5
+print(x)
+let y: u8 = 0xF0 & 0x3C
+print(y)
+let z: u8 = (1 << 2) | 1
+print(z)
+let big: u64 = 1 << 63
+print(big)
+let n: u8 = 3
+let w: u64 = 1 << n
+print(w)
+let c: i8 = ~0 & 0x7F
+print(c)

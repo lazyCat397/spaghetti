@@ -1,0 +1,3 @@
+#> strict
+let n = 64
+print(1 << n)

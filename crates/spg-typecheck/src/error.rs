@@ -928,6 +928,12 @@ fn op_symbol(op: &str) -> &str {
         "GtEq" => ">=",
         "And" => "and",
         "Or" => "or",
+        "BitAnd" => "&",
+        "BitOr" => "|",
+        "BitXor" => "^",
+        "Shl" => "<<",
+        "Shr" => ">>",
+        "BitNot" => "~",
         other => other,
     }
 }
@@ -1070,6 +1076,8 @@ impl TypeError {
                 let first = match op.as_str() {
                     "Add" => "'+' adds two numbers or joins two strings: make both sides the same kind".to_string(),
                     "Sub" | "Mul" | "Div" | "Mod" => format!("'{}' works with int or float on both sides", op_symbol(op)),
+                    "Shl" | "Shr" => format!("'{}' shifts an int or a sized int: the left side gives the type, the right side is any integer", op_symbol(op)),
+                    "BitNot" => format!("'{}' works with an int or a sized int", op_symbol(op)),
                     _ => format!("make both sides of '{}' the same type", op_symbol(op)),
                 };
                 vec![first, "or convert one side explicitly with @into.<type>(value)".to_string()]
