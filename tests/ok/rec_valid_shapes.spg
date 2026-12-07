@@ -1,0 +1,18 @@
+struct Item {
+    value: int,
+    next: Item?
+}
+
+struct Bag {
+    items: array<Bag>
+}
+
+let i = Item { value: 1, next: Item { value: 2, next: none } }
+print(i.value)
+if (i.next == none) {
+    print("no next")
+} else {
+    print("has next")
+}
+let b = Bag { items: [] }
+print(len(b.items))

@@ -1,0 +1,9 @@
+let s = "a"
+let i = 0
+while (i < 20) {
+    s = s + s
+    i += 1
+}
+let parts = [s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s]
+let text = @into.string(parts)
+print(len(text))

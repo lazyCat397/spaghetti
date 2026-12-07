@@ -164,6 +164,9 @@ pub struct TraceFrame {
     pub file: Option<String>,
     pub line: u32,
     pub col: u32,
+    /// the span the error underlines (0 = to the end of the line), and the caret's offset in it
+    pub len: u32,
+    pub focus: u32,
 }
 
 /// what one step produced. right now it's only "the
@@ -517,6 +520,8 @@ impl<'p> Vm<'p> {
             file: loc.file.as_deref().map(str::to_string),
             line: loc.line,
             col: loc.col,
+            len: loc.len,
+            focus: loc.focus,
         });
     }
 
@@ -773,6 +778,23 @@ impl<'p> Vm<'p> {
             OpCode::MakeEmptyArray(_) => {
                 frame.push(Value::Array(Rc::new(std::cell::RefCell::new(Vec::new()))));
             }
+            OpCode::MakeVariant { def, variant, argc } => {
+                let mut fields = Vec::with_capacity(argc);
+                for _ in 0..argc {
+                    fields.push(frame.pop()?);
+                }
+                fields.reverse();
+                frame.push(Value::Data(Rc::new(crate::value::EnumData { def, variant, fields })));
+            }
+            OpCode::VariantIs(variant) => match frame.pop()? {
+                Value::Enum(_, v) => frame.push(Value::Bool(v == variant)),
+                Value::Data(d) => frame.push(Value::Bool(d.variant == variant)),
+                other => return Err(RuntimeError::TypeMismatch { expected: "enum", found: other.type_name() }),
+            },
+            OpCode::VariantField(index) => match frame.pop()? {
+                Value::Data(d) => frame.push(d.fields[index].clone()),
+                other => return Err(RuntimeError::TypeMismatch { expected: "enum with fields", found: other.type_name() }),
+            },
             OpCode::EnumValue => match frame.pop()? {
                 Value::Enum(def, variant) => {
                     let value = self.program.enum_defs[def as usize].values[variant as usize].clone();

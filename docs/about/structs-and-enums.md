@@ -310,6 +310,25 @@ print(s.points)   // 100
 
 Several fields can have aliases in the same header: `guard (me.value as v, me.extra as e)`. Reading is free inside a guard. Keep the rules short, because a guard runs on every write.
 
+A guard can call a method on `me` to check the struct as a whole. Such a method can read any field. A method that writes to `me` is refused at compile time, because the write would run the guard again. A `return` inside a guard ends that guard only; the guards after it still run:
+
+```typescript
+struct Range {
+    lo: int,
+    hi: int,
+
+    fn empty() -> bool {
+        return me.lo > me.hi
+    }
+
+    guard {
+        if (me.empty()) {
+            throw "lo is above hi"
+        }
+    }
+}
+```
+
 ## Associated functions
 
 A method needs a value to be called on. An **associated function** belongs to the type itself, so you call it on the type name. Write it at the top level of the file, with the type name before the function name, and leave out `me`:
@@ -574,6 +593,132 @@ print(Ns.two == Ns.three)               // false, different variants
 print(Ns.two.value == Ns.three.value)   // true, same value
 ```
 
+### Variants with fields
+
+A variant can carry values. List the types of its fields in parentheses. To build the value, call the variant. To read the values, name them in a `when` arm:
+
+```javascript
+enum Shape {
+    Dot,
+    Circle(float),
+    Rect(float, float)
+}
+
+fn area(s: Shape) -> float {
+    when (s) {
+        Shape.Dot {
+            return 0.0
+        }
+        Shape.Circle(r) {
+            return 3.0 * r * r
+        }
+        Shape.Rect(w, h) {
+            return w * h
+        }
+    }
+}
+
+print(area(Shape.Circle(2.0)))   // 12.0
+print(Shape.Rect(1.0, 2.0))      // Rect(1.0, 2.0)
+print(Shape.Dot)                 // Dot
+```
+
+- A variant without fields is written without parentheses: `Shape.Dot`.
+- In an arm, write `_` for a field you do not need: `Shape.Rect(w, _)`. An arm that names fields takes one pattern, not a list of values.
+- A field can have the type `int`, `float`, `bool`, `string`, a struct, an enum, an optional, an array, or a map. A map key must be `int`, `string`, `bool`, or an enum without fields. Unions and functions are an error as a direct field.
+- Values are immutable: a field cannot be written. Two values are equal when they are the same variant with equal fields. Fields compare by their own type, so a struct field compares by its contents.
+- A `const` holding such a value freezes the arrays inside its fields too.
+- A variant with fields cannot have an explicit value (`Circle(float) = 1` is an error). The enum cannot be listed with `for`, and it cannot be a map key.
+
+## Recursive types
+
+A struct or an enum can refer to itself, directly or through other types. Declaring it is fine. What matters is whether a value of the type can be built: a value needs a way to end the recursion. An optional (`T?`), an array (`array<T>`), or a map value ends it. An enum also ends through a variant without the recursive field.
+
+An enum tree:
+
+```javascript
+enum Tree {
+    Leaf,
+    Node(Tree, Tree)
+}
+
+fn count(t: Tree) -> int {
+    when (t) {
+        Tree.Leaf {
+            return 1
+        }
+        Tree.Node(l, r) {
+            return count(l) + count(r)
+        }
+    }
+}
+
+print(count(Tree.Node(Tree.Leaf, Tree.Node(Tree.Leaf, Tree.Leaf))))   // 3
+```
+
+A struct with an optional link:
+
+```javascript
+struct Item {
+    value: int,
+    next: Item?
+}
+
+let i = Item { value: 1, next: Item { value: 2, next: none } }
+print(i.value)   // 1
+```
+
+Two types that refer to each other, through an array and a variant:
+
+```javascript
+struct Dir {
+    name: string,
+    entries: array<Entry>
+}
+
+enum Entry {
+    File(int),
+    Folder(Dir)
+}
+```
+
+A type that no value can be built for is an error, `E0211`:
+
+```javascript
+struct Node {
+    value: int,
+    next: Node
+}
+// error[E0211]: 'Node' cannot be built: its field 'next' has type 'Node', and no value of 'Node' can be built
+```
+
+An optional field does not rescue a required one. This enum has no variant that ends the recursion:
+
+```javascript
+enum Chain {
+    Link(Chain?, Chain)
+}
+// error[E0211]: 'Chain' cannot be built: every variant needs a value of 'Chain', and none can be built first
+```
+
+Add a variant without the recursive field, such as `Stop`, and the enum can be built again.
+
+A value can also contain itself through an array or an optional field. That is a cycle, not a recursive type, and it is allowed:
+
+```javascript
+struct Node {
+    value: int,
+    items: array<Node>
+}
+
+let n = Node { value: 1, items: [] }
+n.items.push(n)
+print(n)      // Node { value: 1, items: [...] }
+print(n == n) // true
+```
+
+The `...` marks the place where the value repeats. Printing, comparing, and copying a cycle all finish. The memory of a cycle is not freed, see [Limits](#limits).
+
 ### Enum errors
 
 Unknown variant. The error lists the valid ones:
@@ -627,4 +772,7 @@ Note that `.value` is the way to get the stored value. `@into.int(c)` does not w
 - Enums have no methods of their own. Use associated functions for helpers that belong to the type.
 - Methods live inside the struct body. Associated functions live at the top level.
 - Two variants can share a value, but not a name.
+- A recursive type needs a way to end: see [Recursive types](#recursive-types). A cycle of values is never freed, even when the program can no longer reach it (reference counting).
+- A field of an enum variant is checked by its own type: an int, float, bool, string, a struct, an enum, an optional, an array or a map (with a key of int, string, bool or a field-less enum). Unions and functions are refused as direct fields. The check does not look inside a struct: a struct field may hold a function or a union, and the enum that carries that struct is accepted. Values like that print. Comparing them with `==` or `!=` is refused with `E0212`, because the type holds a function (see Equality of functions in [Functions and lambdas](functions-and-lambdas.md)). The rule about which field types an enum accepts is still not transitive: it is kept until a decision on whether it should follow structs.
+- A map key in an enum field must be int, string, bool, or an enum without fields. Other keys are error `E0213`.
 - A generic struct such as `Box<T>` does not work through `use` yet: a value of it, imported from another file, gives no output for its fields. Use generic structs in the file that declares them. Their privacy is not checked across files either.

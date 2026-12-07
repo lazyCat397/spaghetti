@@ -1,0 +1,14 @@
+struct N {
+    value: int,
+    next: array<N>
+}
+let root = N { value: 0, next: [] }
+let cur = root
+let i = 1
+while (i < 200000) {
+    let nn = N { value: i, next: [] }
+    cur.next.push(nn)
+    cur = nn
+    i += 1
+}
+print(len(@into.string(root)))

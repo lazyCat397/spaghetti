@@ -1,0 +1,2 @@
+enum Shape { Circle(float) }
+let s = Shape.Circle(1.0, 2.0)

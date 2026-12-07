@@ -1,0 +1,8 @@
+struct Key {
+    v: int
+}
+
+enum Node {
+    Leaf(int),
+    Branch(array<map<Key, Node>>)
+}

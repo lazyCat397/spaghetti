@@ -1,0 +1,3 @@
+enum Chain {
+    Link(Chain?, Chain)
+}

@@ -1,0 +1,24 @@
+enum Tree {
+    Leaf,
+    Node(Tree, Tree)
+}
+
+fn leaves(t: Tree) -> int {
+    when (t) {
+        Tree.Leaf {
+            return 1
+        }
+        Tree.Node(l, r) {
+            return leaves(l) + leaves(r)
+        }
+    }
+}
+
+let t = Tree.Node(Tree.Node(Tree.Leaf, Tree.Leaf), Tree.Leaf)
+let total = 0
+let i = 0
+while (i < 20000) {
+    total += leaves(t)
+    i += 1
+}
+print(total)

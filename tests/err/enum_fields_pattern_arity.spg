@@ -1,0 +1,7 @@
+enum Shape { Dot, Rect(float, float) }
+fn f(s: Shape) -> float {
+    when (s) {
+        Shape.Rect(w) { return w }
+        Shape.Dot { return 0.0 }
+    }
+}

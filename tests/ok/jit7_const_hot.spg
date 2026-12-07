@@ -1,0 +1,15 @@
+const frozen: array<int> = [1, 2, 3, 4]
+fn bump(n: int) -> int {
+    let i = 0
+    while (i < n) {
+        frozen[i % 4] = frozen[i % 4] + 1
+        i += 1
+    }
+    return frozen[0]
+}
+try {
+    print(bump(200000))
+} catch (e) {
+    print("refused: ${e}")
+}
+print(frozen[0])

@@ -1,0 +1,8 @@
+struct Node {
+    value: int,
+    items: array<Node>
+}
+let n = Node { value: 1, items: [] }
+n.items.push(n)
+let pool = [n]
+print(pool.contains(n), pool.indexOf(n))

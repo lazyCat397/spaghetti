@@ -180,6 +180,12 @@ pub enum OpCode {
     // ---- enums / deep equality (ugh) ----
     /// pop an enum value, push the literal its variant was declared with.
     EnumValue,
+    /// `Shape.Circle(2.0)`: pops `argc` field values (the first field was pushed first) and builds the variant
+    MakeVariant { def: u32, variant: u32, argc: usize },
+    /// pops a value and pushes whether it is variant `variant`. works for an enum with fields and one without
+    VariantIs(u32),
+    /// pops a variant with fields and pushes its field `index`
+    VariantField(usize),
     /// pop two values, push if they're equal by CONTENT (arrays, maps, structs). slow, probably.
     EqValue,
     NotEqValue,
@@ -452,6 +458,10 @@ pub struct Loc {
     pub line: u32,
     /// column where the statement starts (0 when unknown)
     pub col: u32,
+    /// characters the caret's span covers on its line; 0 = up to the end of the line (statements)
+    pub len: u32,
+    /// offset of the caret (`^`) inside that span: the operator of a binary expression, say
+    pub focus: u32,
 }
 
 /// the static type of a local, as native code can hold it. `None` for anything else

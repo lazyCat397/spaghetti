@@ -60,6 +60,18 @@ fn read_message<R: BufRead>(r: &mut R) -> io::Result<Option<String>> {
     Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
 }
 
+/// the key a document is known by (the overlay, the diagnostics, the module resolver). a file that exists is
+/// canonicalized as always. a file that is not saved yet has no canonical path of its own: it keeps the canonical
+/// folder it would be in, and its name. nothing is created on disk, and a folder that doesn't exist gives no key
+fn doc_path(file: &std::path::Path) -> Option<PathBuf> {
+    if let Ok(found) = spg_modules::canon(file) {
+        return Some(found);
+    }
+    let name = file.file_name()?;
+    let folder = spg_modules::canon(file.parent()?).ok()?;
+    Some(folder.join(name))
+}
+
 struct Doc {
     /// canonical path. None for documents that aren't files on disk
     path: Option<PathBuf>,
@@ -525,7 +537,7 @@ impl<W: Write> Server<W> {
     // ---------- documents (the paperwork) ----------
 
     fn set_doc(&mut self, uri: String, text: String, version: i64) {
-        let path = uri::uri_to_path(&uri).and_then(|p| spg_modules::canon(&p).ok());
+        let path = uri::uri_to_path(&uri).and_then(|p| doc_path(&p));
         if let Some(p) = &path {
             self.overlay.insert(p.clone(), text.clone());
         }
@@ -854,9 +866,14 @@ impl<W: Write> Server<W> {
     /// the variants of `enum <name> { .. }` declared in this document, found by
     /// lexing it (`None` when there's no such enum or the text doesn't lex)
     fn enum_variants(&self, uri: &str, name: &str) -> Option<Vec<String>> {
+        Some(self.enum_variant_infos(uri, name)?.into_iter().map(|v| v.name).collect())
+    }
+
+    /// the variants of the enum, with the types of their fields when they have any (`Circle(float)`)
+    fn enum_variant_infos(&self, uri: &str, name: &str) -> Option<Vec<VariantInfo>> {
         let doc = self.docs.get(uri)?;
         let tokens = spg_lexer::Lexer::new(&doc.text).tokenize().ok()?;
-        if let Some(variants) = variants_in(&tokens, name) {
+        if let Some(variants) = variant_infos_in(&doc.text, &tokens, name) {
             return Some(variants);
         }
         // an enum of an installed native library (`Key` of `attach #ui`) is declared in the
@@ -864,7 +881,7 @@ impl<W: Write> Server<W> {
         for module in spg_libs::modules().iter().filter(|m| self.installs_native(uri, m.name)) {
             for source in module.structs {
                 if let Ok(lib_tokens) = spg_lexer::Lexer::new(source).tokenize() {
-                    if let Some(variants) = variants_in(&lib_tokens, name) {
+                    if let Some(variants) = variant_infos_in(source, &lib_tokens, name) {
                         return Some(variants);
                     }
                 }
@@ -1117,11 +1134,23 @@ impl<W: Write> Server<W> {
             }
             DotContext::Enum(name) => {
                 // `Color.`: its variants, then the functions declared as `fn Color.name(...)`
+                // a variant with fields inserts `Circle(` and shows its field types: `Shape.Circle(float)`
                 let mut items: Vec<Json> = self
-                    .enum_variants(uri, &name)
+                    .enum_variant_infos(uri, &name)
                     .unwrap_or_default()
                     .iter()
-                    .map(|v| item(v, 20, Some(format!("{}.{}", name, v)), None))
+                    .map(|v| match &v.fields {
+                        Some(fields) => {
+                            let mut f = vec![
+                                ("label", Json::str(&v.name)),
+                                ("kind", Json::int(20)),
+                                ("detail", Json::Str(format!("{}.{}({})", name, v.name, fields))),
+                                ("insertText", Json::Str(format!("{}(", v.name))),
+                            ];
+                            Json::obj(f)
+                        }
+                        None => item(&v.name, 20, Some(format!("{}.{}", name, v.name)), None),
+                    })
                     .collect();
                 if let Some((_, _, decls)) = self.member_context(uri, pos) {
                     items.extend(crate::members::associated_of(&decls, &name).iter().map(member_item));
@@ -1901,15 +1930,42 @@ fn native_type_names(lib: &str) -> Vec<(String, i64)> {
     out
 }
 
-fn variants_in(tokens: &[spg_lexer::Token], name: &str) -> Option<Vec<String>> {
+/// one variant of an enum, as the editor needs it: its name, and the text of its field types
+/// (`float, string` for `Pair(float, string)`), `None` for a variant without fields
+pub struct VariantInfo {
+    pub name: String,
+    pub fields: Option<String>,
+}
+
+/// the variants of `enum <name> { .. }`, read from the tokens. a variant may carry its field types in
+/// parentheses (`Circle(float)`): those are copied from the source text, so the editor shows them as written
+fn variant_infos_in(text: &str, tokens: &[spg_lexer::Token], name: &str) -> Option<Vec<VariantInfo>> {
     use spg_lexer::TokenKind as T;
     for (i, w) in tokens.windows(3).enumerate() {
         if w[0].kind == T::Enum && w[1].kind == T::Ident(name.to_string()) && w[2].kind == T::LBrace {
             let mut out = Vec::new();
-            for t in &tokens[i + 3..] {
-                match &t.kind {
-                    T::Ident(v) => out.push(v.clone()),
-                    T::Comma | T::Newline => {}
+            let mut j = i + 3;
+            while j < tokens.len() {
+                match &tokens[j].kind {
+                    T::Ident(v) => {
+                        let mut info = VariantInfo { name: v.clone(), fields: None };
+                        j += 1;
+                        if tokens.get(j).map(|t| &t.kind) == Some(&T::LParen) {
+                            let open = j;
+                            let close = (open + 1..tokens.len()).find(|&k| tokens[k].kind == T::RParen).unwrap_or(tokens.len() - 1);
+                            let fields = if close > open + 1 {
+                                let (start, end) = (&tokens[open + 1], &tokens[close - 1]);
+                                let raw = text_between(text, (start.line, start.col), (end.line, end.col + end.len));
+                                raw.split_whitespace().collect::<Vec<_>>().join(" ")
+                            } else {
+                                String::new()
+                            };
+                            info.fields = Some(fields);
+                            j = close + 1;
+                        }
+                        out.push(info);
+                    }
+                    T::Comma | T::Newline => j += 1,
                     _ => break,
                 }
             }
@@ -1917,6 +1973,27 @@ fn variants_in(tokens: &[spg_lexer::Token], name: &str) -> Option<Vec<String>> {
         }
     }
     None
+}
+
+/// the source text from (line, col) up to, not including, (end_line, end_col); both 1-based, columns in characters
+fn text_between(text: &str, from: (usize, usize), to: (usize, usize)) -> String {
+    let mut out = String::new();
+    for (idx, line) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        if line_no < from.0 || line_no > to.0 {
+            continue;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        let start = if line_no == from.0 { from.1.saturating_sub(1) } else { 0 };
+        let end = if line_no == to.0 { to.1.saturating_sub(1).min(chars.len()) } else { chars.len() };
+        if start < end {
+            out.extend(&chars[start..end]);
+        }
+        if line_no != to.0 {
+            out.push(' ');
+        }
+    }
+    out
 }
 
 /// true when some line of the buffer is exactly the `// [ShowErrors-Off]`
@@ -2595,6 +2672,86 @@ mod tests {
         assert_eq!(start.get("line").unwrap().as_f64(), Some(1.0)); // second line, 0-based
     }
 
+    /// a document that is not saved: its path is in a folder that exists, but the file itself is never written
+    fn unsaved(name: &str) -> (PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("spg-lsp-test-{}-{}", std::process::id(), name));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("unsaved.spg");
+        let _ = std::fs::remove_file(&f);
+        let u = uri::path_to_uri(&f);
+        (f, u)
+    }
+
+    /// the messages of the last diagnostics published for `uri`, after opening it with `text`
+    fn messages_for_open(uri: &str, text: &str) -> Vec<String> {
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note(
+                "textDocument/didOpen",
+                Json::obj(vec![(
+                    "textDocument",
+                    Json::obj(vec![("uri", Json::str(uri)), ("text", Json::str(text)), ("version", Json::int(1))]),
+                )]),
+            ),
+            note("exit", Json::Null),
+        ]);
+        diagnostics_of(&out, uri)
+            .iter()
+            .filter_map(|d| d.get("message").and_then(Json::as_str).map(String::from))
+            .collect()
+    }
+
+    #[test]
+    fn an_unsaved_document_reports_an_uninhabited_type() {
+        let (file, uri) = unsaved("unsaved_e0211");
+        let msgs = messages_for_open(&uri, "struct Node {\n    value: int,\n    next: Node\n}\n");
+        assert!(msgs.iter().any(|m| m.contains("'Node' cannot be built")), "{:?}", msgs);
+        assert!(!file.exists(), "the file is not created on disk");
+    }
+
+    #[test]
+    fn an_unsaved_document_reports_a_common_type_error() {
+        let (file, uri) = unsaved("unsaved_type");
+        let msgs = messages_for_open(&uri, "let x: int = \"a\"\n");
+        assert!(msgs.iter().any(|m| m.contains("declared type is int but value is string")), "{:?}", msgs);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_saved_document_with_an_error_still_reports_it() {
+        let (_, uri) = tmp_file("saved_type_error", "let x: int = \"a\"\n");
+        let msgs = messages_for_open(&uri, "let x: int = \"a\"\n");
+        assert!(msgs.iter().any(|m| m.contains("declared type is int but value is string")), "{:?}", msgs);
+    }
+
+    #[test]
+    fn an_unsaved_clean_document_has_no_diagnostics() {
+        let (file, uri) = unsaved("unsaved_clean");
+        let msgs = messages_for_open(&uri, "struct Point {\n    x: int\n}\nlet p = Point { x: 1 }\nprint(p.x)\n");
+        assert!(msgs.is_empty(), "{:?}", msgs);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn enum_fields_errors_are_reported_with_their_messages() {
+        // a wrong number of values, a wrong type, and a pattern that names a value: each is one error
+        let (_f, uri) = tmp_file("enumfields", "let x = 1\n");
+        let buffer = "enum Shape { Dot, Circle(float) }\nlet a = Shape.Circle(1.0, 2.0)\nlet b = Shape.Circle(\"big\")\nlet c = Shape.Dot(1.0)\n";
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(buffer)), ("version", Json::int(1))]))])),
+            note("exit", Json::Null),
+        ]);
+        let messages: Vec<String> = diagnostics_of(&out, &uri)
+            .iter()
+            .filter_map(|d| d.get("message").and_then(Json::as_str).map(String::from))
+            .collect();
+        assert!(messages.iter().any(|m| m.contains("takes 1 field(s), but 2 given")), "arity: {:?}", messages);
+        assert!(messages.iter().any(|m| m.contains("expects float, got string")), "type: {:?}", messages);
+        assert!(messages.iter().any(|m| m.contains("takes 0 field(s), but 1 given")), "unit call: {:?}", messages);
+    }
+
     #[test]
     fn clean_buffer_clears_and_close_publishes_empty() {
         let (_f, uri) = tmp_file("clean", "let x: int = \"bad\"\n");
@@ -2707,6 +2864,23 @@ mod tests {
         let labels: Vec<String> = items.iter().filter_map(|i| i.get("label").and_then(Json::as_str).map(String::from)).collect();
         assert!(labels.iter().any(|l| l == "Verde"), "variants missing: {:?}", labels);
         assert!(labels.iter().any(|l| l == "padrao"), "associated function missing: {:?}", labels);
+    }
+
+    #[test]
+    fn completion_after_enum_dot_shows_the_field_types_of_variants() {
+        let text = "enum Shape { Dot, Circle(float), Rect(float, string) }\nlet s = Shape.\n";
+        let items = complete_at("compl_enum_fields", text, 1, 14);
+        let labels = labels_of(&items);
+        for v in ["Dot", "Circle", "Rect"] {
+            assert!(labels.iter().any(|l| l == v), "variant {} missing: {:?}", v, labels);
+        }
+        let circle = items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some("Circle")).expect("Circle");
+        assert_eq!(circle.get("detail").and_then(Json::as_str), Some("Shape.Circle(float)"));
+        assert_eq!(circle.get("insertText").and_then(Json::as_str), Some("Circle("));
+        let rect = items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some("Rect")).expect("Rect");
+        assert_eq!(rect.get("detail").and_then(Json::as_str), Some("Shape.Rect(float, string)"));
+        let dot = items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some("Dot")).expect("Dot");
+        assert_eq!(dot.get("detail").and_then(Json::as_str), Some("Shape.Dot"));
     }
 
     #[test]

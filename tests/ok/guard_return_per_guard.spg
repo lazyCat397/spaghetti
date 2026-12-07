@@ -1,0 +1,27 @@
+struct Score {
+    points: int,
+
+    guard (me.points as p) {
+        if (p < 0) {
+            return
+        }
+        print("guard 1 saw ${p}")
+    }
+
+    guard (me.points as q) {
+        if (q > 100) {
+            throw "too high"
+        }
+        print("guard 2 saw ${q}")
+    }
+}
+
+let s = Score { points: 5 }
+s.points = -3
+print("after negative: ${s.points}")
+try {
+    s.points = 500
+} catch (e) {
+    print("refused: ${e}")
+}
+print("final: ${s.points}")

@@ -520,6 +520,16 @@ impl<'a> FunctionCompiler<'a> {
     /// a hidden local for a value the compiler needs once and read back
     /// (the array and index of `a[i]++`). its name can't come from user
     /// code: the lexer never produces the \u{1} prefix.
+    /// points the next instructions at an expression's span (its caret), returning the location to
+    /// restore after the expression. without a span (a made-up expression) the statement's location stays
+    fn enter_expr_loc(&mut self, pos: Option<&spg_typecheck::SrcLoc>) -> spg_vm::chunk::Loc {
+        let saved = self.chunk.cur_loc.clone();
+        if let Some(p) = pos {
+            self.chunk.cur_loc = to_loc(p);
+        }
+        saved
+    }
+
     fn hidden_local(&mut self) -> usize {
         let name = format!("\u{1}tmp{}", self.next_slot);
         self.declare_local(&name)
@@ -1700,16 +1710,20 @@ impl<'a> FunctionCompiler<'a> {
                 self.compile_lambda(params, body, captures, return_type)?;
             }
 
-            TypedExpr::CallValue { callee, args, .. } => {
+            TypedExpr::CallValue { callee, args, pos, .. } => {
+                let saved = self.enter_expr_loc(pos.as_ref());
                 self.compile_expr(callee)?;
                 for arg in args {
                     self.compile_expr(arg)?;
                 }
                 self.chunk.emit(OpCode::CallValue { argc: args.len() });
+                self.chunk.cur_loc = saved;
             }
 
-            TypedExpr::Binary { left, op, right, .. } => {
+            TypedExpr::Binary { left, op, right, pos, .. } => {
+                let saved = self.enter_expr_loc(pos.as_ref());
                 self.compile_binary(left, op, right)?;
+                self.chunk.cur_loc = saved;
             }
 
             TypedExpr::MapFn { kind, map, func, ty } => {
@@ -1724,7 +1738,8 @@ impl<'a> FunctionCompiler<'a> {
                 self.compile_incdec(target, *delta, *prefix, ty)?;
             }
 
-            TypedExpr::Unary { op, expr, .. } => {
+            TypedExpr::Unary { op, expr, pos, .. } => {
+                let saved = self.enter_expr_loc(pos.as_ref());
                 // `-x` on a signed sized int is `0 - x`: its range wraps (or errors under strict) like a subtraction
                 if matches!(op, UnaryOp::Neg) && matches!(expr.ty(), Ty::I8 | Ty::I16 | Ty::I32) {
                     let zero = self.chunk.add_constant(Value::Int(0));
@@ -1746,10 +1761,13 @@ impl<'a> FunctionCompiler<'a> {
                     };
                     self.chunk.emit(opcode);
                 }
+                self.chunk.cur_loc = saved;
             }
 
-            TypedExpr::Call { callee, args, builtin, ty } => {
+            TypedExpr::Call { callee, args, builtin, ty, pos } => {
+                let saved = self.enter_expr_loc(pos.as_ref());
                 self.compile_call(callee, args, *builtin)?;
+                self.chunk.cur_loc = saved;
                 // `@math.abs` of a signed sized int can leave its range (|-128| is not an i8): adding 0
                 // through a sized op checks the result against the type's bounds, like any sized arithmetic
                 if *builtin == Some(spg_typecheck::BuiltinId::Abs) {
@@ -1767,10 +1785,12 @@ impl<'a> FunctionCompiler<'a> {
                 }
             }
 
-            TypedExpr::Index { array, index, .. } => {
+            TypedExpr::Index { array, index, pos, .. } => {
+                let saved = self.enter_expr_loc(pos.as_ref());
                 self.compile_expr(array)?;
                 self.compile_expr(index)?;
                 self.chunk.emit(if matches!(array.ty(), Ty::Map(..)) { OpCode::MapGet } else { OpCode::IndexGet });
+                self.chunk.cur_loc = saved;
             }
 
             TypedExpr::MapLit { entries, .. } => {
@@ -1814,6 +1834,21 @@ impl<'a> FunctionCompiler<'a> {
                     self.compile_expr(operand)?;
                     self.chunk.emit(OpCode::EnumValue);
                 }
+            }
+            TypedExpr::VariantLit { name, index, args, .. } => {
+                let def = *self.struct_table.enum_indices.get(name).ok_or_else(|| CompileError::UnknownEnum(name.clone()))?;
+                for arg in args {
+                    self.compile_expr(arg)?;
+                }
+                self.chunk.emit(OpCode::MakeVariant { def, variant: *index as u32, argc: args.len() });
+            }
+            TypedExpr::VariantIs { operand, index } => {
+                self.compile_expr(operand)?;
+                self.chunk.emit(OpCode::VariantIs(*index as u32));
+            }
+            TypedExpr::VariantField { operand, index, .. } => {
+                self.compile_expr(operand)?;
+                self.chunk.emit(OpCode::VariantField(*index));
             }
             // reads an enum as the int the compare opcodes expect. no code of its own. zero cost.
             TypedExpr::AsInt(inner) => self.compile_expr(inner)?,
@@ -2210,6 +2245,8 @@ fn to_loc(loc: &spg_typecheck::SrcLoc) -> spg_vm::chunk::Loc {
         file: loc.file.as_deref().map(std::rc::Rc::from),
         line: loc.line as u32,
         col: loc.col as u32,
+        len: loc.len as u32,
+        focus: loc.focus as u32,
     }
 }
 

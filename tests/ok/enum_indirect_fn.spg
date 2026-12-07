@@ -1,0 +1,18 @@
+// regression: a struct used as an enum field may hold a function, which a direct enum field could not.
+// the rule (see structs-and-enums, Limits) checks the field type, not the fields of a struct inside it.
+// the value prints with <fn>. comparing it with == or != is refused (see err/eqfn_enum.spg).
+struct S {
+    f: fn(int) -> int
+}
+
+enum E {
+    A(S),
+    B
+}
+
+fn double(x: int) -> int {
+    return x * 2
+}
+
+let a = E.A(S { f: double })
+print(a)

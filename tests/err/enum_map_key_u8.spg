@@ -1,0 +1,4 @@
+enum Node {
+    Leaf(int),
+    Branch(map<u8, Node>)
+}

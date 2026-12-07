@@ -1,0 +1,24 @@
+struct Range {
+    lo: int,
+    hi: int,
+
+    fn empty() -> bool {
+        return me.lo > me.hi
+    }
+
+    guard {
+        if (me.empty()) {
+            throw "lo is above hi"
+        }
+    }
+}
+
+let r = Range { lo: 1, hi: 9 }
+r.hi = 4
+print("hi: ${r.hi}")
+try {
+    r.hi = 0
+} catch (e) {
+    print("refused: ${e}")
+}
+print("hi after refusal: ${r.hi}")

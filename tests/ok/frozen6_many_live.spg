@@ -1,0 +1,8 @@
+let keep: array<array<int>> = []
+let i = 0
+while (i < 50000) {
+    const c = [i]
+    keep.push(c)
+    i += 1
+}
+print(len(keep), keep[49999][0])

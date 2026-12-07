@@ -1,0 +1,34 @@
+enum Bag {
+    Items(array<int>),
+    Empty
+}
+
+const sealed = Bag.Items([1, 2])
+
+try {
+    match_push(sealed)
+} catch (e) {
+    print("refused: ${e}")
+}
+
+fn match_push(b: Bag) {
+    when (b) {
+        Bag.Items(xs) {
+            xs.push(9)
+        }
+        Bag.Empty {
+            print("nothing")
+        }
+    }
+}
+
+let open = Bag.Items([5])
+match_push(open)
+when (open) {
+    Bag.Items(xs) {
+        print(xs)
+    }
+    Bag.Empty {
+        print("nothing")
+    }
+}

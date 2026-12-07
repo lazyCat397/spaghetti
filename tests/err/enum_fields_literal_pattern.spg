@@ -1,0 +1,7 @@
+enum Shape { Dot, Circle(float) }
+fn f(s: Shape) -> int {
+    when (s) {
+        Shape.Circle(2.0) { return 1 }
+        Shape.Dot { return 0 }
+    }
+}

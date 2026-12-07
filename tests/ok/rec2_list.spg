@@ -1,0 +1,23 @@
+enum List {
+    Nil,
+    Cons(int, List)
+}
+
+fn sum(xs: List) -> int {
+    when (xs) {
+        List.Nil {
+            return 0
+        }
+        List.Cons(head, tail) {
+            return head + sum(tail)
+        }
+    }
+}
+
+fn push(xs: List, v: int) -> List {
+    return List.Cons(v, xs)
+}
+
+let xs = push(push(push(List.Nil, 1), 2), 3)
+print(sum(xs))
+print(xs)

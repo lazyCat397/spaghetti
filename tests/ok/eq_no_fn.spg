@@ -1,0 +1,10 @@
+struct P {
+    x: int
+}
+enum Tree {
+    Leaf,
+    Node(Tree, Tree)
+}
+let t = Tree.Node(Tree.Leaf, Tree.Leaf)
+let q: P? = P { x: 2 }
+print([1, 2] == [1, 2], t == Tree.Node(Tree.Leaf, Tree.Leaf), q == P { x: 2 }, ["a": 1] == ["a": 1])

@@ -1,0 +1,7 @@
+struct Node {
+    value: int,
+    items: array<Node>
+}
+let n = Node { value: 1, items: [] }
+n.items.push(n)
+print(n == n, n != n)

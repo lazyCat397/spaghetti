@@ -209,6 +209,10 @@ pub struct SrcLoc {
     pub line: usize,
     /// column where the statement starts (1-based; 0 when unknown)
     pub col: usize,
+    /// characters the caret's span covers (0 = to the end of the line: statements)
+    pub len: usize,
+    /// offset of the caret inside that span
+    pub focus: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -267,19 +271,24 @@ pub enum TypedExpr {
 
     /// a call through a function VALUE (a variable, a parameter, a call result).
     /// named-function calls stay `Call`. no change there.
-    CallValue { callee: Box<TypedExpr>, args: Vec<TypedExpr>, ty: Ty },
+    CallValue { callee: Box<TypedExpr>, args: Vec<TypedExpr>, ty: Ty, pos: Option<SrcLoc> },
 
     Binary {
         left: Box<TypedExpr>,
         op: BinaryOp,
         right: Box<TypedExpr>,
         ty: Ty,
+        /// where the caret goes when this op fails at run time (division by zero): the whole
+        /// expression, the caret on the operator. `None` for ones the checker made up.
+        pos: Option<SrcLoc>,
     },
 
     Unary {
         op: UnaryOp,
         expr: Box<TypedExpr>,
         ty: Ty,
+        /// where a run-time failure of this op points (`-x` overflowing an int). `None` if made up.
+        pos: Option<SrcLoc>,
     },
 
     /// `@array.map` / `@array.filter` / `@array.reduce`: a loop over `array` that
@@ -320,6 +329,8 @@ pub enum TypedExpr {
         /// already picked the overload, so the compiler just reads
         /// this instead of re-matching name+arity+types itself. lazy compiler.
         builtin: Option<BuiltinId>,
+        /// where a run-time failure of this call points (the whole call). `None` if made up.
+        pos: Option<SrcLoc>,
     },
 
     /// `arr[index]`: reading an element. `ty` is the
@@ -329,6 +340,8 @@ pub enum TypedExpr {
         array: Box<TypedExpr>,
         index: Box<TypedExpr>,
         ty: Ty,
+        /// where an out-of-bounds or missing-key failure points (the whole `arr[i]`). `None` if made up.
+        pos: Option<SrcLoc>,
     },
 
     /// `Name { field: value, ... }`. the checker already validated
@@ -364,6 +377,12 @@ pub enum TypedExpr {
     /// `c.value` on an enum: the literal the variant was declared with
     /// (`ty` is that literal's type). `enum_name` finds the value table.
     EnumValue { operand: Box<TypedExpr>, enum_name: String, ty: Ty },
+    /// `Shape.Circle(2.0)`: a variant with fields, built from its field values in order
+    VariantLit { name: String, index: usize, args: Vec<TypedExpr>, ty: Ty },
+    /// `operand` is the variant `index` of its enum (a bool). used by `when` over an enum with fields
+    VariantIs { operand: Box<TypedExpr>, index: usize },
+    /// field `index` of a value of a variant with fields (a `when` arm reads it into its name)
+    VariantField { operand: Box<TypedExpr>, index: usize, ty: Ty },
 
     /// an enum expression read as a plain `int`, which is what the VM compares. only
     /// the checker builds it (around the operands of `==` / `!=` on enums),
@@ -398,6 +417,9 @@ impl TypedExpr {
             TypedExpr::Field { ty, .. } => ty,
             TypedExpr::IfExpr { ty, .. } => ty,
             TypedExpr::EnumLit { ty, .. } => ty,
+            TypedExpr::VariantLit { ty, .. } => ty,
+            TypedExpr::VariantIs { .. } => &Ty::Bool,
+            TypedExpr::VariantField { ty, .. } => ty,
             TypedExpr::EnumValue { ty, .. } => ty,
             TypedExpr::AsInt(_) => &Ty::Int,
         }

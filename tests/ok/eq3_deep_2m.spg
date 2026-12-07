@@ -1,0 +1,21 @@
+struct N {
+    value: int,
+    next: array<N>
+}
+fn chain(n: int, last: int) -> N {
+    let root = N { value: 0, next: [] }
+    let cur = root
+    let i = 1
+    while (i < n) {
+        let nn = N { value: i, next: [] }
+        cur.next.push(nn)
+        cur = nn
+        i += 1
+    }
+    cur.value = last
+    return root
+}
+let a = chain(2000000, 5)
+let b = chain(2000000, 5)
+let c = chain(2000000, 6)
+print(a == b, a == c)

@@ -675,7 +675,14 @@ fn runtime_diagnostic(e: &spg_vm::RuntimeError, frame: &spg_vm::TraceFrame) -> O
     let source = std::fs::read_to_string(file).ok()?;
     let text = source.lines().nth((frame.line as usize).checked_sub(1)?)?;
     let col = (frame.col as usize).max(1);
-    let len = text.trim_end().chars().count().saturating_sub(col - 1).max(1);
+    // an expression that failed underlines its own span, the caret on its operator (`a / b`);
+    // a statement (no span) underlines from its start to the end of its line
+    let len = if frame.len > 0 {
+        frame.len as usize
+    } else {
+        text.trim_end().chars().count().saturating_sub(col - 1).max(1)
+    };
+    let focus = frame.focus as usize;
     let (code, why, help): (&str, Option<String>, Vec<String>) = match e {
         RuntimeError::DivisionByZero => (
             "E0301",
@@ -703,7 +710,7 @@ fn runtime_diagnostic(e: &spg_vm::RuntimeError, frame: &spg_vm::TraceFrame) -> O
         line: frame.line as usize,
         col,
         len,
-        focus: 0,
+        focus,
         why: why.as_deref(),
         help: &help,
     }))

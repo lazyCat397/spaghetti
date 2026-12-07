@@ -26,9 +26,20 @@ pub fn call(
     caller_line: u32,
 ) -> Result<Value, RuntimeError> {
     // a function of a native binary: its index is past the static libraries
-    let Some((_, function)) = spg_libs::function(index) else {
+    let Some((module, function)) = spg_libs::function(index) else {
         return call_native_binary(index, args);
     };
+    // `@json.stringify` and `@json.pretty` read the VM's values themselves: a cycle is only visible where the
+    // values live (a plain copy has no identity), and the text is written without a copy of the whole value
+    if module.name == "json" && (function.name == "stringify" || function.name == "pretty") && !args.is_empty() {
+        let pretty = function.name == "pretty";
+        let label = if pretty { "@json.pretty" } else { "@json.stringify" };
+        let text = crate::serial::json_text(&args[0], pretty).map_err(|e| match e {
+            crate::serial::JsonError::Reason(reason) => RuntimeError::Process { function: label, reason },
+            crate::serial::JsonError::TooLarge { limit } => RuntimeError::OutputTooLarge { limit },
+        })?;
+        return Ok(Value::String(Rc::new(text)));
+    }
     // a function passed straight to the library becomes a handler: the VM keeps the closure and
     // the library keeps its number (see `spg_libs::queue_handler`)
     let args: Vec<LibValue> = args
@@ -72,7 +83,7 @@ fn to_lib(value: Value, depth: usize) -> LibValue {
                 fields: def.field_names.iter().zip(values.iter()).map(|(n, v)| (n.to_string(), to_lib(v.clone(), depth + 1))).collect(),
             }
         }
-        Value::Enum(..) => LibValue::Enum(value.to_string()),
+        Value::Enum(..) | Value::Data(_) => LibValue::Enum(value.to_string()),
         Value::Func(_) => LibValue::Opaque("fn"),
         // a cell is never seen by user code: its contents are what a value means
         Value::Cell(cell) => to_lib(cell.borrow().clone(), depth),

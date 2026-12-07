@@ -1,0 +1,11 @@
+enum Holder {
+    Empty,
+    Wrap(array<Holder>)
+}
+let xs: array<Holder> = []
+let v = Holder.Wrap(xs)
+xs.push(v)
+let ys: array<Holder> = []
+let w = Holder.Wrap(ys)
+ys.push(w)
+print(v == v, v == w, v == Holder.Empty)

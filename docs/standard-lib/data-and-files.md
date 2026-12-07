@@ -279,7 +279,7 @@ print(@json.set("[1, 2]", "2", 9))   // [1,2,9]
 
 `set` keeps the layout of the original text when it can. A text written on one line stays on one line. A text written over several lines keeps the same indentation. Objects or arrays that were on one line become several lines when you add to them.
 
-**`@json.stringify(value)`** turns any Spaghetti value into compact JSON text. Structs become objects with their field names. Enums become the name of the variant. Map keys become text:
+**`@json.stringify(value)`** turns any Spaghetti value into compact JSON text. Structs become objects with their field names. Enums without fields become the name of the variant. A variant with fields becomes its text, such as `"Circle(2.0)"`. Map keys become text:
 
 ```typescript
 struct Cfg {
@@ -372,4 +372,6 @@ print(@json.set("[1, 2]", "5", 9))
 - `@file.read` only works on text. Use `readBytes` for other files.
 - `@file.copy` copies one file. It does not copy folders.
 - `@json` returns text for values. It does not turn JSON into a struct. Read each field with `get`.
+- The text of one JSON value is limited to 16 MiB. A larger value is an error, never a cut text.
+- A value that contains itself has no JSON text: `@json.stringify` reports `circular reference (a value contains itself)`. A value that appears in two places, without containing itself, is written in full in each place.
 - `@json.set` cannot create more than the last step of a path.

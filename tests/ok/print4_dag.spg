@@ -1,0 +1,8 @@
+struct Leaf {
+    v: int
+}
+let s = Leaf { v: 7 }
+let shared = [s, s]
+let box = ["x": shared, "y": shared]
+print(box)
+print([shared, shared])

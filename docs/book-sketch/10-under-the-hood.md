@@ -51,9 +51,9 @@ Two runs of the same program give these times. The first uses the JIT, which is 
 
 | Program | With the JIT | With `--no-jit` | Difference |
 |---|---|---|---|
-| loop of 30 million iterations | 36 ms | 1130 ms | about 31 times faster |
-| `fib(30)`, recursive | 6 ms | 114 ms | about 17 times faster |
-| loop of 5 million iterations | 3 ms | 88 ms | about 29 times faster |
+| loop of 30 million iterations | 26 ms | 515 ms | about 20 times faster |
+| `fib(30)`, recursive | 7 ms | 123 ms | about 18 times faster |
+| loop of 5 million iterations | 5 ms | 88 ms | about 18 times faster |
 
 The `--time` flag prints the time spent in the virtual machine, which is the number above. Use it when you want to measure a change to your program. The exact numbers depend on your machine, but the proportions are what matters.
 
@@ -112,13 +112,13 @@ The lesson is practical. When a loop is slower than you expect, run `--jit-repor
 spg build hello.spg -o hello
 ```
 
-The default build includes the full runtime, with the JIT. On this machine, the executable is about 16.9 MB, even for a one-line program. The `--lean` option produces a smaller runtime without the JIT:
+The default build includes the full runtime, with the JIT. On this machine, the executable is about 16.4 MB, even for a one-line program. The `--lean` option produces a smaller runtime without the JIT:
 
 ```
 spg build hello.spg --lean -o hello_lean
 ```
 
-The lean executable is about 3.3 MB, which is roughly five times smaller. The cost is speed. The same loop of 5 million iterations was timed as standalone executables, including process startup, and took 10 ms with the full build and 92 ms with the lean one. Recursive `fib(30)` took 12 ms and 112 ms. The lean build is a good choice for small programs, scripts and distribution where size matters more than speed. For heavy loops, use the full build.
+The lean executable is about 3.4 MB, which is roughly five times smaller. The cost is speed. The same loop of 5 million iterations was timed as standalone executables, including process startup, and took about 16 ms with the full build and about 101 ms with the lean one. Recursive `fib(30)` took 12 ms and 112 ms. The lean build is a good choice for small programs, scripts and distribution where size matters more than speed. For heavy loops, use the full build.
 
 Standalone builds can also be made smaller in another way, with `--enc`, which renames the program's names and removes its comments. That is a size and privacy option, not a speed one, and it leaves the standard library readable.
 
@@ -130,7 +130,7 @@ Standalone builds can also be made smaller in another way, with `--enc`, which r
 
 ## Answers
 
-1. The JIT run is around 36 ms and the `--no-jit` run is around 1130 ms, so the ratio is about 31. Your machine will give different absolute numbers, but the ratio should be in the same range.
+1. The JIT run is around 26 ms and the `--no-jit` run is around 515 ms, so the ratio is about 20. Your machine will give different absolute numbers, but the ratio should be in the same range.
 
 2. A loop with only `total += i` reports `native`. In 1.0.0, adding a `type()` test changes the reason to ``builtin `TypeOf` is not native``, and the loop stays in the virtual machine. In the corrected build, a `type()` test on a union of `int`, `float` and `bool` no longer blocks the loop.
 

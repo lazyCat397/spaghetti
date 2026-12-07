@@ -402,6 +402,24 @@ print(primeiro([1, 2, 3]))   // 1
 - **Generic as a value.** `let f = add` is an error: a generic needs its arguments to be a value. Call it, or write the function you need.
 - **Nesting.** A generic that keeps calling itself with a bigger type (such as wrapping its argument in an array each time) is an error after 32 levels.
 
+## Equality of functions
+
+Functions cannot be compared with `==` or `!=`, and neither can a value that holds one. Two function values are never equal, even when they run the same code. The checker refuses `==` and `!=` with error `E0212` when either operand's type holds a function: directly, or inside an array, a map, an optional, a union, a struct field, or an enum variant field. The search follows recursive types, so a struct that holds an array of itself is checked once and ends.
+
+```javascript
+fn double(x: int) -> int {
+    return x * 2
+}
+
+print(double == double)            // error E0212: functions cannot be compared with == or !=
+let fs = [double]
+print(fs == fs)                    // error E0212: a value of type array<fn(int) -> int> holds a function
+```
+
+Compare what a function returns, or keep a name or an id to tell functions apart. To test whether an optional function has a value, compare it with `none`: `f != none` is allowed, because it compares presence and not the function inside.
+
+Constructing and printing values that hold functions is still allowed. Only `==` and `!=` are refused.
+
 ## Limits
 
 - Functions cannot be compared with `==` or `!=` yet.

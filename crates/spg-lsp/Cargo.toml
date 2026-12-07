@@ -12,3 +12,9 @@ spg-modules = { path = "../spg-modules" }
 spg-fmt = { path = "../spg-fmt" }
 spg-typecheck = { path = "../spg-typecheck" }
 spg-compiler = { path = "../spg-compiler" }
+
+# the editor tests open documents that `attach #http`, `attach #ui`... and expect the libraries of the shipped
+# `spg` binary, which has them all (spg-cli's default features: libs-all). the tests state that explicitly, so a run
+# of this crate alone does not depend on feature unification from another crate
+[dev-dependencies]
+spg-libs = { path = "../spg-libs", features = ["all"] }

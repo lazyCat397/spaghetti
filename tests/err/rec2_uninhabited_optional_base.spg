@@ -1,0 +1,8 @@
+enum Chain {
+    Link(Chain?, Chain),
+    Stop
+}
+
+enum Forever {
+    Next(Forever)
+}

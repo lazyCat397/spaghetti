@@ -210,6 +210,13 @@ pub struct Checker {
     enum_defs: HashMap<String, Vec<String>>,
     /// enum name -> the type of its variants' values (`c.value`)
     enum_value_tys: HashMap<String, Ty>,
+    /// the field types of each variant of each enum (`Circle(float)` -> [[float]]), same order as the variants.
+    /// empty for a variant without fields. filled at collection, checked when the enum is declared
+    enum_fields: HashMap<String, Vec<Vec<Ty>>>,
+    /// where each struct and enum is declared, for the diagnostics that point at a declaration
+    decl_positions: HashMap<String, p::Pos>,
+    /// the types already reported as having no finite value, so each is reported once
+    reported_uninhabited: std::collections::HashSet<String>,
     scopes: Vec<HashMap<String, VarInfo>>,
     /// true while checking the body of a function declared inside another block (lifted to the top)
     in_nested_fn: bool,
@@ -372,6 +379,9 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
         guard_snapshots: HashMap::new(),
         enum_defs: HashMap::new(),
         enum_value_tys: HashMap::new(),
+        enum_fields: HashMap::new(),
+        decl_positions: HashMap::new(),
+        reported_uninhabited: std::collections::HashSet::new(),
         scopes: vec![HashMap::new()],
         in_nested_fn: false,
         captured_names: std::collections::HashSet::new(),
@@ -503,6 +513,7 @@ impl Checker {
                 // a generic struct is registered per instance, when it is used
                 Stmt::StructDecl { type_params, .. } if !type_params.is_empty() => {}
                 Stmt::StructDecl { name, fields, guarded, namespace, snapshot, pos, .. } => {
+                    self.decl_positions.insert(name.clone(), pos.clone());
                     if !*namespace {
                         // a namespace is not a struct: its members are checked as namespace members
                         self.struct_files.insert(name.clone(), pos.file.clone());
@@ -521,8 +532,10 @@ impl Checker {
                         self.guarded_structs.insert(name.clone());
                     }
                 }
-                Stmt::EnumDecl { name, variants, values, .. } => {
+                Stmt::EnumDecl { name, variants, values, fields, pos, .. } => {
+                    self.decl_positions.insert(name.clone(), pos.clone());
                     self.enum_defs.insert(name.clone(), variants.clone());
+                    self.enum_fields.insert(name.clone(), fields.iter().map(|fs| fs.iter().map(resolve_type_expr).collect()).collect());
                     let value_ty = match values.first() {
                         Some(spg_parser::ast::EnumValue::Float(_)) => Ty::Float,
                         Some(spg_parser::ast::EnumValue::Str(_)) => Ty::String,
@@ -534,11 +547,230 @@ impl Checker {
                 _ => {}
             }
         }
+        self.report_uninhabited(None);
+    }
+
+    /// the checks on the types themselves: a type with no finite value is an error where it is declared
+    /// (or, for a generic instance, where it is used). the rule is a least fixed point: a struct is buildable
+    /// when all its fields are, an enum when one of its variants is. see `inhabited_types`
+    fn report_uninhabited(&mut self, at: Option<p::Pos>) {
+        let inhabited = self.inhabited_types();
+        let mut names: Vec<String> = self
+            .struct_defs
+            .keys()
+            .chain(self.enum_fields.keys())
+            .filter(|n| !self.namespace_names.contains(*n) && !inhabited.contains(*n) && !self.reported_uninhabited.contains(*n))
+            .cloned()
+            .collect();
+        names.sort();
+        names.dedup();
+        for name in names {
+            let why = self.uninhabited_reason(&name, &inhabited);
+            // a declared type is reported where it is declared; an instance where it is used
+            let pos = if self.instance_base.contains_key(&name) {
+                match &at {
+                    Some(pos) => pos.clone(),
+                    None => continue,
+                }
+            } else {
+                match self.decl_positions.get(&name) {
+                    Some(pos) => pos.clone(),
+                    None => continue,
+                }
+            };
+            self.reported_uninhabited.insert(name.clone());
+            self.errors.push(TypeError::UninhabitedType { name: spg_parser::ast::display_name(&name).to_string(), why, pos });
+        }
+    }
+
+    /// the set of struct and enum types that have a finite value (least fixed point, from the empty set)
+    fn inhabited_types(&self) -> std::collections::HashSet<String> {
+        let mut inhabited = std::collections::HashSet::new();
+        loop {
+            let mut grew = false;
+            for (name, fields) in &self.struct_defs {
+                if self.namespace_names.contains(name) || inhabited.contains(name) {
+                    continue;
+                }
+                if fields.iter().all(|f| self.ty_inhabited(&resolve_type_expr(&f.type_ann), &inhabited)) {
+                    inhabited.insert(name.clone());
+                    grew = true;
+                }
+            }
+            for (name, variants) in &self.enum_fields {
+                if inhabited.contains(name) {
+                    continue;
+                }
+                if variants.iter().any(|fields| fields.iter().all(|t| self.ty_inhabited(t, &inhabited))) {
+                    inhabited.insert(name.clone());
+                    grew = true;
+                }
+            }
+            if !grew {
+                return inhabited;
+            }
+        }
+    }
+
+    /// whether a value of `ty` can be built, given the struct and enum types already known to be buildable.
+    /// primitives, arrays, maps, optionals, functions and tasks always can: an empty array, `none`, a function
+    /// whose body only throws, a task that fails are all values. a union can when one member can
+    fn ty_inhabited(&self, ty: &Ty, inhabited: &std::collections::HashSet<String>) -> bool {
+        match ty {
+            Ty::Named(n) if self.struct_defs.contains_key(n) && !self.namespace_names.contains(n) => inhabited.contains(n),
+            Ty::Named(n) if self.enum_fields.contains_key(n) => inhabited.contains(n),
+            Ty::Union(members) => members.iter().any(|m| self.ty_inhabited(m, inhabited)),
+            // names the checker does not know are reported by the checker that meets them, not here
+            _ => true,
+        }
+    }
+
+    /// the reason a type has no finite value, for its diagnostic: the first field that cannot be built,
+    /// or the statement that no variant can be built without the enum itself
+    fn uninhabited_reason(&self, name: &str, inhabited: &std::collections::HashSet<String>) -> String {
+        if let Some(fields) = self.struct_defs.get(name) {
+            if let Some(field) = fields.iter().find(|f| !self.ty_inhabited(&resolve_type_expr(&f.type_ann), inhabited)) {
+                let ty = resolve_type_expr(&field.type_ann);
+                return format!("its field '{}' has type '{}', and no value of '{}' can be built", field.name, ty, ty);
+            }
+        }
+        format!("every variant needs a value of '{}', and none can be built first", spg_parser::ast::display_name(name))
     }
 
     /// true when `ty` is the type of an enum's values
     fn is_enum_ty(&self, ty: &Ty) -> bool {
         matches!(ty, Ty::Named(n) if self.enum_defs.contains_key(n))
+    }
+
+    /// the types an enum field can have in this version: int, float, bool, string, a struct, or an array of those
+    fn payload_ok(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Int | Ty::Float | Ty::Bool | Ty::String => true,
+            Ty::Array(inner) => self.payload_ok(inner),
+            // stage 2: an optional and a map (keyed by a unit value) are containers too, and an enum
+            // can be a field (recursion). the inhabitation check (report_uninhabited) decides whether a
+            // recursive field can ever be built
+            Ty::Optional(inner) => self.payload_ok(inner),
+            Ty::Map(key, value) => self.map_key_ok(key) && self.payload_ok(value),
+            Ty::Named(n) => {
+                (self.struct_defs.contains_key(n) && !self.namespace_names.contains(n)) || self.enum_fields.contains_key(n)
+            }
+            _ => false,
+        }
+    }
+
+    /// why a field type is not allowed, if it is not: a map with a bad key is reported as its key (VariantMapKey),
+    /// other bad types as the type itself (VariantFieldType). containers are looked into, so the error names
+    /// the innermost part that is wrong
+    fn field_error(&self, enum_name: &str, variant: &str, ty: &Ty, pos: &p::Pos) -> Option<TypeError> {
+        match ty {
+            Ty::Map(key, value) => {
+                if !self.map_key_ok(key) {
+                    return Some(TypeError::VariantMapKey {
+                        enum_name: enum_name.to_string(),
+                        variant: variant.to_string(),
+                        found: (**key).clone(),
+                        pos: pos.clone(),
+                    });
+                }
+                self.field_error(enum_name, variant, value, pos)
+            }
+            Ty::Array(inner) | Ty::Optional(inner) => self.field_error(enum_name, variant, inner, pos),
+            _ if self.payload_ok(ty) => None,
+            _ => Some(TypeError::VariantFieldType {
+                enum_name: enum_name.to_string(),
+                variant: variant.to_string(),
+                found: ty.clone(),
+                pos: pos.clone(),
+            }),
+        }
+    }
+
+    /// whether a value of `ty` can hold a function: the type is one, or one is reachable through a container,
+    /// an optional, a union, a struct's fields or an enum's variant fields. the search keeps the names it has
+    /// visited, so a recursive type ends (the first visit decides; a function reached elsewhere is still found)
+    fn contains_function(&self, ty: &Ty, visiting: &mut std::collections::HashSet<String>) -> bool {
+        match ty {
+            Ty::Function { .. } => true,
+            Ty::Array(inner) | Ty::Optional(inner) | Ty::Task(inner) => self.contains_function(inner, visiting),
+            Ty::Map(key, value) => self.contains_function(key, visiting) || self.contains_function(value, visiting),
+            Ty::Union(members) => members.iter().any(|m| self.contains_function(m, visiting)),
+            Ty::Named(n) => {
+                if !visiting.insert(n.clone()) {
+                    return false;
+                }
+                if let Some(fields) = self.struct_defs.get(n).filter(|_| !self.namespace_names.contains(n)) {
+                    let tys: Vec<Ty> = fields.iter().map(|f| resolve_type_expr(&f.type_ann)).collect();
+                    return tys.iter().any(|t| self.contains_function(t, visiting));
+                }
+                if let Some(variants) = self.enum_fields.get(n) {
+                    let tys: Vec<Ty> = variants.iter().flatten().cloned().collect();
+                    return tys.iter().any(|t| self.contains_function(t, visiting));
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// the key types a map accepts (see `valid_map_key`), for a map inside an enum field: int, string, bool,
+    /// or an enum without fields
+    fn map_key_ok(&self, key: &Ty) -> bool {
+        match key {
+            Ty::Int | Ty::String | Ty::Bool => true,
+            Ty::Named(n) => self.enum_fields.contains_key(n) && !self.enum_has_payload(n),
+            _ => false,
+        }
+    }
+
+    /// true when some variant of the enum has fields (its values are then not unit values)
+    fn enum_has_payload(&self, name: &str) -> bool {
+        self.enum_fields.get(name).is_some_and(|variants| variants.iter().any(|f| !f.is_empty()))
+    }
+
+    /// `Enum.Variant` as a callee or a pattern head: the enum and the variant's index
+    fn variant_callee(&self, callee: &Expr) -> Option<(String, usize)> {
+        if let Expr::Field { object, field, .. } = callee {
+            if let Expr::Ident(n, _) = object.as_ref() {
+                let variants = self.enum_named(n)?;
+                let index = variants.iter().position(|v| v == field)?;
+                return Some((n.clone(), index));
+            }
+        }
+        None
+    }
+
+    /// `Shape.Circle(2.0)`: builds a variant with fields. one value per field, each of its type
+    fn check_variant_lit(&mut self, enum_name: &str, index: usize, args: &[Expr], pos: &p::Pos) -> Option<TypedExpr> {
+        let variant = self.enum_named(enum_name)?.get(index)?.clone();
+        let field_tys = self.enum_fields.get(enum_name).and_then(|v| v.get(index)).cloned().unwrap_or_default();
+        if args.len() != field_tys.len() {
+            self.errors.push(TypeError::VariantArity {
+                enum_name: enum_name.to_string(),
+                variant,
+                expected: field_tys.len(),
+                found: args.len(),
+                pos: pos.clone(),
+            });
+            return None;
+        }
+        let mut typed_args = Vec::new();
+        for (i, (arg, ty)) in args.iter().zip(field_tys.iter()).enumerate() {
+            let typed = self.check_expr_expecting(arg, Some(ty))?;
+            // the same rule as a function argument: an optional field takes its inner type or none
+            if !ty.accepts(typed.ty()) {
+                self.errors.push(TypeError::ArgTypeMismatch {
+                    function_name: format!("{}.{}", enum_name, variant),
+                    param_index: i,
+                    expected: ty.clone(),
+                    found: typed.ty().clone(),
+                    pos: pos.clone(),
+                });
+                return None;
+            }
+            typed_args.push(typed);
+        }
+        Some(TypedExpr::VariantLit { name: enum_name.to_string(), index, args: typed_args, ty: Ty::Named(enum_name.to_string()) })
     }
 
     /// `name` read as an enum. only when no variable/param of that name
@@ -1155,7 +1387,7 @@ impl Checker {
         // the `w` names wrap, so they take any literal
         // `@into.T(text)` for a sized T: the text is parsed as an int (@into.int), then converted as an int is
         let typed_args: Vec<TypedExpr> = match (into_sized_name(&name), typed_args.as_slice()) {
-            (true, [arg]) if arg.ty() == &Ty::String => vec![TypedExpr::Call {
+            (true, [arg]) if arg.ty() == &Ty::String => vec![TypedExpr::Call { pos: None,
                 callee: Box::new(TypedExpr::Ident { name: "@into.int".to_string(), ty: Ty::Int }),
                 args: vec![arg.clone()],
                 ty: Ty::Int,
@@ -1167,7 +1399,7 @@ impl Checker {
         let typed_args: Vec<TypedExpr> = match (into_checked_target(&name), typed_args.as_slice()) {
             (Some(target), [arg]) if target != Ty::U64 && arg.ty() == &Ty::U64 => {
                 let arg = arg.clone();
-                vec![TypedExpr::Call {
+                vec![TypedExpr::Call { pos: None,
                     callee: Box::new(TypedExpr::Ident { name: "@into.int".to_string(), ty: Ty::Int }),
                     args: vec![arg],
                     ty: Ty::Int,
@@ -1229,7 +1461,7 @@ impl Checker {
                 }
                 // an f32 is printed as its own shortest text, not as the f64 it is stored in
                 let typed_args: Vec<TypedExpr> = typed_args.into_iter().map(f32_as_text).collect();
-                return Some(TypedExpr::Call {
+                return Some(TypedExpr::Call { pos: None,
                     callee: Box::new(TypedExpr::Ident { name, ty: Ty::Void }),
                     args: typed_args,
                     ty: Ty::Void,
@@ -1239,7 +1471,7 @@ impl Checker {
         }
         // `@into.string(color)`: the variant's name
         if name == "@into.string" && typed_args.len() == 1 && self.is_enum_ty(typed_args[0].ty()) {
-            return Some(TypedExpr::Call {
+            return Some(TypedExpr::Call { pos: None,
                 callee: Box::new(TypedExpr::Ident { name, ty: Ty::String }),
                 args: typed_args,
                 ty: Ty::String,
@@ -1257,7 +1489,7 @@ impl Checker {
             if let Some(shape) = type_shape(args[0].ty()) {
                 args.push(TypedExpr::StringLit(shape));
             }
-            return Some(TypedExpr::Call {
+            return Some(TypedExpr::Call { pos: None,
                 callee: Box::new(TypedExpr::Ident { name, ty: Ty::String }),
                 args,
                 ty: Ty::String,
@@ -1294,7 +1526,7 @@ impl Checker {
                 } else {
                     resolve_wildcard_return(&sig.return_type, &sig.params, &arg_types)
                 };
-                Some(TypedExpr::Call {
+                Some(TypedExpr::Call { pos: None,
                     callee: Box::new(TypedExpr::Ident { name, ty: resolved_return.clone() }),
                     args: typed_args,
                     ty: resolved_return,
@@ -1724,7 +1956,7 @@ impl Checker {
             };
             if !user_method && matches!(typed_object.ty(), Ty::Array(_) | Ty::Map(..) | Ty::Named(_)) {
                 let ty = typed_object.ty().clone();
-                return Some(TypedExpr::Call {
+                return Some(TypedExpr::Call { pos: None,
                     callee: Box::new(TypedExpr::Ident { name: "@copy".to_string(), ty: Ty::Void }),
                     args: vec![typed_object],
                     ty,
@@ -1734,7 +1966,7 @@ impl Checker {
         }
         // `t.wait()`: the value of a task. the result type is the task's own T
         if let (Ty::Task(inner), "wait", true) = (typed_object.ty().clone(), method, args.is_empty()) {
-            return Some(TypedExpr::Call {
+            return Some(TypedExpr::Call { pos: None,
                 callee: Box::new(TypedExpr::Ident { name: "@task.wait".to_string(), ty: Ty::Void }),
                 args: vec![typed_object],
                 ty: *inner,
@@ -1888,7 +2120,7 @@ impl Checker {
             typed_args.push(typed_default);
         }
 
-        Some(TypedExpr::Call {
+        Some(TypedExpr::Call { pos: None,
             callee: Box::new(TypedExpr::Ident { name: full_name, ty: expected_return.clone() }),
             args: typed_args,
             ty: expected_return,
@@ -2200,9 +2432,70 @@ impl Checker {
                 let mut bad_case = false;
                 let mut type_covered: Vec<Ty> = Vec::new();
                 let mut seen_literals: Vec<String> = Vec::new();
+                // an enum with fields: its arms test the variant (`VariantIs`) instead of comparing values
+                let payload_enum = matches!(&subject_ty, Ty::Named(n) if self.enum_has_payload(n));
+                let pattern_subject = TypedExpr::Ident { name: "$match".to_string(), ty: subject_ty.clone() };
                 for arm in arms {
                     let mut values = Vec::new();
+                    // the names an arm binds to fields (`Shape.Rect(w, h)` binds w and h), with the field index and type
+                    let mut arm_bindings: Vec<(String, usize, Ty)> = Vec::new();
                     for value in &arm.values {
+                        // `Shape.Circle(r)` / `Shape.Rect(w, _)`: a pattern over a variant with fields
+                        if let (true, Expr::Call { callee, args, pos: call_pos }) = (payload_enum, value) {
+                            if let Some((n, index)) = self.variant_callee(callee) {
+                                if matches!(&subject_ty, Ty::Named(e) if *e == n) {
+                                    let variant = self.enum_named(&n).and_then(|v| v.get(index)).cloned().unwrap_or_default();
+                                    let field_tys = self.enum_fields.get(&n).and_then(|v| v.get(index)).cloned().unwrap_or_default();
+                                    // the errors below are reported, but the names still get declared, so the arm
+                                    // body does not add "undefined variable" errors on top of the real one
+                                    if args.len() != field_tys.len() {
+                                        self.errors.push(TypeError::VariantArity {
+                                            enum_name: n.clone(),
+                                            variant: variant.clone(),
+                                            expected: field_tys.len(),
+                                            found: args.len(),
+                                            pos: call_pos.clone(),
+                                        });
+                                        bad_case = true;
+                                    }
+                                    let mut named = Vec::new();
+                                    for (i, a) in args.iter().enumerate() {
+                                        match (a, field_tys.get(i)) {
+                                            (Expr::Ident(name, _), _) if name == "_" => {}
+                                            (Expr::Ident(name, _), Some(ty)) => named.push((name.clone(), i, ty.clone())),
+                                            (Expr::Ident(..), None) => {}
+                                            _ => {
+                                                self.errors.push(TypeError::VariantPattern {
+                                                    enum_name: n.clone(),
+                                                    variant: variant.clone(),
+                                                    reason: "each field takes a name or _, not a value",
+                                                    pos: call_pos.clone(),
+                                                });
+                                                bad_case = true;
+                                            }
+                                        }
+                                    }
+                                    if !named.is_empty() && arm.values.len() > 1 {
+                                        self.errors.push(TypeError::VariantPattern {
+                                            enum_name: n.clone(),
+                                            variant: variant.clone(),
+                                            reason: "an arm that names fields takes one pattern",
+                                            pos: call_pos.clone(),
+                                        });
+                                        bad_case = true;
+                                    }
+                                    if seen_literals.contains(&variant) {
+                                        self.errors.push(TypeError::MatchDuplicateCase { value: variant.clone(), pos: arm.pos.clone() });
+                                    } else {
+                                        seen_literals.push(variant.clone());
+                                    }
+                                    covered.push(index);
+                                    arm_bindings.extend(named);
+                                    values.push(TypedExpr::VariantIs { operand: Box::new(pattern_subject.clone()), index });
+                                    continue;
+                                }
+                            }
+                        }
                         let typed_value = if subject_ty.sized_bounds().is_some() {
                             self.check_operand_expecting(value, &subject_ty)?
                         } else {
@@ -2233,6 +2526,10 @@ impl Checker {
                         }
                         if let TypedExpr::EnumLit { index, .. } = &typed_value {
                             covered.push(*index);
+                            if payload_enum {
+                                values.push(TypedExpr::VariantIs { operand: Box::new(pattern_subject.clone()), index: *index });
+                                continue;
+                            }
                         }
                         values.push(typed_value);
                     }
@@ -2241,7 +2538,29 @@ impl Checker {
                         type_covered.push(member.clone());
                         self.narrow_member(&var, member);
                     }
-                    let typed_body = self.check_block(&arm.body);
+                    for (name, _, ty) in &arm_bindings {
+                        self.declare(name, ty.clone(), false, &arm.pos);
+                    }
+                    let mut typed_body = self.check_block(&arm.body);
+                    // the bound names are read from the subject at the top of the arm
+                    if !arm_bindings.is_empty() {
+                        let loc = SrcLoc { file: arm.pos.file.clone(), line: arm.pos.line, col: arm.pos.col, len: 0, focus: 0 };
+                        let mut lets = Vec::new();
+                        let mut lets_locs = Vec::new();
+                        for (name, index, ty) in &arm_bindings {
+                            lets.push(TypedStmt::Let {
+                                name: name.clone(),
+                                ty: ty.clone(),
+                                value: TypedExpr::VariantField { operand: Box::new(pattern_subject.clone()), index: *index, ty: ty.clone() },
+                                exported: false,
+                            });
+                            lets_locs.push(loc.clone());
+                        }
+                        lets.append(&mut typed_body.stmts);
+                        lets_locs.append(&mut typed_body.locs);
+                        typed_body.stmts = lets;
+                        typed_body.locs = lets_locs;
+                    }
                     self.pop_scope();
                     typed_arms.push((values, typed_body));
                 }
@@ -2282,22 +2601,27 @@ impl Checker {
                 // lowering: `let $match = subject;` then an if/elif chain comparing
                 // against it (enums compare as their int index, like `==` does). sneaky.
                 let hidden = "$match".to_string();
-                let is_enum = variants.is_some();
+                let is_enum = variants.is_some() && !payload_enum;
                 let wrap = |e: TypedExpr| if is_enum { TypedExpr::AsInt(Box::new(e)) } else { e };
                 let subject_ref = TypedExpr::Ident { name: hidden.clone(), ty: subject_ty.clone() };
-                let loc = SrcLoc { file: pos.file.clone(), line: pos.line, col: pos.col };
+                let loc = SrcLoc { file: pos.file.clone(), line: pos.line, col: pos.col, len: 0, focus: 0 };
 
                 let mut chain: Option<TypedBlock> = typed_else;
                 for (values, body) in typed_arms.into_iter().rev() {
-                    let cond = values
-                        .into_iter()
-                        .map(|v| TypedExpr::Binary {
-                            left: Box::new(wrap(subject_ref.clone())),
-                            op: BinaryOp::Eq,
-                            right: Box::new(wrap(v)),
-                            ty: Ty::Bool,
-                        })
-                        .reduce(|a, b| TypedExpr::Binary { left: Box::new(a), op: BinaryOp::Or, right: Box::new(b), ty: Ty::Bool });
+                    // an enum with fields: each value is already a test of the variant (`VariantIs`), so the arm is their `or`
+                    let cond = if payload_enum {
+                        values.into_iter().reduce(|a, b| TypedExpr::Binary { pos: None, left: Box::new(a), op: BinaryOp::Or, right: Box::new(b), ty: Ty::Bool })
+                    } else {
+                        values
+                            .into_iter()
+                            .map(|v| TypedExpr::Binary { pos: None,
+                                left: Box::new(wrap(subject_ref.clone())),
+                                op: BinaryOp::Eq,
+                                right: Box::new(wrap(v)),
+                                ty: Ty::Bool,
+                            })
+                            .reduce(|a, b| TypedExpr::Binary { pos: None, left: Box::new(a), op: BinaryOp::Or, right: Box::new(b), ty: Ty::Bool })
+                    };
                     if let Some(cond) = cond {
                         chain = Some(TypedBlock {
                             stmts: vec![TypedStmt::IfStmt { cond, then_branch: body, else_branch: chain }],
@@ -2391,6 +2715,12 @@ impl Checker {
                 // `for c in Color { }`: the enum's name (not a variable) iterates
                 // its variants in declaration order. lowered to a loop over an
                 // array literal of the variants. nothing downstream notices. good.
+                if let Expr::Ident(n, _) = iterable {
+                    if self.enum_named(n).is_some() && self.enum_has_payload(n) {
+                        self.errors.push(TypeError::EnumNotIterable { enum_name: n.clone(), pos: pos.clone() });
+                        return None;
+                    }
+                }
                 let typed_iterable = match iterable {
                     Expr::Ident(n, _) if self.enum_named(n).is_some() => {
                         let variants = self.enum_named(n).cloned().unwrap_or_default();
@@ -2407,7 +2737,7 @@ impl Checker {
                 // `for c in s`: the characters of s, the same as `s.split("")`. lowered here, so the
                 // loop below is the array loop and nothing downstream sees a string
                 let typed_iterable = if matches!(typed_iterable.ty(), Ty::String) {
-                    TypedExpr::Call {
+                    TypedExpr::Call { pos: None,
                         callee: Box::new(TypedExpr::Ident { name: "@str.split".to_string(), ty: Ty::Void }),
                         args: vec![typed_iterable, TypedExpr::StringLit(String::new())],
                         ty: Ty::Array(Box::new(Ty::String)),
@@ -2427,7 +2757,7 @@ impl Checker {
                             return None;
                         }
                     };
-                    let keys = TypedExpr::Call {
+                    let keys = TypedExpr::Call { pos: None,
                         callee: Box::new(TypedExpr::Ident { name: "@map.keys".to_string(), ty: Ty::Void }),
                         args: vec![typed_iterable.clone()],
                         ty: Ty::Array(Box::new(key_ty.clone())),
@@ -2650,7 +2980,7 @@ impl Checker {
                 // a `fn som.x` body sees the namespace's statics; params and locals start at this depth
                 let saved_namespace = self.namespace_ctx.take();
                 let saved_guard_body = self.guard_body_of.take();
-                self.guard_body_of = name.strip_suffix(".__guard").map(|s| s.to_string());
+                self.guard_body_of = guard_struct_of(name).map(|s| s.to_string());
                 if let Some((ns, _)) = name.split_once('.') {
                     self.namespace_ctx = Some((ns.to_string(), self.scopes.len()));
                 }
@@ -2700,7 +3030,19 @@ impl Checker {
                 })
             }
 
-            Stmt::EnumDecl { name, variants, values, exported, .. } => {
+            Stmt::EnumDecl { name, variants, values, exported, pos, .. } => {
+                let fields = self.enum_fields.get(name).cloned().unwrap_or_default();
+                // an enum with no finite value is already reported: its field types are not checked on top of that
+                let uninhabited = self.reported_uninhabited.contains(name);
+                for (index, field_tys) in fields.iter().enumerate() {
+                    for ty in field_tys {
+                        if !uninhabited {
+                            if let Some(err) = self.field_error(name, &variants[index], ty, pos) {
+                                self.errors.push(err);
+                            }
+                        }
+                    }
+                }
                 Some(TypedStmt::EnumDecl {
                     name: name.clone(),
                     variants: variants.clone(),
@@ -2929,7 +3271,7 @@ impl Checker {
                     // evaluated only once (it may have side effects, like `make().x += 1`).
                     // a plain name is read twice harmlessly; any other object goes through a
                     // hidden local, the same trick `when` uses for its subject.
-                    let loc = SrcLoc { file: pos.file.clone(), line: pos.line, col: pos.col };
+                    let loc = SrcLoc { file: pos.file.clone(), line: pos.line, col: pos.col, len: 0, focus: 0 };
                     let object_ty = typed_object.ty().clone();
                     let (bind, target) = if is_name_path(object) {
                         (None, typed_object)
@@ -2945,7 +3287,7 @@ impl Checker {
                     };
                     let current = self.lib_call(module, def.get, vec![target.clone()], pos)?;
                     let result_ty = self.binary_result_type(op, current.ty(), typed_value.ty(), pos)?;
-                    let next = TypedExpr::Binary {
+                    let next = TypedExpr::Binary { pos: None,
                         left: Box::new(current),
                         op: op.clone(),
                         right: Box::new(typed_value),
@@ -3043,7 +3385,7 @@ impl Checker {
                 };
                 match typed_target {
                     TypedExpr::Ident { name, ty } => {
-                        let value = TypedExpr::Binary {
+                        let value = TypedExpr::Binary { pos: None,
                             left: Box::new(TypedExpr::Ident { name: name.clone(), ty: ty.clone() }),
                             op,
                             right: Box::new(one),
@@ -3243,6 +3585,7 @@ impl Checker {
             .collect();
         self.instance_base.insert(instance.clone(), base.to_string());
         self.struct_defs.insert(instance.clone(), inst_fields.clone());
+        self.report_uninhabited(Some(pos.clone()));
         self.lifted.push(TypedStmt::StructDecl { name: instance.clone(), fields: inst_fields, exported: false });
         if guarded {
             self.guarded_structs.insert(instance.clone());
@@ -3466,6 +3809,12 @@ impl Checker {
     }
 
     fn valid_map_key(&mut self, key: &Ty, pos: &p::Pos) -> bool {
+        if let Ty::Named(n) = key {
+            if self.enum_has_payload(n) {
+                self.errors.push(TypeError::EnumMapKey { enum_name: n.clone(), pos: pos.clone() });
+                return false;
+            }
+        }
         let ok = matches!(key, Ty::Int | Ty::String | Ty::Bool) || key.sized_bounds().is_some() || self.is_enum_ty(key);
         if !ok {
             self.errors.push(TypeError::MapKeyType { found: key.clone(), pos: pos.clone() });
@@ -3669,7 +4018,7 @@ impl Checker {
                 });
             }
         }
-        Some(TypedExpr::CallValue { callee: Box::new(callee), args: typed_args, ty: ret })
+        Some(TypedExpr::CallValue { pos: None, callee: Box::new(callee), args: typed_args, ty: ret })
     }
 
     /// checks the right-hand side of `x OP= v`, `arr[i] = v`, `obj.f = v`: an int or float literal takes the
@@ -3731,7 +4080,7 @@ impl Checker {
         if let Expr::Unary { op: UnaryOp::BitNot, expr: inner, .. } = expr {
             if target.sized_bounds().is_some() && is_int_literal_tree(inner) {
                 let typed = self.check_expr_expecting(inner, Some(target))?;
-                return Some(TypedExpr::Unary { op: UnaryOp::BitNot, expr: Box::new(typed), ty: target.clone() });
+                return Some(TypedExpr::Unary { pos: None, op: UnaryOp::BitNot, expr: Box::new(typed), ty: target.clone() });
             }
         }
         // arithmetic made only of int literals, for a sized type: each literal takes that type, as in a binary operation.
@@ -3742,7 +4091,7 @@ impl Checker {
                 let typed_left = self.check_expr_expecting(left, Some(target))?;
                 let typed_right = if shift { self.check_expr(right)? } else { self.check_expr_expecting(right, Some(target))? };
                 let result_ty = self.binary_result_type(op, typed_left.ty(), typed_right.ty(), pos)?;
-                return Some(TypedExpr::Binary {
+                return Some(TypedExpr::Binary { pos: None,
                     left: Box::new(typed_left),
                     op: op.clone(),
                     right: Box::new(typed_right),
@@ -3877,7 +4226,7 @@ impl Checker {
             });
             return None;
         }
-        Some(TypedExpr::Call {
+        Some(TypedExpr::Call { pos: None,
             callee: Box::new(TypedExpr::Ident { name: name.to_string(), ty: Ty::Void }),
             args: vec![typed_right, typed_left],
             ty: Ty::Bool,
@@ -3906,7 +4255,7 @@ impl Checker {
             }
         };
         let builtin = if name == "@array.first" { BuiltinId::ArrayFirst } else { BuiltinId::ArrayLast };
-        Some(TypedExpr::Call {
+        Some(TypedExpr::Call { pos: None,
             callee: Box::new(TypedExpr::Ident { name: name.to_string(), ty: Ty::Void }),
             args: vec![array],
             ty: Ty::Optional(Box::new(elem)),
@@ -4076,7 +4425,7 @@ impl Checker {
                 let typed_array = self.check_expr(array)?;
                 let typed_index = self.check_index_expr(typed_array.ty(), index)?;
                 let elem_ty = self.index_target(typed_array.ty(), typed_index.ty(), ipos)?;
-                Some(TypedExpr::Index { array: Box::new(typed_array), index: Box::new(typed_index), ty: elem_ty })
+                Some(TypedExpr::Index { pos: None, array: Box::new(typed_array), index: Box::new(typed_index), ty: elem_ty })
             }
             Expr::Field { object, field, pos: fpos } => {
                 let typed_object = self.check_expr(object)?;
@@ -4214,6 +4563,34 @@ impl Checker {
     }
 
     fn check_expr_inner(&mut self, expr: &Expr) -> Option<TypedExpr> {
+        let typed = self.check_expr_kind(expr)?;
+        // the operations that can fail at run time remember the span of the source expression, so
+        // a run-time error can point its caret at `a / b` or `arr[i]` and not at the whole statement
+        let at = match expr {
+            Expr::Binary { pos, .. } | Expr::Call { pos, .. } | Expr::Index { pos, .. } | Expr::Unary { pos, .. } => Some(pos),
+            _ => None,
+        };
+        Some(match (typed, at) {
+            (TypedExpr::Binary { left, op, right, ty, .. }, Some(pos)) => {
+                TypedExpr::Binary { left, op, right, ty, pos: Some(expr_src_loc(pos)) }
+            }
+            (TypedExpr::Call { callee, args, ty, builtin, .. }, Some(pos)) => {
+                TypedExpr::Call { callee, args, ty, builtin, pos: Some(expr_src_loc(pos)) }
+            }
+            (TypedExpr::CallValue { callee, args, ty, .. }, Some(pos)) => {
+                TypedExpr::CallValue { callee, args, ty, pos: Some(expr_src_loc(pos)) }
+            }
+            (TypedExpr::Index { array, index, ty, .. }, Some(pos)) => {
+                TypedExpr::Index { array, index, ty, pos: Some(expr_src_loc(pos)) }
+            }
+            (TypedExpr::Unary { op, expr, ty, .. }, Some(pos)) => {
+                TypedExpr::Unary { op, expr, ty, pos: Some(expr_src_loc(pos)) }
+            }
+            (other, _) => other,
+        })
+    }
+
+    fn check_expr_kind(&mut self, expr: &Expr) -> Option<TypedExpr> {
         self.settle_generic_requests();
         match expr {
             Expr::TypeProp { ty, name, pos } => self.check_type_prop(ty, name, pos),
@@ -4401,14 +4778,30 @@ impl Checker {
                     let target = typed_left.ty().clone();
                     typed_right = self.check_expr_expecting(right, Some(&target))?;
                 }
+                // functions have no equality, and neither has a value that holds one (a container, a struct, an enum).
+                // `x == none` only asks whether x has a value: it compares nothing inside x, so it stays allowed
+                if matches!(op, BinaryOp::Eq | BinaryOp::NotEq)
+                    && !matches!(&**left, Expr::NoneLit(_))
+                    && !matches!(&**right, Expr::NoneLit(_))
+                {
+                    let mut visiting = std::collections::HashSet::new();
+                    for ty in [typed_left.ty(), typed_right.ty()] {
+                        if self.contains_function(ty, &mut visiting) {
+                            self.errors.push(TypeError::FunctionEquality { ty: ty.clone(), pos: pos.clone() });
+                            return None;
+                        }
+                    }
+                }
                 let result_ty = self.binary_result_type(op, typed_left.ty(), typed_right.ty(), pos)?;
                 // `==` / `!=` on two values of the same enum: the VM compares them
                 // with the plain int opcodes, so both operands read as ints. cheap trick.
-                if matches!(op, BinaryOp::Eq | BinaryOp::NotEq) && self.is_enum_ty(typed_left.ty()) {
+                // an enum with fields is compared as a whole (see EqValue): it has no int index to compare
+                let has_fields = matches!(typed_left.ty(), Ty::Named(n) if self.enum_has_payload(n));
+                if matches!(op, BinaryOp::Eq | BinaryOp::NotEq) && self.is_enum_ty(typed_left.ty()) && !has_fields {
                     typed_left = TypedExpr::AsInt(Box::new(typed_left));
                     typed_right = TypedExpr::AsInt(Box::new(typed_right));
                 }
-                Some(TypedExpr::Binary {
+                Some(TypedExpr::Binary { pos: None,
                     left: Box::new(typed_left),
                     op: op.clone(),
                     right: Box::new(typed_right),
@@ -4448,10 +4841,20 @@ impl Checker {
                         return None;
                     }
                 };
-                Some(TypedExpr::Unary { op: op.clone(), expr: Box::new(typed_expr), ty })
+                Some(TypedExpr::Unary { pos: None, op: op.clone(), expr: Box::new(typed_expr), ty })
             }
 
             Expr::Call { callee, args, pos } => {
+                // `Shape.Circle(2.0)`: a variant, built from its fields (a unit variant takes no arguments)
+                if let Some((enum_name, index)) = self.variant_callee(callee) {
+                    let expected = self.enum_fields.get(&enum_name).and_then(|v| v.get(index)).map_or(0, |f| f.len());
+                    if expected == 0 {
+                        let variant = self.enum_named(&enum_name).and_then(|v| v.get(index)).cloned().unwrap_or_default();
+                        self.errors.push(TypeError::VariantArity { enum_name, variant, expected: 0, found: args.len(), pos: pos.clone() });
+                        return None;
+                    }
+                    return self.check_variant_lit(&enum_name, index, args, pos);
+                }
                 // a callee that's neither a name nor a method (`makeAdder(2)(3)`,
                 // a lambda called in place, `(f)(x)`) is an expression to evaluate
                 if !matches!(callee.as_ref(), Expr::Ident(..) | Expr::Field { .. }) {
@@ -4631,7 +5034,7 @@ impl Checker {
                     typed_args.push(typed_default);
                 }
 
-                Some(TypedExpr::Call {
+                Some(TypedExpr::Call { pos: None,
                     callee: Box::new(TypedExpr::Ident { name, ty: expected_return.clone() }),
                     args: typed_args,
                     ty: expected_return,
@@ -4652,7 +5055,7 @@ impl Checker {
 
                 let elem_ty = self.index_target(typed_array.ty(), typed_index.ty(), pos)?;
 
-                Some(TypedExpr::Index { array: Box::new(typed_array), index: Box::new(typed_index), ty: elem_ty })
+                Some(TypedExpr::Index { pos: None, array: Box::new(typed_array), index: Box::new(typed_index), ty: elem_ty })
             }
 
             Expr::StructLit { name, fields, pos } => {
@@ -4785,6 +5188,17 @@ impl Checker {
                     if let Some(variants) = self.enum_named(n) {
                         let variants = variants.clone();
                         return match variants.iter().position(|v| v == field) {
+                            Some(index) if self.enum_fields.get(n).and_then(|v| v.get(index)).is_some_and(|f| !f.is_empty()) => {
+                                let expected = self.enum_fields.get(n).and_then(|v| v.get(index)).map_or(0, |f| f.len());
+                                self.errors.push(TypeError::VariantArity {
+                                    enum_name: n.clone(),
+                                    variant: field.clone(),
+                                    expected,
+                                    found: 0,
+                                    pos: pos.clone(),
+                                });
+                                None
+                            }
                             Some(index) => {
                                 Some(TypedExpr::EnumLit { name: n.clone(), index, ty: Ty::Named(n.clone()) })
                             }
@@ -5161,7 +5575,7 @@ fn f32_as_text(a: TypedExpr) -> TypedExpr {
         // an array, map or optional holding u64 or f32: its text with the shape of its numbers
         other => match type_shape(other) {
             Some(shape) => {
-                return TypedExpr::Call {
+                return TypedExpr::Call { pos: None,
                     callee: Box::new(TypedExpr::Ident { name: "@into.string".to_string(), ty: Ty::String }),
                     args: vec![a, TypedExpr::StringLit(shape), TypedExpr::StringLit("print".to_string())],
                     ty: Ty::String,
@@ -5171,7 +5585,7 @@ fn f32_as_text(a: TypedExpr) -> TypedExpr {
             None => return a,
         },
     };
-    TypedExpr::Call {
+    TypedExpr::Call { pos: None,
         callee: Box::new(TypedExpr::Ident { name: "@into.string".to_string(), ty: Ty::String }),
         args: vec![a],
         ty: Ty::String,
@@ -5184,7 +5598,7 @@ fn f32_to_float(a: TypedExpr) -> TypedExpr {
     if a.ty() != &Ty::F32 {
         return a;
     }
-    TypedExpr::Call {
+    TypedExpr::Call { pos: None,
         callee: Box::new(TypedExpr::Ident { name: "@into.float".to_string(), ty: Ty::Float }),
         args: vec![a],
         ty: Ty::Float,
@@ -5194,7 +5608,7 @@ fn f32_to_float(a: TypedExpr) -> TypedExpr {
 
 /// a float rounded to f32 (`@into.f32`): the one rounding of an f32 result
 fn float_to_f32(a: TypedExpr) -> TypedExpr {
-    TypedExpr::Call {
+    TypedExpr::Call { pos: None,
         callee: Box::new(TypedExpr::Ident { name: "@into.f32".to_string(), ty: Ty::F32 }),
         args: vec![a],
         ty: Ty::F32,
@@ -5740,9 +6154,21 @@ impl Checker {
     }
 }
 
+/// the struct of a guard function: `S.__guard` (the entry) or `S.__guard_N` (one guard's body)
+fn guard_struct_of(name: &str) -> Option<&str> {
+    let (struct_name, tail) = name.rsplit_once(".__guard")?;
+    let ok = tail.is_empty() || tail.strip_prefix('_').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+    ok.then_some(struct_name)
+}
+
+/// the caret span of a source expression: its line, column, length, and the caret's offset
+fn expr_src_loc(pos: &p::Pos) -> SrcLoc {
+    SrcLoc { file: pos.file.clone(), line: pos.line, col: pos.col, len: pos.len, focus: pos.focus }
+}
+
 fn stmt_loc(stmt: &p::Stmt, previous: &SrcLoc) -> SrcLoc {
     match stmt.pos() {
-        Some(pos) => SrcLoc { file: pos.file.clone(), line: pos.line, col: pos.col },
+        Some(pos) => SrcLoc { file: pos.file.clone(), line: pos.line, col: pos.col, len: 0, focus: 0 },
         None => previous.clone(),
     }
 }

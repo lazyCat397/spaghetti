@@ -16,6 +16,8 @@ pub enum Kind {
     Method,
     Struct,
     Enum,
+    /// a variant of an enum (`Circle` in `enum Shape { Circle(float) }`); `owner` is the enum's name
+    Variant,
     Let,
     Param,
     Field,
@@ -124,6 +126,20 @@ pub fn declarations(tokens: &[Token]) -> Vec<Decl> {
             T::Enum => {
                 if let Some(T::Ident(name)) = kind_at(tokens, i + 1) {
                     out.push(decl(name, Kind::Enum, tokens, i + 1, String::new(), None, None));
+                    // the variants: the names at the top level of the braces, skipping their field types
+                    let mut j = i + 3;
+                    let mut nested = 0usize;
+                    while j < tokens.len() && !(nested == 0 && tokens[j].kind == T::RBrace) {
+                        match &tokens[j].kind {
+                            T::LParen => nested += 1,
+                            T::RParen => nested = nested.saturating_sub(1),
+                            T::Ident(v) if nested == 0 => {
+                                out.push(decl(v, Kind::Variant, tokens, j, String::new(), Some(name.clone()), None));
+                            }
+                            _ => {}
+                        }
+                        j += 1;
+                    }
                 }
             }
             T::Function => {
@@ -177,6 +193,40 @@ pub fn declarations(tokens: &[Token]) -> Vec<Decl> {
                 out.push(decl(name, Kind::Field, tokens, i, ty, owner.clone(), None));
             }
             _ => {}
+        }
+    }
+    out.extend(pattern_bindings(tokens));
+    out
+}
+
+/// the names a `when` arm binds to the fields of a variant: `Shape.Rect(w, _)` followed by the arm's `{`
+/// (or `,` between two values). `w` is a local from there on. a call such as `Shape.Circle(x)` in a value
+/// is not an arm: it is not followed by `{` or `,`
+fn pattern_bindings(tokens: &[Token]) -> Vec<Decl> {
+    let mut out = Vec::new();
+    for i in 0..tokens.len() {
+        let (T::Ident(_), Some(T::Dot), Some(T::Ident(_)), Some(T::LParen)) =
+            (&tokens[i].kind, kind_at(tokens, i + 1), kind_at(tokens, i + 2), kind_at(tokens, i + 3))
+        else {
+            continue;
+        };
+        let mut j = i + 4;
+        let mut names = Vec::new();
+        while j < tokens.len() && tokens[j].kind != T::RParen {
+            if let T::Ident(name) = &tokens[j].kind {
+                if name != "_" {
+                    names.push(j);
+                }
+            }
+            j += 1;
+        }
+        let after = kind_at(tokens, j + 1);
+        if j < tokens.len() && matches!(after, Some(T::LBrace) | Some(T::Comma)) {
+            for k in names {
+                if let T::Ident(name) = &tokens[k].kind {
+                    out.push(decl(name, Kind::Let, tokens, k, String::new(), None, None));
+                }
+            }
         }
     }
     out
@@ -348,6 +398,12 @@ pub fn target(tokens: &[Token], decls: &[Decl], at: usize) -> Option<Target> {
                 return Some(Target::Imported { name, file: clause.file });
             }
         }
+        // `Shape.Circle`: a variant of the enum `Shape`, declared in this file
+        if let Some(T::Ident(receiver)) = kind_at(tokens, at - 2) {
+            if let Some(variant) = decls.iter().find(|d| d.kind == Kind::Variant && d.name == name && d.owner.as_deref() == Some(receiver.as_str())) {
+                return Some(Target::Local(variant.clone()));
+            }
+        }
         if let Some(T::Ident(receiver)) = kind_at(tokens, at - 2) {
             let receiver_ty = receiver_struct(tokens, decls, receiver, at)?;
             // a field first, then a method: both take the receiver's type arguments
@@ -504,6 +560,10 @@ pub fn describe(d: &Decl) -> String {
         // `d.ty` keeps the type parameters as `T,U`: the hover shows `struct Box<T, U>`
         Kind::Struct => format!("struct {}<{}>", d.name, d.ty.replace(',', ", ")),
         Kind::Enum => format!("enum {}", d.name),
+        Kind::Variant => match &d.owner {
+            Some(owner) => format!("variant {}.{}", owner, d.name),
+            None => format!("variant {}", d.name),
+        },
         Kind::Let if d.ty.is_empty() => format!("let {}", d.name),
         Kind::Let => format!("let {}: {}", d.name, d.ty),
         Kind::Param => format!("parameter {}: {}", d.name, d.ty),
@@ -682,5 +742,40 @@ mod struct_hover_tests {
         let plain = Lexer::new("struct Point {\n    x: int\n}\n").tokenize().unwrap();
         let point = declarations(&plain).into_iter().find(|d| d.name == "Point").unwrap();
         assert_eq!(describe(&point), "struct Point", "no parameters, no brackets");
+    }
+}
+
+#[cfg(test)]
+mod variant_navigation_tests {
+    use super::*;
+    use spg_lexer::{Lexer, TokenKind as T};
+
+    #[test]
+    fn a_when_arm_binds_its_names_and_a_call_in_a_value_binds_nothing() {
+        let text = "enum Shape {\n    Circle(float),\n    Rect(float, float)\n}\nfn area(s: Shape) -> float {\n    when (s) {\n        Shape.Rect(w, _) {\n            return w\n        }\n        Shape.Circle(r) {\n            return r\n        }\n    }\n}\nlet c = Shape.Circle(x)\n";
+        let tokens = Lexer::new(text).tokenize().unwrap();
+        let decls = declarations(&tokens);
+        let bound: Vec<&str> = decls.iter().filter(|d| d.kind == Kind::Let).map(|d| d.name.as_str()).collect();
+        assert!(bound.contains(&"w") && bound.contains(&"r"), "arm names: {:?}", bound);
+        assert!(!bound.contains(&"x"), "a call in a value binds nothing: {:?}", bound);
+    }
+
+    #[test]
+    fn a_variant_is_found_through_its_enum_name_and_declared_at_its_variant() {
+        let text = "enum Shape {\n    Dot,\n    Circle(float),\n    Rect(float, float)\n}\nlet s = Shape.Rect(1.0, 2.0)\n";
+        let tokens = Lexer::new(text).tokenize().unwrap();
+        let decls = declarations(&tokens);
+        // the `Rect` after `Shape.` (line 6), not the one in the declaration
+        let at = tokens.iter().position(|t| t.kind == T::Ident("Rect".to_string()) && t.line == 6).unwrap();
+        match target(&tokens, &decls, at) {
+            Some(Target::Local(d)) => {
+                assert_eq!(d.kind, Kind::Variant);
+                assert_eq!(d.owner.as_deref(), Some("Shape"));
+                assert_eq!(d.line, 4, "the variant is declared on line 4");
+            }
+            other => panic!("expected the variant declaration, got {:?}", other.is_some()),
+        }
+        // the field types are not variants: `float` is not declared as one
+        assert!(!decls.iter().any(|d| d.kind == Kind::Variant && d.name == "float"));
     }
 }

@@ -24,6 +24,9 @@ pub enum RuntimeError {
     IndexOutOfBounds { index: i64, len: usize },
     /// a write to a `const` value, or to anything reachable from one. it's read-only.
     ReadOnly,
+    /// the text of a value (for `print` or a string conversion) would be longer than `limit` bytes: the text is
+    /// not cut short, the operation stops with this error
+    OutputTooLarge { limit: usize },
     /// `@sys.exit(code)`: end the program now. never catchable. the CLI turns it into the exit code.
     Exit { code: i32 },
     /// a failed `@file.*` / `@sys.*` op (missing file, no permission...). catchable.
@@ -125,6 +128,11 @@ impl fmt::Display for RuntimeError {
                 write!(f, "index out of bounds: {} (array has {} element(s))", index, len)
             }
             RuntimeError::ReadOnly => write!(f, "cannot modify a const value (it is read-only); use .copy() to change a copy"),
+            RuntimeError::OutputTooLarge { limit } => write!(
+                f,
+                "the text of this value is larger than {} MiB, the limit of one print, one string conversion or one JSON text; use a smaller part of it",
+                limit / (1024 * 1024)
+            ),
             RuntimeError::Exit { code } => write!(f, "exit({})", code),
             RuntimeError::Io { function, path, reason } => {
                 if path.is_empty() {

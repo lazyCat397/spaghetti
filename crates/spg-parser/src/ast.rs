@@ -434,6 +434,9 @@ pub enum Stmt {
         /// fills in the automatic numbering (0, 1, 2...), so everything after it
         /// sees a value for every variant. all of them share one type.
         values: Vec<EnumValue>,
+        /// the fields of each variant (`Circle(float)`), same order as `variants`. empty for a
+        /// variant without fields (`Dot`, and every variant of an enum with no fields at all)
+        fields: Vec<Vec<TypeExpr>>,
         exported: bool,
         pos: Pos,
     },

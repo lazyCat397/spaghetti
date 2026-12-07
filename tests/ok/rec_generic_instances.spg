@@ -1,0 +1,17 @@
+struct Box<T> {
+    value: T
+}
+
+struct Item {
+    value: int,
+    next: Item?
+}
+
+fn read(b: Box<int>) -> int {
+    return b.value
+}
+
+let b = Box { value: 7 }
+let c = Box { value: Item { value: 3, next: none } }
+print(read(b))
+print(c.value.value)

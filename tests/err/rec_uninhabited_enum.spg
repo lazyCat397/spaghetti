@@ -1,0 +1,3 @@
+enum Expr {
+    Neg(Expr)
+}

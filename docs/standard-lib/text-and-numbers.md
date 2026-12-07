@@ -326,7 +326,7 @@ print((-3).sign())   // -1
 
 ### To string
 
-`@into.string` turns any value into text, using the same format as `print`:
+`@into.string` turns any value into text, using the same format as `print`. The text of one value is limited to 16 MiB. A larger value is an error, never a cut text, and `print` has the same limit for one call:
 
 ```typescript
 print(@into.string(42))       // 42

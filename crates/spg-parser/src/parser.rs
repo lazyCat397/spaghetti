@@ -44,6 +44,9 @@ pub enum ParseError {
     EnumValueType { enum_name: String, name: String, found: &'static str, expected: &'static str, line: usize, col: usize },
     /// a variant with no `= value` where no number can be invented for it
     EnumValueNeeded { enum_name: String, name: String, line: usize, col: usize },
+    /// `Circle()` (empty parentheses) or `Circle(float) = 1` (an explicit value on a variant with
+    /// fields): `reason` is "empty" or "explicit"
+    EnumFields { enum_name: String, name: String, reason: &'static str, line: usize, col: usize },
     /// `fn` inside a block that can't be lifted: a struct method (`Box.g`), `public`, or
     /// a name already declared in the same block. `problem` completes "function 'g' inside a block ..."
     FunctionInBlock { name: String, problem: &'static str, line: usize, col: usize },
@@ -109,6 +112,15 @@ impl fmt::Display for ParseError {
                 f,
                 "enum '{}' needs at least one variant (line {}, column {})",
                 name, line, col
+            ),
+            ParseError::EnumFields { enum_name, name, reason, line, col } => write!(
+                f,
+                "enum '{}': variant '{}' {} (line {}, column {})",
+                enum_name,
+                name,
+                if *reason == "empty" { "has empty parentheses; list its field types or drop them" } else { "has fields, so it cannot have an explicit value" },
+                line,
+                col
             ),
             ParseError::RangeOutsideFor { line, col } => write!(
                 f,
@@ -1276,6 +1288,7 @@ impl Parser {
 
         let mut variants: Vec<String> = Vec::new();
         let mut values: Vec<EnumValue> = Vec::new();
+        let mut fields: Vec<Vec<TypeExpr>> = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
             let vpos = self.peek_pos();
             let variant = self.parse_ident_name()?;
@@ -1287,7 +1300,24 @@ impl Parser {
                     col: vpos.col,
                 });
             }
+            // `Circle(float, float)`: the types of the variant's fields
+            let mut variant_fields: Vec<TypeExpr> = Vec::new();
+            if self.match_kind(&TokenKind::LParen) {
+                if self.check(&TokenKind::RParen) {
+                    return Err(ParseError::EnumFields { enum_name: name.clone(), name: variant, reason: "empty", line: vpos.line, col: vpos.col });
+                }
+                loop {
+                    variant_fields.push(self.parse_type_expr()?);
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+                self.expect(TokenKind::RParen, "')'")?;
+            }
             let value = if self.match_kind(&TokenKind::Eq) {
+                if !variant_fields.is_empty() {
+                    return Err(ParseError::EnumFields { enum_name: name.clone(), name: variant, reason: "explicit", line: vpos.line, col: vpos.col });
+                }
                 self.parse_enum_value()?
             } else {
                 match values.last() {
@@ -1327,6 +1357,7 @@ impl Parser {
             }
             variants.push(variant);
             values.push(value);
+            fields.push(variant_fields);
             if !self.match_kind(&TokenKind::Comma) && !self.check(&TokenKind::RBrace) {
                 break; // the `expect` below reports the missing ',' or '}'
             }
@@ -1336,7 +1367,7 @@ impl Parser {
         if variants.is_empty() {
             return Err(ParseError::EmptyEnum { name, line: pos.line, col: pos.col });
         }
-        Ok(Stmt::EnumDecl { name, variants, values, exported, pos })
+        Ok(Stmt::EnumDecl { name, variants, values, fields, exported, pos })
     }
 
     /// the literal after `=` in an enum variant: int, float (both may start with
@@ -2432,6 +2463,7 @@ impl ParseError {
             | ParseError::EmptyEnum { line, col, .. }
             | ParseError::EnumValueType { line, col, .. }
             | ParseError::EnumValueNeeded { line, col, .. }
+            | ParseError::EnumFields { line, col, .. }
             | ParseError::FunctionInBlock { line, col, .. } => Some((*line, *col)),
             ParseError::UnexpectedEof { .. } => None,
         }
@@ -2453,6 +2485,7 @@ impl ParseError {
             ParseError::EmptyEnum { .. } => "E0110",
             ParseError::EnumValueType { .. } => "E0111",
             ParseError::EnumValueNeeded { .. } => "E0112",
+            ParseError::EnumFields { .. } => "E0114",
             ParseError::FunctionInBlock { .. } => "E0113",
         }
     }
@@ -2479,6 +2512,12 @@ impl ParseError {
                 format!("variant '{}' is declared twice in enum '{}'", name, enum_name)
             }
             ParseError::EmptyEnum { name, .. } => format!("enum '{}' needs at least one variant", name),
+            ParseError::EnumFields { enum_name, name, reason, .. } => format!(
+                "variant '{}' of enum '{}' {}",
+                name,
+                enum_name,
+                if *reason == "empty" { "has empty parentheses" } else { "has fields and an explicit value" }
+            ),
             ParseError::EnumValueType { enum_name, name, found, expected, .. } => format!(
                 "variant '{}' of enum '{}' is {}, but its other variants are {}",
                 name, enum_name, found, expected
@@ -2506,6 +2545,11 @@ impl ParseError {
             ParseError::EmptyEnum { .. } => "an enum is a set of values, and an empty set has nothing to choose from".to_string(),
             ParseError::EnumValueType { .. } => "the variants of one enum share one value type".to_string(),
             ParseError::EnumValueNeeded { .. } => "only int enums are numbered automatically".to_string(),
+            ParseError::EnumFields { reason, .. } => if *reason == "empty" {
+                "empty parentheses name no field, and a variant with no fields is written without them".to_string()
+            } else {
+                "a variant's fields are its data; an explicit value would be a second, unused one".to_string()
+            },
             ParseError::FunctionInBlock { .. } => "a function inside a block is lifted to the top of the program, so it needs a plain name that only it uses there, and nothing outside the block can reach it through a struct or an export".to_string(),
         };
         Some(text)
@@ -2574,6 +2618,13 @@ impl ParseError {
             }
             ParseError::EnumValueNeeded { .. } => {
                 vec!["give it a value of the enum's type, for example: Name = \"text\"".to_string()]
+            }
+            ParseError::EnumFields { reason, .. } => {
+                if *reason == "empty" {
+                    vec!["write the field types inside, for example: Circle(float), or drop the parentheses".to_string()]
+                } else {
+                    vec!["remove the '= value', or remove the fields".to_string()]
+                }
             }
         }
     }

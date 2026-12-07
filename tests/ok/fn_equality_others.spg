@@ -1,0 +1,12 @@
+struct P {
+    x: int
+}
+
+enum Color {
+    Red,
+    Blue
+}
+
+let n: int? = none
+print(1 == 1, "a" != "b", Color.Red == Color.Blue, P { x: 1 } == P { x: 1 })
+print(n == none, [1, 2] == [1, 2], 2.5 != 2.5)

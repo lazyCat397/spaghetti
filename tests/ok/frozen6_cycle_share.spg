@@ -1,0 +1,12 @@
+struct Node {
+    value: int,
+    items: array<Node>
+}
+let n = Node { value: 1, items: [] }
+n.items.push(n)
+const c = n
+print(c.items[0].value, c.items[0].items[0].value)
+print(n.items[0].value)
+let d = n.copy()
+d.value = 9
+print(n.value, d.value, d.items[0].value)

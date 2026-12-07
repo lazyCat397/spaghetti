@@ -1,0 +1,9 @@
+struct Rec {
+    f: fn(int) -> int,
+    kids: array<Rec>
+}
+fn d(x: int) -> int {
+    return x * 2
+}
+let r = Rec { f: d, kids: [] }
+print(r == r)

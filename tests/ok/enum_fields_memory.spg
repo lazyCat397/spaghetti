@@ -1,0 +1,31 @@
+enum Node {
+    Leaf(int),
+    Wrap(Node2)
+}
+
+struct Node2 {
+    value: int,
+    items: array<int>
+}
+
+fn size(n: Node) -> int {
+    when (n) {
+        Node.Leaf(v) {
+            return v
+        }
+        Node.Wrap(w) {
+            return w.value + len(w.items)
+        }
+    }
+}
+
+let total = 0
+let i = 0
+while (i < 50000) {
+    let n = Node.Wrap(Node2 { value: i, items: [i, i] })
+    total += size(n)
+    let m = Node.Leaf(i)
+    total += size(m)
+    i += 1
+}
+print(total)

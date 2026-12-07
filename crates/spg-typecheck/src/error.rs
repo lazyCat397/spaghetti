@@ -27,6 +27,28 @@ pub enum TypeError {
     MatchCaseType { expected: Ty, found: Ty, pos: Pos },
     /// an enum match that skips variants and has no `else`. we noticed.
     MatchNonExhaustive { missing: Vec<String>, pos: Pos },
+    /// a field of a variant has a type that enum fields do not support yet (fase 1: int, float,
+    /// bool, string, a struct, or an array of those)
+    VariantFieldType { enum_name: String, variant: String, found: Ty, pos: Pos },
+    /// `Shape.Circle(1.0, 2.0)` or `Shape.Circle(r, w)` in a `when` where the variant has one field,
+    /// or `Shape.Dot(1.0)` on a variant without fields
+    VariantArity { enum_name: String, variant: String, expected: usize, found: usize, pos: Pos },
+    /// a `when` pattern over a variant with fields that is not `Name(...)` with a name or `_` per field
+    /// (`reason` says which rule failed)
+    VariantPattern { enum_name: String, variant: String, reason: &'static str, pos: Pos },
+    /// `for c in Shape` where an enum has variants with fields: they cannot be listed
+    EnumNotIterable { enum_name: String, pos: Pos },
+    /// an enum with fields as a `map` key: a map hashes unit keys only
+    EnumMapKey { enum_name: String, pos: Pos },
+    /// a map inside an enum field whose key type is not one a field-map accepts (int, string, bool, or an
+    /// enum without fields). `found` is the key's type
+    VariantMapKey { enum_name: String, variant: String, found: Ty, pos: Pos },
+    /// `==` or `!=` on a value whose type holds a function, directly or inside a container, struct or enum
+    /// (see functions-and-lambdas). `ty` is the operand's type
+    FunctionEquality { ty: Ty, pos: Pos },
+    /// a struct or enum that no finite value can have (`struct Node { next: Node }`): `why` says which
+    /// field or variant makes it impossible
+    UninhabitedType { name: String, why: String, pos: Pos },
     MatchDuplicateCase { value: String, pos: Pos },
 
     /// identifier used but never declared anywhere you can see. ghost variable.
@@ -285,6 +307,14 @@ impl TypeError {
             | TypeError::MatchSubjectType { pos, .. }
             | TypeError::MatchCaseType { pos, .. }
             | TypeError::MatchNonExhaustive { pos, .. }
+            | TypeError::VariantFieldType { pos, .. }
+            | TypeError::VariantArity { pos, .. }
+            | TypeError::VariantPattern { pos, .. }
+            | TypeError::EnumNotIterable { pos, .. }
+            | TypeError::EnumMapKey { pos, .. }
+            | TypeError::UninhabitedType { pos, .. }
+            | TypeError::VariantMapKey { pos, .. }
+            | TypeError::FunctionEquality { pos, .. }
             | TypeError::MatchDuplicateCase { pos, .. }
             | TypeError::UndefinedVariable { pos, .. }
             | TypeError::CaptureInNestedFn { pos, .. }
@@ -452,6 +482,42 @@ impl TypeError {
                 f,
                 "'when' already has a case for {}; the first one is the only one that can run, remove this one",
                 value
+            ),
+            TypeError::VariantFieldType { enum_name, variant, found, .. } => write!(
+                f, "{}variant '{}' of enum '{}' has a field of type {}: enum fields take int, float, bool, string, a struct, an enum, an optional, an array, or a map of those",
+                self.location(), variant, enum_name, found
+            ),
+            TypeError::VariantArity { enum_name, variant, expected, found, .. } => write!(
+                f, "{}variant '{}' of enum '{}' takes {} field(s), but {} given",
+                self.location(), variant, enum_name, expected, found
+            ),
+            TypeError::VariantPattern { enum_name, variant, reason, .. } => write!(
+                f, "{}pattern '{}.{}(...)' is not valid here: {}",
+                self.location(), enum_name, variant, reason
+            ),
+            TypeError::EnumNotIterable { enum_name, .. } => write!(
+                f, "{}'{}' has variants with fields, so it cannot be listed with 'for'",
+                self.location(), enum_name
+            ),
+            TypeError::VariantMapKey { enum_name, variant, found, .. } => write!(
+                f, "{}variant '{}' of enum '{}' has a map whose key type is {}: a map in an enum field takes int, string, bool, or an enum without fields as its key",
+                self.location(), variant, enum_name, found
+            ),
+            TypeError::FunctionEquality { ty, .. } => match ty {
+                Ty::Function { .. } => write!(f, "{}functions cannot be compared with == or !=", self.location()),
+                other => write!(
+                    f,
+                    "{}a value of type {} holds a function, and it cannot be compared with == or !=",
+                    self.location(), other
+                ),
+            },
+            TypeError::UninhabitedType { name, why, .. } => write!(
+                f, "{}'{}' cannot be built: {}",
+                self.location(), name, why
+            ),
+            TypeError::EnumMapKey { enum_name, .. } => write!(
+                f, "{}enum '{}' has variants with fields, so it cannot be a map key",
+                self.location(), enum_name
             ),
             TypeError::MatchNonExhaustive { missing, .. } => write!(
                 f, "{}'when' does not cover every variant of the enum (missing: {}); add those cases or an 'else'",
@@ -1153,6 +1219,14 @@ impl TypeError {
             TypeError::IfExprBranchMismatch { .. } => "E0011",
             TypeError::MatchSubjectType { .. } => "E0012",
             TypeError::MatchCaseType { .. } => "E0013",
+            TypeError::VariantFieldType { .. } => "E0096",
+            TypeError::VariantArity { .. } => "E0097",
+            TypeError::EnumNotIterable { .. } => "E0098",
+            TypeError::EnumMapKey { .. } => "E0099",
+            TypeError::UninhabitedType { .. } => "E0211",
+            TypeError::VariantMapKey { .. } => "E0213",
+            TypeError::FunctionEquality { .. } => "E0212",
+            TypeError::VariantPattern { .. } => "E0210",
             TypeError::MatchNonExhaustive { .. } => "E0014",
             TypeError::MatchDuplicateCase { .. } => "E0015",
             TypeError::UnknownTypeProperty { .. } => "E0016",
@@ -1232,6 +1306,14 @@ impl TypeError {
             TypeError::MatchSubjectType { .. } => "'when' matches on enums, unions and simple values, and this type is none of them".to_string(),
             TypeError::MatchCaseType { .. } => "every case must have the type of the value being matched".to_string(),
             TypeError::MatchNonExhaustive { .. } => "a 'when' over an enum has to say what happens for every variant".to_string(),
+            TypeError::VariantFieldType { .. } => "this type cannot be stored in an enum field yet".to_string(),
+            TypeError::VariantArity { .. } => "the fields are the data of the variant: pass one value per field".to_string(),
+            TypeError::VariantPattern { .. } => "a pattern over a variant with fields names each field, or uses _ for it".to_string(),
+            TypeError::EnumNotIterable { .. } => "only enums without fields can be listed".to_string(),
+            TypeError::EnumMapKey { .. } => "map keys are unit values: use an enum without fields, or an int, string or bool".to_string(),
+            TypeError::UninhabitedType { .. } => "a type is only usable if some finite value of it can be built".to_string(),
+            TypeError::VariantMapKey { .. } => "a map key needs a value that can be compared and hashed as a plain key".to_string(),
+            TypeError::FunctionEquality { .. } => "two function values are never equal, so a value that holds one has no equality either".to_string(),
             TypeError::MatchDuplicateCase { .. } => "a case can be written only once in a 'when'".to_string(),
             TypeError::UnknownTypeProperty { .. } => "the type has no property with that name".to_string(),
             TypeError::UIntOutOfRange { .. } => "the value does not fit the unsigned type it is used as".to_string(),
@@ -1319,6 +1401,14 @@ impl TypeError {
                 let ty = expected.to_string();
                 vec![format!("write a case of type {}, for example: {}", ty, sample_value(&ty))]
             }
+            TypeError::VariantMapKey { .. } => vec!["use int, string, bool, or an enum without fields as the key".to_string()],
+            TypeError::FunctionEquality { .. } => vec!["compare what the function returns, or keep a name or an id to tell functions apart; to test for absence, compare with none".to_string()],
+            TypeError::UninhabitedType { name, .. } => vec![format!("make the recursion optional (a field of type {n}?) or a list (array<{n}>), or give an enum a variant without the recursive field", n = spg_parser::ast::display_name(name))],
+            TypeError::VariantFieldType { .. } => vec!["use int, float, bool, string, a struct, an enum, an optional, an array or a map of those as the field type".to_string()],
+            TypeError::VariantArity { expected: 0, variant, enum_name, .. } => vec![format!("write it without parentheses: {}.{}", enum_name, variant)],
+            TypeError::VariantArity { expected, .. } => vec![format!("give exactly {} value(s), in the order of the fields", expected)],
+            TypeError::VariantPattern { .. } => vec!["write the pattern as Name.Variant(a, _), with one name or _ per field".to_string()],
+            TypeError::EnumNotIterable { .. } | TypeError::EnumMapKey { .. } => vec!["list the variants by name instead".to_string()],
             TypeError::MatchNonExhaustive { missing, .. } => vec![
                 format!("add the missing case(s): {}", missing.join(", ")),
                 "or add an else branch that catches the rest".to_string(),

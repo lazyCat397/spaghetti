@@ -1,0 +1,30 @@
+struct Dir {
+    name: string,
+    entries: array<Entry>
+}
+
+enum Entry {
+    File(int),
+    Folder(Dir)
+}
+
+fn total(e: Entry) -> int {
+    when (e) {
+        Entry.File(size) {
+            return size
+        }
+        Entry.Folder(d) {
+            let sum = 0
+            for (child in d.entries) {
+                sum += total(child)
+            }
+            return sum
+        }
+    }
+}
+
+let root = Dir { name: "root", entries: [] }
+root.entries.push(Entry.File(10))
+let sub = Dir { name: "sub", entries: [Entry.File(5), Entry.File(7)] }
+root.entries.push(Entry.Folder(sub))
+print(total(Entry.Folder(root)))

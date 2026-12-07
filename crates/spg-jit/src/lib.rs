@@ -181,13 +181,21 @@ fn store_trusted(b: &mut FunctionBuilder, v: IrValue, ptr: IrValue, off: i32) {
     b.ins().store(MemFlagsData::trusted(), v, ptr, off);
 }
 
-/// writes the queued output of native code that finished, or drops it when that code gave up
-fn settle_output(finished: bool) {
+/// the queued output of native code that finished, as text, or nothing when that code gave up. `None` when a
+/// batch is too large to print: the output is then dropped, and the caller treats the run as a failure, so the
+/// VM reruns the call and prints it through its own path (which reports the limit)
+fn take_output(finished: bool) -> Option<Vec<String>> {
     let batches = PENDING_OUTPUT.with(|p| std::mem::take(&mut *p.borrow_mut()));
-    if finished {
-        for vals in &batches {
-            spg_vm::builtins::print_values(vals);
-        }
+    if !finished {
+        return Some(Vec::new());
+    }
+    batches.iter().map(|vals| spg_vm::builtins::print_text(vals).ok()).collect()
+}
+
+/// writes the texts of `take_output`
+fn write_output(texts: Vec<String>) {
+    for text in &texts {
+        spg_vm::builtins::write_stdout_text(text);
     }
 }
 
@@ -1192,11 +1200,11 @@ impl NativeCalls for NativeTable {
         let cp = ctx.as_mut_ptr() as i64;
         let run = unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64) -> i64>(region.ptr) };
         run(cp, 0, buf.as_mut_ptr() as i64);
-        if ctx[0] != 0 {
+        let texts = if ctx[0] != 0 { take_output(false) } else { take_output(true) };
+        if ctx[0] != 0 || texts.is_none() {
             // undo the array writes made so far: the VM runs this loop from its start. and keeps doing so.
             // the typed copies are dropped: the generic arrays were never written
             UNDO.with(|u| u.borrow_mut().finish(false));
-            settle_output(false);
             for (_, p, _) in &typed_ptrs {
                 spg_tarr_release(*p);
             }
@@ -1204,7 +1212,7 @@ impl NativeCalls for NativeTable {
             return LoopOutcome::Never;
         }
         UNDO.with(|u| u.borrow_mut().finish(true));
-        settle_output(true);
+        write_output(texts.unwrap_or_default());
         for (s, p, e) in &typed_ptrs {
             if let Value::Array(a) = &locals[*s] {
                 tarr_write_back(*p, e, &mut a.borrow_mut());
@@ -1271,15 +1279,15 @@ impl NativeCalls for NativeTable {
         };
         // on failure the native code has already released everything it owned,
         // args included. tidy.
-        if ctx[0] != 0 {
+        let texts = if ctx[0] != 0 { take_output(false) } else { take_output(true) };
+        if ctx[0] != 0 || texts.is_none() {
             // the VM reruns this call, so the stores made before the failure must go
             UNDO.with(|u| u.borrow_mut().finish(false));
-            settle_output(false);
             self.disabled[func_index].set(true);
             None
         } else {
             UNDO.with(|u| u.borrow_mut().finish(true));
-            settle_output(true);
+            write_output(texts.unwrap_or_default());
             self.last_bits.set(ctx[2]);
             Some(r)
         }
@@ -1332,6 +1340,8 @@ pub enum Reason {
     StackAcrossJump,
     /// an instruction native code doesn't have
     Opcode,
+    /// an enum value with fields (`Shape.Circle(2.0)`): it is a shared heap value, which native code does not hold
+    EnumFields,
     /// a builtin native code doesn't have (the name)
     Builtin(String),
     /// a constant native code doesn't hold
@@ -1785,6 +1795,8 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
             st.push(K::Struct(*def_index));
         }
         // globals, maps, the rest of the builtins: still in the VM
+        // enum values with fields are heap values (see spg_vm::value::EnumData): their functions run in the VM
+        OpCode::MakeVariant { .. } | OpCode::VariantIs(_) | OpCode::VariantField(_) => return Err(Reason::EnumFields),
         _ => return Err(Reason::Opcode),
     }
     Ok(())
@@ -4111,6 +4123,7 @@ pub fn explain_refusal(program: &Program, r: &Refusal) -> String {
         Reason::BadJump => "jumps outside its code".to_string(),
         Reason::StackAcrossJump => "leaves a value on the stack across a jump".to_string(),
         Reason::Opcode => format!("`{}` is not a native instruction", r.op),
+        Reason::EnumFields => "uses an enum value with fields, which lives on the heap: native code does not hold it".to_string(),
         Reason::Builtin(name) => format!("builtin `{name}` is not native"),
         Reason::Constant => "uses a constant native code does not hold".to_string(),
         Reason::LocalKind => "a local changes kind, or is read before it has one".to_string(),

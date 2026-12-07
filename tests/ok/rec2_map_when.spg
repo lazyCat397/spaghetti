@@ -1,0 +1,30 @@
+enum Group {
+    Item(int),
+    Many(array<Group>),
+    Named(map<string, Group>)
+}
+
+fn total(g: Group) -> int {
+    when (g) {
+        Group.Item(v) {
+            return v
+        }
+        Group.Many(items) {
+            let sum = 0
+            for (child in items) {
+                sum += total(child)
+            }
+            return sum
+        }
+        Group.Named(entries) {
+            let sum = 0
+            for (key, child in entries) {
+                sum += total(child)
+            }
+            return sum
+        }
+    }
+}
+
+let g = Group.Named(["a": Group.Item(2), "b": Group.Many([Group.Item(3), Group.Item(4)])])
+print(total(g))

@@ -1,0 +1,16 @@
+struct Box<T> {
+    value: T
+}
+
+struct Need<T> {
+    x: T,
+    y: Need<T>
+}
+
+fn read(b: Box<int>) -> int {
+    return b.value
+}
+
+fn take(n: Need<int>) -> int {
+    return 1
+}

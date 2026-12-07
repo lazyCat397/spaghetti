@@ -54,20 +54,6 @@ fn start_flusher() {
 /// `print(a, b, c)` -> `a b c` + newline. values joined by ONE space (like
 /// Python). `print()` is just a newline. one arg keeps the original
 /// single `writeln!`, so the common case costs exactly what it did before.
-fn write_joined<W: Write>(w: &mut W, vs: &[Value]) -> std::io::Result<()> {
-    match vs {
-        [one] => writeln!(w, "{}", one),
-        _ => {
-            for (i, v) in vs.iter().enumerate() {
-                if i > 0 {
-                    w.write_all(b" ")?;
-                }
-                write!(w, "{}", v)?;
-            }
-            w.write_all(b"\n")
-        }
-    }
-}
 
 /// writes text to the same buffered stdout as `print`, WITHOUT a newline (for prompts)
 fn write_out_text(text: &str) -> Result<(), RuntimeError> {
@@ -95,11 +81,41 @@ fn read_stdin_line(function: &'static str) -> Result<String, RuntimeError> {
     Ok(line)
 }
 
-pub fn print_values(vs: &[Value]) {
+/// the text `print` writes for these values: they are joined by ONE space (like Python), then a newline. a print
+/// with one value is that value's text and a newline, as it always was. the text is built with the print
+/// limit (`PRINT_LIMIT_BYTES`) for the whole call: a value that would take the call past it is an error
+pub fn print_text(vs: &[Value]) -> Result<String, RuntimeError> {
+    let mut out = String::new();
+    print_into(&mut out, vs)?;
+    Ok(out)
+}
+
+/// the text of `print_text`, written at the end of `out`. one buffer for the whole call: the limit is on its
+/// total length (`out` is what the call adds to, so a reused buffer starts empty)
+fn print_into(out: &mut String, vs: &[Value]) -> Result<(), RuntimeError> {
+    for (i, v) in vs.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        crate::value::render_into(out, v, crate::value::print_float, &crate::value::Shape::Plain, crate::value::PRINT_LIMIT_BYTES)
+            .map_err(|_| RuntimeError::OutputTooLarge { limit: crate::value::PRINT_LIMIT_BYTES })?;
+    }
+    out.push('\n');
+    Ok(())
+}
+
+thread_local! {
+    /// the buffer `print` builds its text in: reused, so a print doesn't allocate one per call
+    static PRINT_BUF: std::cell::RefCell<String> = std::cell::RefCell::new(String::new());
+}
+
+/// writes text to stdout, buffered, and wakes the flusher. errors are a bug of the environment (a closed pipe
+/// is the usual one), so they stop the program the way a failed `println!` does
+pub fn write_stdout_text(text: &str) {
     let result = {
         let mut guard = lock_out();
         let w = guard.get_or_insert_with(|| BufWriter::with_capacity(64 * 1024, std::io::stdout()));
-        write_joined(w, vs)
+        w.write_all(text.as_bytes())
     };
     FLUSHER.call_once(start_flusher);
     // panic AFTER the lock above is released. same message `println!` uses, so
@@ -107,6 +123,20 @@ pub fn print_values(vs: &[Value]) {
     if let Err(e) = result {
         panic!("failed printing to stdout: {}", e);
     }
+}
+
+/// `print(a, b, c)`: the text of the values (see `print_text`), written to stdout
+pub fn print_values(vs: &[Value]) -> Result<(), RuntimeError> {
+    PRINT_BUF.with(|buf| {
+        let mut out = buf.borrow_mut();
+        out.clear();
+        let result = print_into(&mut out, vs);
+        if result.is_ok() {
+            write_stdout_text(&out);
+        }
+        out.clear();
+        result
+    })
 }
 
 /// flushes the buffered stdout (no-op before the first `print`). errors get
@@ -392,14 +422,13 @@ pub fn call_builtin(id: BuiltinId, mut args: Vec<Value>) -> Result<Value, Runtim
     Ok(match id {
         // ---- I/O (the part that touches the outside world, scary) ----
         Print => {
-            print_values(&args);
+            print_values(&args)?;
             Value::Void
         }
         PrintError => {
+            let text = print_text(&args)?;
             flush_stdout(); // keep stdout/stderr order when both go to one place
-            let mut line = Vec::new();
-            let _ = write_joined(&mut line, &args);
-            let _ = std::io::stderr().write_all(&line);
+            let _ = std::io::stderr().write_all(text.as_bytes());
             Value::Void
         }
         ReadLine => Value::String(Rc::new(read_stdin_line("readLine")?)),
@@ -564,7 +593,10 @@ pub fn call_builtin(id: BuiltinId, mut args: Vec<Value>) -> Result<Value, Runtim
             Value::String(Rc::new(match shape {
                 Some(shape) => crate::value::shaped_text(&v, &shape, print),
                 None => crate::value::plain_text(&v),
-            }))
+            }
+            .map_err(|e| match e {
+                crate::value::TextError::TooLarge { limit } => RuntimeError::OutputTooLarge { limit },
+            })?))
         }
         BoolToString => Value::String(Rc::new(match args.remove(0) {
             Value::Bool(b) => b.to_string(),

@@ -95,6 +95,11 @@ fn mention_block(b: &Block, m: &mut Mentions) {
 fn mention_expr(e: &Expr, m: &mut Mentions) {
     match e {
         Expr::Ident(n, _) if n == "me" => m.all = true,
+        // `me.method(...)`: the method may write any field of me, so every field is saved
+        Expr::Call { callee, args, .. } if matches!(&**callee, Expr::Field { object, .. } if is_me(object)) => {
+            m.all = true;
+            args.iter().for_each(|x| mention_expr(x, m));
+        }
         Expr::Field { object, field, .. } => {
             if is_me(object) {
                 m.fields.push(field.clone());
@@ -202,52 +207,44 @@ fn mention_stmt(s: &Stmt, m: &mut Mentions) {
 /// The functions for a checked struct: `__guard` (a method, takes `me`) and
 /// `__check` (an associated function, takes the value to check and returns it).
 pub(crate) fn guard_functions(struct_name: &str, exported: bool, guards: &[GuardSpec], pos: &Pos) -> Vec<Stmt> {
-    let mut body = Vec::new();
-    for (g, inner) in guards.iter().zip(guard_bodies(guards)) {
-        // one `if (true)` scope per guard, so the bodies of different guards never collide
-        body.push(Stmt::IfStmt {
-            cond: Expr::BoolLit(true, g.pos.clone()),
-            then_branch: Block { stmts: inner, pos: g.pos.clone() },
-            else_branch: None,
-            pos: g.pos.clone(),
-        });
-    }
-
-    let guard_fn = Stmt::FunctionDecl {
+    let method = |name: String, params: Vec<Param>, body: Vec<Stmt>, return_type: Option<TypeExpr>| Stmt::FunctionDecl {
         type_params: Vec::new(),
-        name: format!("{}.__guard", struct_name),
-        params: vec![Param { name: "me".to_string(), type_ann: TypeExpr::Named(struct_name.to_string()), default: None, public: false }],
-        return_type: None,
+        name,
+        params,
+        return_type,
         body: Block { stmts: body, pos: pos.clone() },
         exported,
         pos: pos.clone(),
     };
-
-    let check_fn = Stmt::FunctionDecl {
-        type_params: Vec::new(),
-        name: format!("{}.__check", struct_name),
-        params: vec![Param { name: "v".to_string(), type_ann: TypeExpr::Named(struct_name.to_string()), default: None, public: false }],
-        return_type: None,
-        body: Block {
-            stmts: vec![
-                Stmt::ExprStmt(Expr::Call {
-                    callee: Box::new(Expr::Field {
-                        object: Box::new(Expr::Ident("v".to_string(), pos.clone())),
-                        field: "__guard".to_string(),
-                        pos: pos.clone(),
-                    }),
-                    args: Vec::new(),
-                    pos: pos.clone(),
-                }),
-                Stmt::Return { value: Some(Expr::Ident("v".to_string(), pos.clone())), pos: pos.clone() },
-            ],
-            pos: pos.clone(),
-        },
-        exported,
+    let me_param = || vec![Param { name: "me".to_string(), type_ann: TypeExpr::Named(struct_name.to_string()), default: None, public: false }];
+    let call_method = |object: &str, method: String| Stmt::ExprStmt(Expr::Call {
+        callee: Box::new(Expr::Field { object: Box::new(Expr::Ident(object.to_string(), pos.clone())), field: method, pos: pos.clone() }),
+        args: Vec::new(),
         pos: pos.clone(),
-    };
+    });
 
-    vec![guard_fn, check_fn]
+    // one function per guard, `X.__guard_N`, so a `return` ends only its own guard
+    let mut out = Vec::new();
+    let mut entry = Vec::new();
+    for (i, inner) in guard_bodies(guards).into_iter().enumerate() {
+        let name = format!("__guard_{}", i);
+        out.push(method(format!("{}.{}", struct_name, name), me_param(), inner, None));
+        entry.push(call_method("me", name));
+    }
+    // `X.__guard` runs every guard in order. a guard throws to refuse
+    out.push(method(format!("{}.__guard", struct_name), me_param(), entry, None));
+
+    let check_fn = method(
+        format!("{}.__check", struct_name),
+        vec![Param { name: "v".to_string(), type_ann: TypeExpr::Named(struct_name.to_string()), default: None, public: false }],
+        vec![
+            call_method("v", "__guard".to_string()),
+            Stmt::Return { value: Some(Expr::Ident("v".to_string(), pos.clone())), pos: pos.clone() },
+        ],
+        None,
+    );
+    out.push(check_fn);
+    out
 }
 
 /// `alias` in a guard body means `me.field`. both reads and writes.
@@ -442,7 +439,8 @@ impl Check<'_> {
             }
             Stmt::ExprStmt(e) => self.expr(e),
             Stmt::Throw { value, .. } => self.expr(value),
-            Stmt::Return { pos, .. } => Err(self.error("a guard cannot use 'return'".to_string(), pos)),
+            // `return` ends the guard it is in, not the others: each guard is its own function
+            Stmt::Return { value, .. } => value.as_ref().map_or(Ok(()), |v| self.expr(v)),
             Stmt::Assign { name, value, pos } => {
                 if name == "me" {
                     return Err(self.error("a guard cannot write to 'me'".to_string(), pos));
@@ -510,13 +508,17 @@ impl Check<'_> {
             }
             Expr::Unary { expr, .. } => self.expr(expr),
             Expr::IncDec { target, .. } => self.expr(target),
-            Expr::Call { callee, args, pos } => {
+            Expr::Call { callee, args, .. } => {
+                // `me.method(...)`: the name is a method, not a field, so it is not checked as one.
+                // the method can write any field; the runtime guard refuses a write that re-enters,
+                // and the copy of the struct is restored (see snapshot_fields and the reentry check)
                 if let Expr::Field { object, .. } = &**callee {
-                    if is_me(object) {
-                        return Err(self.error("a guard cannot call methods on 'me'".to_string(), pos));
+                    if !is_me(object) {
+                        self.expr(object)?;
                     }
+                } else {
+                    self.expr(callee)?;
                 }
-                self.expr(callee)?;
                 args.iter().try_for_each(|a| self.expr(a))
             }
             // the name of a named arg is a parameter; the value is checked like any argument

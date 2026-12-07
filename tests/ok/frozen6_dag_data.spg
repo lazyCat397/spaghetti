@@ -1,0 +1,17 @@
+enum T {
+    Leaf,
+    Node(T, T)
+}
+struct W {
+    t: T
+}
+let t = T.Leaf
+let i = 0
+while (i < 30) {
+    t = T.Node(t, t)
+    i += 1
+}
+const c = t
+let w = W { t: t }
+let m = w.copy()
+print(c == t, m.t == t)

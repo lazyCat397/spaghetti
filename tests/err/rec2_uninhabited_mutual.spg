@@ -1,0 +1,7 @@
+struct Dir {
+    entry: Entry
+}
+
+enum Entry {
+    Folder(Dir)
+}

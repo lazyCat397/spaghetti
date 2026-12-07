@@ -17,6 +17,7 @@ fn symbol_kind(kind: Kind) -> i64 {
         Kind::Method => 6,
         Kind::Struct => 23,
         Kind::Enum => 10,
+        Kind::Variant => 22,
         Kind::Let => 13,
         Kind::Field => 8,
         Kind::Param => 13,

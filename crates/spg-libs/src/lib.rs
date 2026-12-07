@@ -20,6 +20,7 @@ mod file;
 #[cfg(feature = "http")]
 mod http;
 mod json;
+pub use json::{quote as json_quote, stringify as json_stringify};
 mod json5lib;
 mod cmd;
 mod ps;

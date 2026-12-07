@@ -1,0 +1,7 @@
+let a = [1]
+let b = [1]
+const x = [a, b]
+print(x[0] == x[1], x[0] == a)
+let shared = [2]
+const y = [shared, shared]
+print(y[0] == y[1])

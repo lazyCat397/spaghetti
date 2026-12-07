@@ -1,0 +1,8 @@
+struct S {
+    f: fn(int) -> int
+}
+fn d(x: int) -> int {
+    return x * 2
+}
+let a = S { f: d }
+print(a == a)

@@ -113,7 +113,7 @@ The extension gives you:
 
 The language server runs through `spg lsp`, so the editor always uses the same checker as the command line.
 
-Known limitation: hover information does not work yet. Autocomplete and errors do.
+Hover shows the declaration and type of a struct, an enum, a function, a variable or a call. Enum variants such as `Shape.Circle` do not show hover yet. Autocomplete, hover and errors also work on a file that is not saved yet: it is checked in its folder, and nothing is written to disk.
 
 ## Checking your setup
 

@@ -409,6 +409,11 @@ impl<'a> Parser<'a> {
 
 // ----------------------------------------------------------- serializing (lots of quotes) --
 
+/// a JSON string, quoted and escaped: the one rule the writers share (see `serial` in spg-vm)
+pub fn quote(s: &str, out: &mut String) {
+    write_str(s, out)
+}
+
 fn write_str(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
@@ -545,7 +550,8 @@ fn from_value(v: &LibValue, depth: usize) -> Result<Json, String> {
     })
 }
 
-pub(crate) fn stringify(v: &LibValue, pretty: bool) -> Result<String, String> {
+/// the reference text of a plain value (what `@json.stringify` wrote before the VM wrote it itself)
+pub fn stringify(v: &LibValue, pretty: bool) -> Result<String, String> {
     let j = from_value(v, 0)?;
     let mut out = String::new();
     write_json(&j, &mut out, if pretty { Some("  ") } else { None }, 0);

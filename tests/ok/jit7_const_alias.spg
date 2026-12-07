@@ -1,0 +1,16 @@
+const frozen: array<int> = [1, 2, 3, 4]
+fn bump_alias(n: int) -> int {
+    let a = frozen
+    let i = 0
+    while (i < n) {
+        a[i % 4] = a[i % 4] + 1
+        i += 1
+    }
+    return a[0]
+}
+try {
+    print(bump_alias(200000))
+} catch (e) {
+    print("refused: ${e}")
+}
+print(frozen[0])

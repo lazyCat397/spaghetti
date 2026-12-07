@@ -3,6 +3,48 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Recursive types
+
+A struct or an enum can refer to itself, as a tree or a linked list does, as long as a value can still be built: an optional, an array, or a variant without the recursive field ends the recursion. A type that no value can be built for is an error, `E0211`. Cycles of values (an array that holds the struct that holds it) are allowed too: printing shows `...` where the value repeats. See [Recursive types](about/structs-and-enums.md#recursive-types).
+
+```javascript
+enum Tree {
+    Leaf,
+    Node(Tree, Tree)
+}
+print(Tree.Node(Tree.Leaf, Tree.Leaf))   // Node(Leaf, Leaf)
+```
+
+## Enums with fields
+
+A variant can carry values: `enum Shape { Dot, Circle(float), Rect(float, float) }`. Build one by calling the variant, and read its values in a `when` arm by naming them (`Shape.Rect(w, _)`). Equality compares the variant and the fields. The variants without fields work as before. See [Variants with fields](about/structs-and-enums.md#variants-with-fields).
+
+```javascript
+enum Shape {
+    Dot,
+    Circle(float),
+    Rect(float, float)
+}
+
+fn area(s: Shape) -> float {
+    when (s) {
+        Shape.Dot {
+            return 0.0
+        }
+        Shape.Circle(r) {
+            return 3.0 * r * r
+        }
+        Shape.Rect(w, h) {
+            return w * h
+        }
+    }
+}
+
+print(area(Shape.Circle(2.0)))   // 12.0
+```
+
+Fields can be int, float, bool, string, a struct, an enum, an optional, an array, or a map. An enum can refer to itself, as a tree does, when a value can still end the recursion. See [Recursive types](about/structs-and-enums.md#recursive-types).
+
 ## Bitwise operators and shifts
 
 The integer types now have `&`, `|`, `^`, the unary `~`, the shifts `<<` and `>>`, and their compound forms (`&=`, `|=`, `^=`, `<<=`, `>>=`). They work on `int` and on every sized integer type. Shifts keep the width of the left side, and `>>` on `u64` fills with zeros. The JIT runs them as native code. See `about/operators.md` for the precedence and the rules on shift counts.
@@ -83,9 +125,9 @@ If your code needs the old value, pass it as a parameter, so the copy is explici
 
 ## Smaller builds and compact formatting
 
-`spg build --lean` makes an executable of about 3 MB instead of 13 MB. It carries a runtime without the JIT and without the heavy libraries, so it runs small programs that need only the core libraries, a few times slower in loops. Programs with a window get a runtime of about 4 MB. See [Building a standalone program](installation/tools.md#building-a-standalone-program).
+`spg build --lean` makes an executable of about 3.4 MB instead of 16.4 MB. It carries a runtime without the JIT and without the heavy libraries, so it runs small programs that need only the core libraries, a few times slower in loops. Programs with a window get a runtime of about 4 MB. See [Building a standalone program](installation/tools.md#building-a-standalone-program).
 
-`spg build --enc` renames the names of a program's functions and variables, and removes its comments, so the built executable is hard to read. See [Renaming names](installation/tools.md#renaming-names-enc).
+`spg build --enc` renames the names of a program's functions and variables, and removes its comments, so the built executable is hard to read. See [Renaming names](installation/tools.md#renaming-names---enc).
 
 Standard library modules (`attach #cmp`) now work in executables built with `spg build`, when the executable runs somewhere the standard library folder doesn't exist.
 

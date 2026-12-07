@@ -1,0 +1,11 @@
+struct Box<T> {
+    value: T
+}
+
+struct Bad {
+    next: Bad
+}
+
+fn take(b: Box<Bad>) -> int {
+    return 1
+}

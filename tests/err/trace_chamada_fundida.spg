@@ -1,0 +1,7 @@
+fn h(n: int) {
+    if (n == 0) {
+        throw "fundo"
+    }
+    h(n - 1)
+}
+h(2)

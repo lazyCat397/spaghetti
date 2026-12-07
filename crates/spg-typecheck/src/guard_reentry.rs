@@ -152,9 +152,11 @@ fn search_edges<'a>(
 }
 
 /// `X.__guard` reads as `guard of X`; a call reads as `name (line N)`, N being the line it
-/// is called from; a write reads as `write to X (line N)`
+/// is called from; a write reads as `write to X (line N)`. the steps that run one rule of a
+/// guard (`X.__guard_N`) are left out: the rule is already in `guard of X`
 fn render(path: &[Step]) -> Vec<String> {
     path.iter()
+        .filter(|step| !matches!(step, Step::Fn { name, .. } if is_rule_fn(name)))
         .enumerate()
         .map(|(i, step)| match step {
             Step::Fn { name, line } => match name.strip_suffix(".__guard") {
@@ -164,6 +166,11 @@ fn render(path: &[Step]) -> Vec<String> {
             Step::Write { ty, line } => format!("write to {} (line {})", ty, line),
         })
         .collect()
+}
+
+/// `X.__guard_N`: the body of one rule of X's guard
+fn is_rule_fn(name: &str) -> bool {
+    name.rsplit_once(".__guard_").is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// the edges of one body, with local names resolved. a name bound more than once,

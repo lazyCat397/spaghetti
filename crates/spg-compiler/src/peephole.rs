@@ -439,7 +439,9 @@ fn fuse_pass(chunk: &mut Chunk, late: bool, origin: &mut Vec<usize>) -> bool {
     }
 
     let mut new_code = Vec::with_capacity(n);
-    // a fused op reports the location of its first instruction
+    // a fused op reports the location of its LAST instruction: the one that consumes the operands
+    // and does the work (the call in `CallLocalMinusConst1`, the subtraction in `SubLocalConst`).
+    // its first instruction can belong to an operand with its own span (`n - 0` inside `h(n - 0)`)
     let mut new_locs = Vec::with_capacity(n);
     // old index -> index in `new_code`. jumps get rewritten through this
     let mut map = vec![0usize; n + 1];
@@ -465,8 +467,8 @@ fn fuse_pass(chunk: &mut Chunk, late: bool, origin: &mut Vec<usize>) -> bool {
             map[i + k] = ni;
         }
         new_code.push(op);
-        new_locs.push(old_locs[i].clone());
-        // a fused op starts where its first instruction started
+        new_locs.push(old_locs[i + len - 1].clone());
+        // a fused op starts where its first instruction started (origin is for jumps, not locations)
         new_origin.push(origin[i]);
         i += len;
     }

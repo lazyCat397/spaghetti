@@ -1,0 +1,39 @@
+enum Node {
+    Leaf(int),
+    Pair(Node?, Node?)
+}
+
+struct Holder {
+    label: string,
+    next: Holder?
+}
+
+enum Group {
+    Many(array<Group>),
+    Named(map<string, Group>),
+    Empty
+}
+
+fn left_value(n: Node) -> int {
+    when (n) {
+        Node.Leaf(v) {
+            return v
+        }
+        Node.Pair(l, r) {
+            if (l == none) {
+                return -1
+            }
+            return left_value(l)
+        }
+    }
+}
+
+let p = Node.Pair(Node.Leaf(4), none)
+print(left_value(p), left_value(Node.Pair(none, none)))
+print(p)
+let h = Holder { label: "a", next: Holder { label: "b", next: none } }
+if (h.next != none) {
+    print(h.next.label)
+}
+let g = Group.Many([Group.Empty, Group.Many([Group.Empty])])
+print(g)

@@ -8,6 +8,7 @@ pub mod chunk;
 pub mod error;
 mod arith;
 mod libs;
+mod serial;
 mod sched;
 mod field_ops;
 mod index_ops;

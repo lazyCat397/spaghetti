@@ -1,0 +1,19 @@
+struct Counter {
+    n: int,
+
+    fn is_big() -> bool {
+        return me.n > 5
+    }
+
+    fn reset() {
+        me.n = 0
+    }
+
+    guard {
+        if (me.is_big()) {
+            me.reset()
+        }
+    }
+}
+
+let c = Counter { n: 1 }

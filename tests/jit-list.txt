@@ -19,6 +19,7 @@ err/substring_oob_utf8.spg
 err/substring_range.spg
 err/throw_in_function_uncaught.spg
 err/trace_cadeia.spg
+err/trace_chamada_fundida.spg
 err/trace_lambda.spg
 err/trace_modulo.spg
 err/trace_modulo_lib.spg
@@ -49,8 +50,10 @@ ok/defaults.spg
 ok/dir_strict_return_if.spg
 ok/enum_basic.spg
 ok/enum_forms.spg
+ok/enum_indirect_fn.spg
 ok/enum_multi.spg
 ok/enum_scope.spg
+ok/eqfn_none_check.spg
 ok/generic_closure.spg
 ok/generic_dobro.spg
 ok/generic_jit_loop.spg
@@ -65,7 +68,9 @@ ok/guard_alias_fix.spg
 ok/guard_basic.spg
 ok/guard_incdec.spg
 ok/guard_me_fix.spg
+ok/guard_method_read.spg
 ok/guard_other_struct.spg
+ok/guard_return_per_guard.spg
 ok/if_type_narrowing.spg
 ok/install_basic.spg
 ok/install_priority.spg

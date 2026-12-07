@@ -1,0 +1,15 @@
+struct Holder {
+    pending: task<Holder>
+}
+
+fn make() -> task<Holder> {
+    throw "no holder"
+}
+
+let h = Holder { pending: make() }
+try {
+    let v = h.pending.wait()
+    print("got a value")
+} catch (e) {
+    print("caught: ${e}")
+}
