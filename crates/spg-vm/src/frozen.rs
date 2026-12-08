@@ -326,39 +326,34 @@ mod tests {
     #[test]
     fn a_deep_chain_is_copied_without_recursion() {
         let _lock = TABLE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
-        // the chain is built and dropped on a thread with a large stack: the drop of a chain is recursive, and this
-        // test is about the copy, which is not
-        std::thread::Builder::new()
-            .stack_size(512 * 1024 * 1024)
-            .spawn(|| {
-                let depth = 1_000_000;
-                let mut root = array(vec![]);
-                for _ in 0..depth {
-                    root = array(vec![root]);
+        // 300 thousand levels, on the test thread's default stack (2 MB): a recursive copy would overflow it.
+        // the original chain is forgotten, not dropped: dropping a chain this deep is recursive, and a debug build
+        // on Windows needs more stack for that than a test thread has. this test measures the copy, not the drop
+        let depth = 300_000;
+        let mut root = array(vec![]);
+        for _ in 0..depth {
+            root = array(vec![root]);
+        }
+        let copy = copy_mutable(&root);
+        std::mem::forget(root);
+        // walk the copy iteratively: each step releases the link it leaves, so no drop goes deep either
+        let mut cur = copy;
+        let mut seen = 0;
+        loop {
+            let next = match &cur {
+                Value::Array(a) => {
+                    let b = a.borrow();
+                    if b.is_empty() {
+                        break;
+                    }
+                    b[0].clone()
                 }
-                let copy = copy_mutable(&root);
-                // walk the copy iteratively and check its depth and the innermost value
-                let mut cur = copy;
-                let mut seen = 0;
-                loop {
-                    let next = match &cur {
-                        Value::Array(a) => {
-                            let b = a.borrow();
-                            if b.is_empty() {
-                                break;
-                            }
-                            b[0].clone()
-                        }
-                        _ => break,
-                    };
-                    cur = next;
-                    seen += 1;
-                }
-                assert_eq!(seen, depth);
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+                _ => break,
+            };
+            cur = next;
+            seen += 1;
+        }
+        assert_eq!(seen, depth);
     }
 
     #[test]
