@@ -27,6 +27,9 @@ pub struct Session<B: Backend> {
     width: usize,
     height: usize,
     pixels: Vec<u32>,
+    /// the buffers the FXAA pass reuses from frame to frame, so a running window allocates none
+    fxaa_source: Vec<u32>,
+    fxaa_luma: Vec<f32>,
     scene: Scene,
     state: State,
     last_time: Option<f64>,
@@ -82,6 +85,8 @@ impl<B: Backend> Session<B> {
             width,
             height,
             pixels: vec![0; width * height],
+            fxaa_source: Vec::new(),
+            fxaa_luma: Vec::new(),
             scene: Scene::default(),
             state: State::Created,
             last_time: None,
@@ -373,7 +378,7 @@ impl<B: Backend> Session<B> {
     /// the background, then every visible shape and label back to front. the parts outside the
     /// window are cut off
     fn render(&mut self) {
-        let Session { scene, pixels, width, height, .. } = self;
+        let Session { scene, pixels, width, height, fxaa_source, fxaa_luma, .. } = self;
         let offsets = sample_offsets(scene.antialias().samples());
         // `Antialias.Sharp`: text is set on whole pixels, every pixel fully on or off
         let crisp = scene.antialias() == Antialias::Sharp;
@@ -396,7 +401,7 @@ impl<B: Backend> Session<B> {
             }
         }
         if scene.antialias() == Antialias::Fxaa {
-            fxaa(pixels, *width, *height);
+            fxaa(pixels, fxaa_source, fxaa_luma, *width, *height);
         }
     }
 
@@ -603,29 +608,35 @@ fn luma(c: u32) -> f32 {
 /// pixels on a contrast edge and mixes each with the average of its two neighbors across the edge.
 /// it blurs text and shapes alike, and it skips the flat areas, which stay exact. not the full
 /// FXAA 3.11 (no sub-pixel term, no end-of-edge search)
-fn fxaa(pixels: &mut [u32], width: usize, height: usize) {
+fn fxaa(pixels: &mut [u32], source: &mut Vec<u32>, luma_buf: &mut Vec<f32>, width: usize, height: usize) {
     /// the least luma spread around a pixel that counts as an edge
     const EDGE_THRESHOLD: f32 = 16.0;
     if width < 3 || height < 3 {
         return;
     }
-    let src = pixels.to_vec();
-    let at = |x: usize, y: usize| src[y * width + x];
+    // the frame as it was before this pass, and the luma of each pixel, computed once
+    source.clear();
+    source.extend_from_slice(pixels);
+    luma_buf.clear();
+    luma_buf.extend(source.iter().map(|&c| luma(c)));
     for y in 1..height - 1 {
         for x in 1..width - 1 {
-            let center = at(x, y);
-            let (n, s, w, e) = (at(x, y - 1), at(x, y + 1), at(x - 1, y), at(x + 1, y));
-            let lumas = [luma(center), luma(n), luma(s), luma(w), luma(e)];
-            let spread = lumas.iter().copied().fold(f32::MIN, f32::max) - lumas.iter().copied().fold(f32::MAX, f32::min);
-            if spread < EDGE_THRESHOLD {
+            let i = y * width + x;
+            let (north, south, west, east) = (i - width, i + width, i - 1, i + 1);
+            let (lc, ln, ls, lw, le) = (luma_buf[i], luma_buf[north], luma_buf[south], luma_buf[west], luma_buf[east]);
+            let lowest = lc.min(ln).min(ls).min(lw).min(le);
+            let highest = lc.max(ln).max(ls).max(lw).max(le);
+            if highest - lowest < EDGE_THRESHOLD {
                 continue;
             }
             // the edge runs across the larger gradient: a vertical edge (a big left-right change)
             // is mixed left and right, a horizontal one up and down
-            let gradient_x = (luma(w) - luma(e)).abs();
-            let gradient_y = (luma(n) - luma(s)).abs();
-            let (a, b) = if gradient_x >= gradient_y { (w, e) } else { (n, s) };
-            pixels[y * width + x] = mix_half(center, mix_half(a, b));
+            let (a, b) = if (lw - le).abs() >= (ln - ls).abs() {
+                (source[west], source[east])
+            } else {
+                (source[north], source[south])
+            };
+            pixels[i] = mix_half(source[i], mix_half(a, b));
         }
     }
 }
