@@ -816,12 +816,43 @@ pub enum Drawn<'a> {
     Image(&'a Image),
 }
 
+/// how the edges of the window get smoothed (`win.antialias`). the plain shapes are always
+/// pixel-exact, whatever the mode.
+///
+/// - `None`: the default. turned and see-through shapes are stepped, text is blended at its edges.
+/// - `Sharp`: as crisp as possible. turned shapes are stepped, and text sits on whole pixels with
+///   every pixel fully on or off, so no edge is blurred.
+/// - `Msaa(n)`: `n` samples per pixel for turned and see-through shapes (`n` is 2, 4 or 8).
+/// - `Ssaa(n)`: `n` by `n` samples per pixel for the same shapes (`n` is 1 to 8).
+/// - `Fxaa`: a post pass over the whole frame that softens every contrast edge, text included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Antialias {
+    #[default]
+    None,
+    Sharp,
+    Fxaa,
+    /// multisample: 2, 4 or 8 samples per pixel
+    Msaa(u8),
+    /// supersample: `n` by `n` samples per pixel, `n` from 1 to 8
+    Ssaa(u8),
+}
+
+impl Antialias {
+    /// how many samples a pixel of a turned or see-through shape takes
+    pub fn samples(self) -> usize {
+        match self {
+            Antialias::Msaa(n) => n as usize,
+            Antialias::Ssaa(n) => (n as usize) * (n as usize),
+            Antialias::None | Antialias::Sharp | Antialias::Fxaa => 1,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Scene {
     background: u32,
-    /// whether the turned and see-through shapes are drawn smooth (their edges blended over
-    /// several samples per pixel) or stepped. the plain shapes are always pixel-exact
-    antialias: bool,
+    /// how the turned and see-through shapes are smoothed. see `Antialias`
+    antialias: Antialias,
     shapes: HashMap<ShapeId, Shape>,
     labels: HashMap<ShapeId, Label>,
     images: HashMap<ShapeId, Image>,
@@ -832,7 +863,7 @@ impl Default for Scene {
     fn default() -> Self {
         Scene {
             background: 0,
-            antialias: false,
+            antialias: Antialias::None,
             shapes: HashMap::new(),
             labels: HashMap::new(),
             images: HashMap::new(),
@@ -850,11 +881,11 @@ impl Scene {
         self.background = color;
     }
 
-    pub fn antialias(&self) -> bool {
+    pub fn antialias(&self) -> Antialias {
         self.antialias
     }
 
-    pub fn set_antialias(&mut self, value: bool) {
+    pub fn set_antialias(&mut self, value: Antialias) {
         self.antialias = value;
     }
 

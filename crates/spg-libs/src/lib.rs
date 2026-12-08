@@ -62,6 +62,9 @@ pub enum LibValue {
     /// a value of an enum the program declares, handed back by a library: the enum's name and the
     /// variant's name (`("Align", "Center")`). the VM finds the enum by name
     Variant(String, String),
+    /// a value of an enum variant WITH fields (`Antialias.MSAA(2)`): the enum's name, the variant's
+    /// name, its fields in order, and the text the program prints for it (what `Enum` carries)
+    Data { enum_name: String, variant: String, fields: Vec<LibValue>, text: String },
     /// a value a library can not look inside: "fn", "task", or "deep" (nested too deeply,
     /// does it contain itself?)
     Opaque(&'static str),

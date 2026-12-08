@@ -774,7 +774,7 @@ ok ui_mouse.spg '-1.0\nfalse\nfalse\nfalse'
 ok ui_shape_clicks.spg 'false\ntrue\nfalse\nfalse\nfalse'
 ok ui_shape_stroke.spg '0.0\n2.0\ntrue'
 ok ui_shape_turn.spg '0.0\n0.5\n0.5\n1.0\ntrue\n90.0\n0.0\n0.5\n0.25\nfalse'
-ok ui_antialias.spg 'false\ntrue'
+ok ui_antialias.spg 'None\nMSAA(4)\nSSAA(2)\nFXAA'
 ok ui_shape_ellipse.spg '30.0\n0.0\n45.0\nfalse'
 ok ui_shape_line.spg '34.0\n4.0\n0.0\n6.0'
 ok ui_shape_polygon.spg '30.0\n20.0\n0.0\n0.0'
@@ -796,6 +796,9 @@ err ui_text_type.spg "expects string"
 err ui_text_size_range.spg "the text size must be between 1 and 512 pixels"
 err ui_stroke_negative.spg "the stroke must be 0 (no outline) or more pixels"
 err ui_align_type.spg "expects Align"
+err ui_antialias_type.spg "expects Antialias"
+err ui_antialias_msaa_count.spg "MSAA takes 2, 4 or 8 samples"
+err ui_antialias_ssaa_count.spg "SSAA takes from 1 to 8 samples per side"
 err ui_wrap_negative.spg "the wrap width must be 0 (no wrap) or more pixels"
 ok ui_compound_object.spg  '1\n3.5'
 ok dir_strict_overflow_try.spg  'caught'

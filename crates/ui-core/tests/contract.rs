@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ui_core::color;
 use ui_core::null::NullBackend;
-use ui_core::{Backend, Key, Picture, Session, State, MAX_DT};
+use ui_core::{Antialias, Backend, Key, Picture, Session, State, MAX_DT};
 
 const RED: u32 = 0x00FF_3300;
 const GREEN: u32 = 0x0000_FF00;
@@ -1566,18 +1566,52 @@ fn a_turned_edge_is_stepped_without_antialias_and_blended_with_it() {
     let stepped = last_frame(&mut s, 0.1);
     assert!(stepped.iter().all(|p| *p == BG || *p == RED), "stepped edges take only the two colors");
 
-    s.scene_mut().unwrap().set_antialias(true);
+    s.scene_mut().unwrap().set_antialias(Antialias::Ssaa(4));
     let smooth = last_frame(&mut s, 0.2);
     assert!(smooth.iter().any(|p| *p != BG && *p != RED), "smooth edges take in-between colors");
     assert_eq!(smooth[15 * 30 + 15], RED, "the inside of the shape is still solid");
 }
 
 #[test]
+fn sharp_text_is_only_ink_or_background_while_none_blends_it() {
+    use ui_core::text::Font;
+    let font_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/fonts/LiberationSans-Regular.ttf");
+    let bytes = std::fs::read(font_path).unwrap();
+    let text_color = 0x00ff_ffff;
+
+    let mut s = running(160, 40);
+    s.scene_mut().unwrap().set_background(BG);
+    let id = s.add_label(2.0, 2.0, "Sharp", text_color, 24).unwrap();
+    s.label_mut(id).unwrap().set_font(Font::load("LiberationSans-Regular.ttf", &bytes).unwrap());
+
+    let none = last_frame(&mut s, 0.1);
+    assert!(none.iter().any(|p| *p != BG && *p != text_color), "the default blends the glyph edges");
+
+    s.scene_mut().unwrap().set_antialias(Antialias::Sharp);
+    let sharp = last_frame(&mut s, 0.2);
+    assert!(sharp.iter().all(|p| *p == BG || *p == text_color), "sharp text takes only the two colors");
+    assert!(sharp.iter().any(|p| *p == text_color), "and the text is still there");
+}
+
+#[test]
+fn fxaa_softens_the_edge_of_a_turned_shape_and_leaves_flat_areas_alone() {
+    let mut s = running(30, 30);
+    s.scene_mut().unwrap().set_background(BG);
+    let id = s.add_rect(5.0, 5.0, 20.0, 20.0, RED).unwrap();
+    s.shape_mut(id).unwrap().set_rotation(45.0).unwrap();
+    s.scene_mut().unwrap().set_antialias(Antialias::Fxaa);
+    let frame = last_frame(&mut s, 0.1);
+    assert!(frame.iter().any(|p| *p != BG && *p != RED), "the edge takes in-between colors");
+    assert_eq!(frame[0], BG, "a flat corner of the background is not touched");
+    assert_eq!(frame[15 * 30 + 15], RED, "the inside of the shape is still solid");
+}
+
+#[test]
 fn antialias_is_off_by_default_and_keeps_plain_shapes_exact() {
     let mut s = running(20, 20);
-    assert!(!s.scene().unwrap().antialias());
+    assert_eq!(s.scene().unwrap().antialias(), Antialias::None);
     s.scene_mut().unwrap().set_background(BG);
-    s.scene_mut().unwrap().set_antialias(true);
+    s.scene_mut().unwrap().set_antialias(Antialias::Msaa(8));
     s.add_rect(2.0, 2.0, 10.0, 10.0, RED).unwrap();
     let frame = last_frame(&mut s, 0.1);
     assert!(frame.iter().all(|p| *p == BG || *p == RED), "a plain rect has square edges either way");

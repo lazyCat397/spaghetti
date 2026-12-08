@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::backend::{Backend, Button, Key};
 use crate::picture::Picture;
-use crate::scene::{Align, Drawn, Image, Label, Scene, Shape, ShapeId};
+use crate::scene::{Align, Antialias, Drawn, Image, Label, Scene, Shape, ShapeId};
 use crate::text;
 
 /// the largest `dt` the program gets, in seconds. stops jumps after a pause or a freeze
@@ -374,7 +374,9 @@ impl<B: Backend> Session<B> {
     /// window are cut off
     fn render(&mut self) {
         let Session { scene, pixels, width, height, .. } = self;
-        let smooth = scene.antialias();
+        let offsets = sample_offsets(scene.antialias().samples());
+        // `Antialias.Sharp`: text is set on whole pixels, every pixel fully on or off
+        let crisp = scene.antialias() == Antialias::Sharp;
         pixels.fill(scene.background());
         for drawn in scene.draw_list() {
             match drawn {
@@ -386,12 +388,15 @@ impl<B: Backend> Session<B> {
                             draw_outline(pixels, *width, *height, shape, stroke);
                         }
                     } else {
-                        draw_turned_shape(pixels, *width, *height, shape, smooth);
+                        draw_turned_shape(pixels, *width, *height, shape, &offsets);
                     }
                 }
-                Drawn::Label(label) => draw_label(pixels, *width, *height, label),
+                Drawn::Label(label) => draw_label(pixels, *width, *height, label, crisp),
                 Drawn::Image(image) => draw_image(pixels, *width, *height, image),
             }
+        }
+        if scene.antialias() == Antialias::Fxaa {
+            fxaa(pixels, *width, *height);
         }
     }
 
@@ -512,15 +517,28 @@ fn draw_outline(pixels: &mut [u32], width: usize, height: usize, shape: &Shape, 
     fill_box(pixels, width, height, x + w - stroke, y, stroke, h, c);
 }
 
-/// how many samples per side a pixel gets when the window is antialiased: 4 by 4, so an edge can
-/// be lit at 17 levels of coverage
-const SAMPLES_PER_SIDE: usize = 4;
+/// where the samples of a pixel sit, as offsets from its corner (0 to 1): `count` points taken
+/// row by row from the smallest square grid that holds them. a single sample sits at the center,
+/// so an edge is lit at `count` + 1 levels of coverage
+fn sample_offsets(count: usize) -> Vec<(f64, f64)> {
+    let side = (count as f64).sqrt().ceil() as usize;
+    let mut out = Vec::with_capacity(count);
+    'grid: for row in 0..side {
+        for col in 0..side {
+            if out.len() == count {
+                break 'grid;
+            }
+            out.push(((col as f64 + 0.5) / side as f64, (row as f64 + 0.5) / side as f64));
+        }
+    }
+    out
+}
 
 /// draws a shape that is turned, see-through, without fill or an ellipse. the pixel's samples are
-/// tested against the shape's own geometry: one at the pixel's center when `smooth` is off, a grid
-/// of `SAMPLES_PER_SIDE` squared when it is on. the fill and the outline are each mixed into the
-/// pixel by the share of samples they took, times the shape's alpha
-fn draw_turned_shape(pixels: &mut [u32], width: usize, height: usize, shape: &Shape, smooth: bool) {
+/// tested against the shape's own geometry: `offsets` says where they sit inside the pixel (one at
+/// the center when antialiasing is off). the fill and the outline are each mixed into the pixel by
+/// the share of samples they took, times the shape's alpha
+fn draw_turned_shape(pixels: &mut [u32], width: usize, height: usize, shape: &Shape, offsets: &[(f64, f64)]) {
     if shape.alpha() == 0.0 {
         return;
     }
@@ -531,8 +549,7 @@ fn draw_turned_shape(pixels: &mut [u32], width: usize, height: usize, shape: &Sh
     let y1 = bottom.ceil().clamp(0.0, height as f64) as usize;
     let turn = shape.turn();
     let stroke = shape.stroke().round();
-    let side = if smooth { SAMPLES_PER_SIDE } else { 1 };
-    let total = (side * side) as f64;
+    let total = offsets.len() as f64;
     for py in y0..y1 {
         for px in x0..x1 {
             // every sample of this pixel lies within `REACH` of its center, so a center far outside
@@ -545,26 +562,23 @@ fn draw_turned_shape(pixels: &mut [u32], width: usize, height: usize, shape: &Sh
             // and when they all lie well inside the shape's fill, the pixel is the fill at full coverage
             if shape.covers_within(center, stroke, REACH) {
                 if shape.fill() {
-                    let alpha = shape.alpha() * total / total;
+                    let alpha = shape.alpha();
                     blend(pixels, width, height, px as i64, py as i64, shape.color(), coverage_byte(alpha));
                 }
                 continue;
             }
             let (mut fill_hits, mut line_hits) = (0usize, 0usize);
-            for sy in 0..side {
-                for sx in 0..side {
-                    let (ox, oy) = ((sx as f64 + 0.5) / side as f64, (sy as f64 + 0.5) / side as f64);
-                    let local = shape.to_local(turn, px as f64 + ox, py as f64 + oy);
-                    if !shape.covers(local, 0.0) {
-                        continue;
+            for &(ox, oy) in offsets {
+                let local = shape.to_local(turn, px as f64 + ox, py as f64 + oy);
+                if !shape.covers(local, 0.0) {
+                    continue;
+                }
+                if shape.covers(local, stroke) {
+                    if shape.fill() {
+                        fill_hits += 1;
                     }
-                    if shape.covers(local, stroke) {
-                        if shape.fill() {
-                            fill_hits += 1;
-                        }
-                    } else {
-                        line_hits += 1;
-                    }
+                } else {
+                    line_hits += 1;
                 }
             }
             if fill_hits > 0 {
@@ -577,6 +591,49 @@ fn draw_turned_shape(pixels: &mut [u32], width: usize, height: usize, shape: &Sh
             }
         }
     }
+}
+
+/// the luma (brightness, 0 to 255) of a `0x00RRGGBB` pixel
+fn luma(c: u32) -> f32 {
+    let (r, g, b) = ((c >> 16 & 255) as f32, (c >> 8 & 255) as f32, (c & 255) as f32);
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
+/// a simplified FXAA: a pass over the whole frame, after everything is drawn, that finds the
+/// pixels on a contrast edge and mixes each with the average of its two neighbors across the edge.
+/// it blurs text and shapes alike, and it skips the flat areas, which stay exact. not the full
+/// FXAA 3.11 (no sub-pixel term, no end-of-edge search)
+fn fxaa(pixels: &mut [u32], width: usize, height: usize) {
+    /// the least luma spread around a pixel that counts as an edge
+    const EDGE_THRESHOLD: f32 = 16.0;
+    if width < 3 || height < 3 {
+        return;
+    }
+    let src = pixels.to_vec();
+    let at = |x: usize, y: usize| src[y * width + x];
+    for y in 1..height - 1 {
+        for x in 1..width - 1 {
+            let center = at(x, y);
+            let (n, s, w, e) = (at(x, y - 1), at(x, y + 1), at(x - 1, y), at(x + 1, y));
+            let lumas = [luma(center), luma(n), luma(s), luma(w), luma(e)];
+            let spread = lumas.iter().copied().fold(f32::MIN, f32::max) - lumas.iter().copied().fold(f32::MAX, f32::min);
+            if spread < EDGE_THRESHOLD {
+                continue;
+            }
+            // the edge runs across the larger gradient: a vertical edge (a big left-right change)
+            // is mixed left and right, a horizontal one up and down
+            let gradient_x = (luma(w) - luma(e)).abs();
+            let gradient_y = (luma(n) - luma(s)).abs();
+            let (a, b) = if gradient_x >= gradient_y { (w, e) } else { (n, s) };
+            pixels[y * width + x] = mix_half(center, mix_half(a, b));
+        }
+    }
+}
+
+/// the channel-by-channel midpoint of two `0x00RRGGBB` pixels
+fn mix_half(p: u32, q: u32) -> u32 {
+    let channel = |shift: u32| ((p >> shift & 255) + (q >> shift & 255)) / 2;
+    (channel(16) << 16) | (channel(8) << 8) | channel(0)
 }
 
 /// how far (in pixels) a sample may lie from its pixel's center: half a pixel diagonally is about
@@ -615,24 +672,24 @@ fn draw_image(pixels: &mut [u32], width: usize, height: usize, image: &Image) {
 
 /// draws a label. when it has a stroke, the outline is drawn first, from every offset inside the
 /// stroke's radius, and the text is drawn over it, so the outline never covers the text itself
-fn draw_label(pixels: &mut [u32], width: usize, height: usize, label: &Label) {
+fn draw_label(pixels: &mut [u32], width: usize, height: usize, label: &Label, crisp: bool) {
     let stroke = label.stroke();
     if stroke > 0.0 {
         let reach = stroke.ceil() as i64;
         for dy in -reach..=reach {
             for dx in -reach..=reach {
                 if (dx * dx + dy * dy) as f64 <= stroke * stroke {
-                    draw_text(pixels, width, height, label, dx as f64, dy as f64, Some(label.stroke_color()));
+                    draw_text(pixels, width, height, label, dx as f64, dy as f64, Some(label.stroke_color()), crisp);
                 }
             }
         }
     }
-    draw_text(pixels, width, height, label, 0.0, 0.0, None);
+    draw_text(pixels, width, height, label, 0.0, 0.0, None, crisp);
 }
 
 /// draws the lines of a label shifted by (`shift_x`, `shift_y`). `paint` replaces every color of
 /// the text (the outline uses it); `None` keeps the colors of the text and its tags
-fn draw_text(pixels: &mut [u32], width: usize, height: usize, label: &Label, shift_x: f64, shift_y: f64, paint: Option<u32>) {
+fn draw_text(pixels: &mut [u32], width: usize, height: usize, label: &Label, shift_x: f64, shift_y: f64, paint: Option<u32>, crisp: bool) {
     let size = label.text_size();
     let font = label.font().clone();
     // the text was checked when it was set, so it parses
@@ -659,12 +716,18 @@ fn draw_text(pixels: &mut [u32], width: usize, height: usize, label: &Label, shi
             let x0 = label.x() + shift_x + offset + pen;
             match text::coverage(&font, styled.c, size) {
                 Some(glyph) => {
-                    let gx = x0 + glyph.left;
-                    let gy = top + baseline + glyph.top;
+                    // crisp: the glyph starts on a whole pixel, so its stems do not straddle two
+                    let (gx, gy) = if crisp {
+                        ((x0 + glyph.left).round(), (top + baseline + glyph.top).round())
+                    } else {
+                        (x0 + glyph.left, top + baseline + glyph.top)
+                    };
                     for row in 0..glyph.height {
                         let py = gy + row as f64;
                         for col in 0..glyph.width {
-                            let alpha = glyph.pixels[row * glyph.width + col];
+                            let raw = glyph.pixels[row * glyph.width + col];
+                            // crisp: a pixel is either ink or not, at half coverage or more it is ink
+                            let alpha = if crisp { if raw >= 128 { 255 } else { 0 } } else { raw };
                             if alpha > 0 {
                                 let px = gx + col as f64 + (base_y - py) * slant;
                                 blend(pixels, width, height, px.round() as i64, py.round() as i64, color, alpha);

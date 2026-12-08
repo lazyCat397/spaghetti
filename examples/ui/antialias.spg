@@ -1,11 +1,14 @@
 // `win.antialias` smooths the edges of the turned and see-through shapes.
-// off (the default) they are stepped, which is faster.
-// press Space to switch it and see the star and the ring change.
+// `Antialias.None` (the default) leaves them stepped, which is the faster way.
+// press Space to go through the modes: from the crisp `Sharp` to the smoothest `SSAA(4)`.
 attach #ui
 
 let win = ui.window("antialias", 420, 240)
 win.background = ui.hex("#14171f")
-win.antialias = true
+
+let modes = [Antialias.None, Antialias.Sharp, Antialias.FXAA, Antialias.MSAA(2), Antialias.MSAA(4), Antialias.MSAA(8), Antialias.SSAA(2), Antialias.SSAA(4)]
+let at = 0
+win.antialias = modes[at]
 
 // a five-pointed star, turning around its centre
 let star = win.polygon([
@@ -30,8 +33,8 @@ bar.rotation = -12.0
 let disc = win.ellipse(20.0, 170.0, 40.0, 40.0, ui.hex("#b388ff"))
 disc.alpha = 0.6
 
-win.label(10.0, 10.0, "space: antialias on/off", ui.hex("#ffffff"), 14)
-let state = win.label(10.0, 30.0, "antialias: on", ui.hex("#33ff99"), 14)
+win.label(10.0, 10.0, "space: next antialias mode", ui.hex("#ffffff"), 14)
+let state = win.label(10.0, 30.0, "antialias: ${modes[at]}", ui.hex("#33ff99"), 14)
 
 while (true) {
     let dt = win.nextFrame()
@@ -42,11 +45,8 @@ while (true) {
     bar.rotation = bar.rotation + 60.0 * dt
 
     if (win.wasPressed(Key.Space)) {
-        win.antialias = !win.antialias
-        if (win.antialias) {
-            state.text = "antialias: on"
-        } else {
-            state.text = "antialias: off"
-        }
+        at = (at + 1) % modes.len()
+        win.antialias = modes[at]
+        state.text = "antialias: ${modes[at]}"
     }
 }

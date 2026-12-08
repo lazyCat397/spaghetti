@@ -183,6 +183,28 @@ pub fn enum_value_by_name(enum_name: &str, variant: &str) -> Option<Value> {
     })
 }
 
+/// the enum's name and the variant's name, from the indexes a `Value::Data` keeps
+pub fn enum_and_variant_names(def: u32, variant: u32) -> (String, String) {
+    ENUM_DEFS.with(|defs| {
+        let defs = defs.borrow();
+        match defs.get(def as usize) {
+            Some(e) => (e.name.clone(), e.variants.get(variant as usize).cloned().unwrap_or_default()),
+            None => (String::new(), String::new()),
+        }
+    })
+}
+
+/// an enum value with fields, built from its names. the enum and the variant must exist in the
+/// running program; the fields are the caller's to get right (a library builds its own)
+pub fn enum_data_by_name(enum_name: &str, variant: &str, fields: Vec<Value>) -> Option<Value> {
+    ENUM_DEFS.with(|defs| {
+        let defs = defs.borrow();
+        let index = defs.iter().position(|d| d.name == enum_name)?;
+        let variant_index = defs[index].variants.iter().position(|v| v == variant)?;
+        Some(Value::Data(Rc::new(EnumData { def: index as u32, variant: variant_index as u32, fields })))
+    })
+}
+
 /// an enum value of a variant WITH fields (`Shape.Circle(2.0)`). immutable: the fields are set
 /// when it is built and never written, so sharing it (an `Rc` clone) is always safe, and a
 /// `const` needs no copy. enums without fields never use this: they stay `Value::Enum`.

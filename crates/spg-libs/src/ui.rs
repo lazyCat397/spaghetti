@@ -32,7 +32,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use ui_core::{color, Backend, Key, Picture, Session, Shape};
+use ui_core::{color, Antialias, Backend, Key, Picture, Session, Shape};
 
 use crate::{CallCtx, Kind, LibError, LibValue, NativeField, NativeFn, NativeModule, NativeObject};
 
@@ -45,13 +45,16 @@ const MOUSE_ENUM: &str = "enum Mouse { Left, Right, Middle }";
 
 const ALIGN_ENUM: &str = "enum Align { Left, Center, Right }";
 
+/// `win.antialias`: the smoothing mode. MSAA takes 2, 4 or 8 samples; SSAA takes 1 to 8 per side
+const ANTIALIAS_ENUM: &str = "enum Antialias { None, Sharp, FXAA, MSAA(int), SSAA(int) }";
+
 const KEY_ENUM: &str = "enum Key { A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z, Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, Left, Right, Up, Down, Space, Enter, Escape, Tab, Backspace, Delete, Home, End, LeftShift, RightShift, LeftCtrl, RightCtrl, LeftAlt, RightAlt }";
 
 pub static MODULE: NativeModule = NativeModule {
     kind: Kind::Attach,
     name: "ui",
     doc: "a window with a scene of rectangles, and the keyboard (attach #ui)",
-    structs: &["struct Window {\n    id: int\n}\n", "struct Shape {\n    id: int,\n    win: int\n}\n", "struct Label {\n    id: int,\n    win: int\n}\n", "struct Image {\n    id: int,\n    win: int\n}\n", KEY_ENUM, MOUSE_ENUM, ALIGN_ENUM],
+    structs: &["struct Window {\n    id: int\n}\n", "struct Shape {\n    id: int,\n    win: int\n}\n", "struct Label {\n    id: int,\n    win: int\n}\n", "struct Image {\n    id: int,\n    win: int\n}\n", KEY_ENUM, MOUSE_ENUM, ALIGN_ENUM, ANTIALIAS_ENUM],
     objects: &[
         NativeObject {
             name: "Window",
@@ -222,8 +225,8 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "_getMouseInside", sig: "(Window) -> bool", doc: "internal: win.mouseInside", call: get_mouse_inside },
         NativeFn { name: "_getBackground", sig: "(Window) -> int", doc: "internal: win.background", call: get_background },
         NativeFn { name: "_setBackground", sig: "(Window, int) -> void", doc: "internal: win.background = color", call: set_background },
-        NativeFn { name: "_getAntialias", sig: "(Window) -> bool", doc: "internal: win.antialias", call: get_antialias },
-        NativeFn { name: "_setAntialias", sig: "(Window, bool) -> void", doc: "internal: win.antialias = value", call: set_antialias },
+        NativeFn { name: "_getAntialias", sig: "(Window) -> Antialias", doc: "internal: win.antialias", call: get_antialias },
+        NativeFn { name: "_setAntialias", sig: "(Window, Antialias) -> void", doc: "internal: win.antialias = value", call: set_antialias },
         NativeFn { name: "_getWidth", sig: "(Window) -> int", doc: "internal: win.width", call: get_width },
         NativeFn { name: "_getHeight", sig: "(Window) -> int", doc: "internal: win.height", call: get_height },
         NativeFn { name: "_getX", sig: "(Shape) -> float", doc: "internal: shape.x", call: get_x },
@@ -1023,24 +1026,73 @@ fn set_background(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError
     Ok(LibValue::Void)
 }
 
-/// `win.antialias`: whether the turned and see-through shapes are drawn smooth. off by default:
-/// the shapes are stepped, and that is the faster way
+/// `win.antialias`: how the turned and see-through shapes are smoothed. `Antialias.None` by
+/// default: the shapes are stepped, and that is the faster way
 fn get_antialias(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     const F: &str = "Window.antialias";
     let id = window_id(F, &args)?;
-    let value = with_window(F, id, |w| Ok(w.scene()?.antialias()))?;
-    Ok(LibValue::Bool(value))
+    let mode = with_window(F, id, |w| Ok(w.scene()?.antialias()))?;
+    Ok(antialias_value(mode))
 }
 
 fn set_antialias(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     const F: &str = "Window.antialias";
     let id = window_id(F, &args)?;
-    let value = boolean(F, &args, 1)?;
+    let value = antialias_arg(F, &args)?;
     with_window(F, id, |w| {
         w.scene_mut()?.set_antialias(value);
         Ok(())
     })?;
     Ok(LibValue::Void)
+}
+
+/// an `Antialias` value for the program: the unit variants by name, the ones with a count as
+/// `MSAA(n)` and `SSAA(n)`
+fn antialias_value(mode: Antialias) -> LibValue {
+    let unit = |name: &str| LibValue::Variant("Antialias".to_string(), name.to_string());
+    let counted = |name: &str, n: u8| LibValue::Data {
+        enum_name: "Antialias".to_string(),
+        variant: name.to_string(),
+        fields: vec![LibValue::Int(n as i64)],
+        text: format!("{name}({n})"),
+    };
+    match mode {
+        Antialias::None => unit("None"),
+        Antialias::Sharp => unit("Sharp"),
+        Antialias::Fxaa => unit("FXAA"),
+        Antialias::Msaa(n) => counted("MSAA", n),
+        Antialias::Ssaa(n) => counted("SSAA", n),
+    }
+}
+
+/// the `Antialias` the program passed as argument `2`. a count out of range is an error here,
+/// so the mode the window holds is always one it can draw
+fn antialias_arg(function: &'static str, args: &[LibValue]) -> Result<Antialias, LibError> {
+    const EXPECTED: &str = "argument 2 must be an Antialias, like Antialias.MSAA(4)";
+    let (name, fields): (&str, &[LibValue]) = match args.get(1) {
+        Some(LibValue::Enum(name)) => (name.as_str(), &[]),
+        Some(LibValue::Variant(enum_name, variant)) if enum_name == "Antialias" => (variant.as_str(), &[]),
+        Some(LibValue::Data { enum_name, variant, fields, .. }) if enum_name == "Antialias" => (variant.as_str(), fields.as_slice()),
+        _ => return Err(LibError::new(function, EXPECTED)),
+    };
+    let count = || match fields {
+        [LibValue::Int(n)] => Ok(*n),
+        _ => Err(LibError::new(function, EXPECTED)),
+    };
+    Ok(match name {
+        "None" => Antialias::None,
+        "Sharp" => Antialias::Sharp,
+        "FXAA" => Antialias::Fxaa,
+        "MSAA" => match count()? {
+            n @ (2 | 4 | 8) => Antialias::Msaa(n as u8),
+            _ => return Err(LibError::new(function, "MSAA takes 2, 4 or 8 samples, like Antialias.MSAA(4)")),
+        },
+        "SSAA" => match count()? {
+            n @ 1..=8 => Antialias::Ssaa(n as u8),
+            _ => return Err(LibError::new(function, "SSAA takes from 1 to 8 samples per side, like Antialias.SSAA(4)")),
+        },
+        _ => return Err(LibError::new(function, EXPECTED)),
+    })
 }
 
 fn get_width(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
@@ -1813,10 +1865,34 @@ mod tests {
     }
 
     #[test]
-    fn antialias_is_off_by_default_and_can_be_set() {
+    fn antialias_is_none_by_default_and_every_mode_reads_back() {
         let win = open("aa", 8, 8);
-        assert_eq!(get_antialias(&ctx(), vec![win.clone()]).unwrap(), LibValue::Bool(false));
-        set_antialias(&ctx(), vec![win.clone(), LibValue::Bool(true)]).unwrap();
-        assert_eq!(get_antialias(&ctx(), vec![win]).unwrap(), LibValue::Bool(true));
+        let unit = |name: &str| LibValue::Variant("Antialias".to_string(), name.to_string());
+        assert_eq!(get_antialias(&ctx(), vec![win.clone()]).unwrap(), unit("None"));
+        set_antialias(&ctx(), vec![win.clone(), unit("FXAA")]).unwrap();
+        assert_eq!(get_antialias(&ctx(), vec![win.clone()]).unwrap(), unit("FXAA"));
+        let msaa = LibValue::Data {
+            enum_name: "Antialias".to_string(),
+            variant: "MSAA".to_string(),
+            fields: vec![LibValue::Int(4)],
+            text: "MSAA(4)".to_string(),
+        };
+        set_antialias(&ctx(), vec![win.clone(), msaa.clone()]).unwrap();
+        assert_eq!(get_antialias(&ctx(), vec![win]).unwrap(), msaa);
+    }
+
+    #[test]
+    fn antialias_counts_are_checked() {
+        let data = |name: &str, n: i64| LibValue::Data {
+            enum_name: "Antialias".to_string(),
+            variant: name.to_string(),
+            fields: vec![LibValue::Int(n)],
+            text: String::new(),
+        };
+        assert_eq!(antialias_arg("t", &[LibValue::Void, data("MSAA", 8)]).unwrap(), Antialias::Msaa(8));
+        assert_eq!(antialias_arg("t", &[LibValue::Void, data("SSAA", 1)]).unwrap(), Antialias::Ssaa(1));
+        assert!(antialias_arg("t", &[LibValue::Void, data("MSAA", 3)]).is_err(), "MSAA takes 2, 4 or 8");
+        assert!(antialias_arg("t", &[LibValue::Void, data("SSAA", 9)]).is_err(), "SSAA takes 1 to 8");
+        assert!(antialias_arg("t", &[LibValue::Void, LibValue::Bool(true)]).is_err(), "a bool is not an Antialias");
     }
 }

@@ -73,7 +73,7 @@ let digital = win.label(92.0, 222.0, "00:00:00", ui.hex("#E8E5DC"), 22)
 // ---- Real time ----
 let utcOffset = utcOffsetMinutes()
 
-win.antialias = true
+win.antialias = Antialias.SSAA(4)
 
 while (true) {
     let dt = win.nextFrame()

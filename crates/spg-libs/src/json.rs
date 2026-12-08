@@ -501,6 +501,7 @@ fn from_value(v: &LibValue, depth: usize) -> Result<Json, String> {
     Ok(match v {
         LibValue::Handler(_) => return Err("a function has no JSON form".to_string()),
         LibValue::Variant(enum_name, variant) => return Err(format!("{enum_name}.{variant} has no JSON form")),
+        LibValue::Data { text, .. } => Json::Str(text.to_string()),
         LibValue::Opaque("fn") => return Err("a function has no JSON form".to_string()),
         LibValue::Opaque("task") => return Err("a task has no JSON form (call .wait() first)".to_string()),
         LibValue::Opaque(_) => return Err("the value is nested too deeply (does it contain itself?)".to_string()),
@@ -532,6 +533,7 @@ fn from_value(v: &LibValue, depth: usize) -> Result<Json, String> {
                     LibValue::Bool(b) => b.to_string(),
                     LibValue::Float(x) => x.to_string(),
                     LibValue::Enum(text) => text.to_string(),
+                    LibValue::Data { text, .. } => text.to_string(),
                     _ => return Err("a map key has no JSON form".to_string()),
                 };
                 entries.push((key, from_value(val, depth + 1)?));

@@ -83,7 +83,16 @@ fn to_lib(value: Value, depth: usize) -> LibValue {
                 fields: def.field_names.iter().zip(values.iter()).map(|(n, v)| (n.to_string(), to_lib(v.clone(), depth + 1))).collect(),
             }
         }
-        Value::Enum(..) | Value::Data(_) => LibValue::Enum(value.to_string()),
+        Value::Enum(..) => LibValue::Enum(value.to_string()),
+        Value::Data(d) => {
+            let (enum_name, variant) = crate::value::enum_and_variant_names(d.def, d.variant);
+            LibValue::Data {
+                enum_name,
+                variant,
+                fields: d.fields.iter().map(|f| to_lib(f.clone(), depth + 1)).collect(),
+                text: Value::Data(d.clone()).to_string(),
+            }
+        }
         Value::Func(_) => LibValue::Opaque("fn"),
         // a cell is never seen by user code: its contents are what a value means
         Value::Cell(cell) => to_lib(cell.borrow().clone(), depth),
@@ -205,6 +214,15 @@ fn from_lib(program: &Program, value: LibValue, function: &'static str) -> Resul
         LibValue::Variant(enum_name, variant) => crate::value::enum_value_by_name(&enum_name, &variant).ok_or_else(|| {
             RuntimeError::Process { function, reason: format!("internal: the program has no {enum_name}.{variant}") }
         })?,
+        LibValue::Data { enum_name, variant, fields, .. } => {
+            let mut values = Vec::with_capacity(fields.len());
+            for field in fields {
+                values.push(from_lib(program, field, function)?);
+            }
+            crate::value::enum_data_by_name(&enum_name, &variant, values).ok_or_else(|| {
+                RuntimeError::Process { function, reason: format!("internal: the program has no {enum_name}.{variant}") }
+            })?
+        }
         LibValue::Enum(_) | LibValue::Opaque(_) | LibValue::Handler(_) => {
             return Err(RuntimeError::Process { function, reason: "a library can not hand back this kind of value".to_string() })
         }

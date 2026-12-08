@@ -97,7 +97,24 @@ Call `shape.kill()` to remove a shape from the window.
 
 ## Antialiasing
 
-Turned, transparent and outlined shapes can look jagged. Set `win.antialias = true` to smooth their edges. It costs some speed, so it is off by default. Shapes that are not turned, transparent or outlined always look sharp, and they are not affected.
+Turned, transparent and outlined shapes can look jagged. Set `win.antialias` to one of the `Antialias` values to smooth their edges. It costs some speed, so the default is `Antialias.None`. Shapes that are not turned, transparent or outlined always look sharp, and they are not affected.
+
+```javascript
+attach #ui
+
+let win = ui.window("antialias", 420, 240)
+win.antialias = Antialias.SSAA(4)
+```
+
+| Value | What it does |
+|---|---|
+| `Antialias.None` | no smoothing; the default, the fastest |
+| `Antialias.MSAA(n)` | `n` samples per pixel; `n` is 2, 4 or 8 |
+| `Antialias.SSAA(n)` | `n` by `n` samples per pixel; `n` is from 1 to 8 |
+| `Antialias.Sharp` | as crisp as possible: text sits on whole pixels with no blended edges, and turned shapes stay stepped |
+| `Antialias.FXAA` | a post pass over the whole frame that softens every contrast edge, text included (a simplified FXAA) |
+
+The more samples, the smoother the edges and the slower the frames. `Antialias.SSAA(4)` takes 16 samples per pixel.
 
 ## Text
 
