@@ -16,10 +16,10 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &[],
     objects: &[],
     functions: &[
-        NativeFn { name: "expect", sig: "(int, int) -> void", doc: EXPECT_DOC, call: expect },
-        NativeFn { name: "expect", sig: "(float, float) -> void", doc: EXPECT_DOC, call: expect },
-        NativeFn { name: "expect", sig: "(bool, bool) -> void", doc: EXPECT_DOC, call: expect },
-        NativeFn { name: "expect", sig: "(string, string) -> void", doc: EXPECT_DOC, call: expect },
+        NativeFn { name: "expect", sig: "(actual: int, expected: int) -> void", doc: EXPECT_DOC, call: expect },
+        NativeFn { name: "expect", sig: "(actual: float, expected: float) -> void", doc: EXPECT_DOC, call: expect },
+        NativeFn { name: "expect", sig: "(actual: bool, expected: bool) -> void", doc: EXPECT_DOC, call: expect },
+        NativeFn { name: "expect", sig: "(actual: string, expected: string) -> void", doc: EXPECT_DOC, call: expect },
     ],
 };
 

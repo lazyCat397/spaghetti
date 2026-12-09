@@ -124,6 +124,13 @@ fn execute(function: &'static str, program: &str, args: Vec<String>, opts: Optio
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(dir) = &opts.dir {
+        // checked here, so the message names the folder: spawn alone reports "no such program"
+        if !Path::new(dir).exists() {
+            return Err(LibError::new(function, format!("the folder '{}' does not exist", dir)));
+        }
+        if !Path::new(dir).is_dir() {
+            return Err(LibError::new(function, format!("'{}' is not a folder", dir)));
+        }
         cmd.current_dir(dir);
     }
     for (name, value) in &opts.env {
@@ -321,6 +328,18 @@ mod tests {
         assert_eq!(field(&r, "success"), LibValue::Bool(false));
         assert_eq!(field(&r, "output"), s("ola\n"));
         assert_eq!(field(&r, "error"), s("erro\n"));
+    }
+
+    #[test]
+    fn a_missing_or_file_dir_is_named_in_the_error() {
+        let missing = with_opts(sh("exit 0"), &[("dir", "/no/such/folder/for/spg")]);
+        let e = call(run_with, missing).unwrap_err();
+        assert!(e.reason.contains("the folder '/no/such/folder/for/spg' does not exist"), "{}", e.reason);
+
+        let file = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        let not_dir = with_opts(sh("exit 0"), &[("dir", file.as_str())]);
+        let e = call(run_with, not_dir).unwrap_err();
+        assert!(e.reason.contains("is not a folder"), "{}", e.reason);
     }
 
     #[test]

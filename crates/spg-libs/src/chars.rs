@@ -52,7 +52,7 @@ fn from(_: &CallCtx, a: Vec<LibValue>) -> Result<LibValue, LibError> {
         .ok()
         .and_then(char::from_u32)
         .map(|c| LibValue::Str(c.to_string()))
-        .ok_or_else(|| LibError::new("@char.from", format!("{} is not a character code", n)))
+        .ok_or_else(|| LibError::new("@char.fromCode", format!("{} is not a character code", n)))
 }
 
 fn is_digit(_: &CallCtx, a: Vec<LibValue>) -> Result<LibValue, LibError> {

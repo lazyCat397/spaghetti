@@ -26,7 +26,7 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "read", sig: "(connection: int, bytes: int) -> string", doc: "read up to n bytes as text. the empty text means the other side has closed", call: read },
         NativeFn { name: "setTimeout", sig: "(connection: int, milliseconds: int) -> void", doc: "how many milliseconds reads and writes may wait before they fail", call: set_timeout },
         NativeFn { name: "peer", sig: "(connection: int) -> string", doc: "the address of the other side of a connection", call: peer },
-        NativeFn { name: "close", sig: "(connection: int) -> void", doc: "close a connection or a listener", call: close },
+        NativeFn { name: "close", sig: "(number: int) -> void", doc: "close a connection or a listener", call: close },
     ],
 };
 

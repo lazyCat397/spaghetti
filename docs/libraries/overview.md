@@ -23,23 +23,24 @@ attach "./mathlib.spg"
 |---|---|
 | `ui` | Windows, shapes, text, images and keyboard and mouse input. See [ui.md](ui.md). |
 | `ps` | Running PowerShell commands and scripts. See the section below. |
-| `http` | Making web requests. |
-| `terminal` | Asking questions in the terminal, drawing boxes and rules. |
-| `regex` | Regular expressions. |
+| `http` | Making web requests. See [http.md](http.md). |
+| `terminal` | Asking questions in the terminal, drawing boxes and rules. See [terminal.md](terminal.md). |
+| `regex` | Regular expressions. See [regex.md](regex.md). |
 | `crypto` | Hashes, HMAC, encodings, random values and password encryption. See the section below. |
-| `csv` | Reading and writing CSV files. |
-| `toml` | Reading TOML files. Read only, for now. |
-| `json5` | Reading JSON5 files. Read only, for now. |
-| `sqlite` | Working with SQLite databases. |
-| `socket` | Network sockets. |
+| `csv` | Reading and writing CSV text. See [csv.md](csv.md). |
+| `toml` | Reading TOML files. Read only, for now. See [toml.md](toml.md). |
+| `json5` | Reading JSON5 files. Read only, for now. See [json5.md](json5.md). |
+| `sqlite` | Working with SQLite databases. See [sqlite.md](sqlite.md). |
+| `net` | Network sockets. See [net.md](net.md). |
 | `cmd` | Running other programs and checking they exist. See the section below. |
-| `test` | Writing tests. It prints a report with the file and line of each failure, and exits with code `1` when a test fails. |
+| `test` | Writing tests. It prints a report with the file and line of each failure, and exits with code `1` when a test fails. See [test.md](test.md). |
+| `cmp` | Comparing numbers and text with a tolerance. See [cmp.md](cmp.md). |
 
 The names of the functions in each library are listed in the editor. Type the library name followed by a dot, and the autocomplete shows what it offers.
 
 ## `ps`: PowerShell
 
-The `ps` library runs PowerShell from a program. It needs PowerShell on the computer. It uses `pwsh` when it is available, and falls back to `powershell.exe`.
+The `ps` library runs PowerShell commands and `.ps1` files. The full reference, with the result fields, the timeout rules and the errors, is in [ps.md](ps.md).
 
 ```typescript
 attach #ps
@@ -48,19 +49,12 @@ let result = ps.run("Get-Date -Format yyyy")
 
 if (result.success) {
     print("year: " + result.output)
-} else {
-    print("failed with code " + @into.string(result.code))
 }
 ```
 
-- `ps.run(command)` runs a command and returns a `PsResult` with `success`, `code`, `output` and `error`.
-- `ps.runFile(path)` runs a `.ps1` file. The path is relative to the `.spg` file that calls it.
-- `ps.version()` returns the version of PowerShell that was found.
-- `ps.isAvailable()` checks that PowerShell answers, not only that it is installed.
+If PowerShell is missing, `ps.run`, `ps.runFile` and `ps.version` throw, and `ps.isAvailable()` returns `false`. A command that runs but fails is not an error: it returns `success: false`.
 
-If PowerShell is missing or broken, the call is a `throw`. A command that runs but fails is not an error. It returns `success: false`, and you read the details in `code` and `error`.
-
-`run` takes its own timeout, so a long command does not depend on the program's `#> timeout`.
+`ps.run` and `ps.runFile` have their own timeout, in seconds, so they do not depend on the program's `#> timeout`. Their timeout does not throw: it returns `success: false` with `code: -1`. See [ps.md](ps.md#when-the-timeout-runs-out).
 
 ### Safe mode
 
@@ -87,7 +81,7 @@ The flag can only tighten the rules. A file cannot switch it off with its own he
 
 ## `cmd`: running programs
 
-The `cmd` library starts another program and waits for it. The program is started directly, with the arguments you give, and no shell reads them. So an argument cannot run anything you did not mean to pass.
+The `cmd` library runs other programs and reads back their output and their exit code. The full reference, with every option and the errors it can throw, is in [cmd.md](cmd.md).
 
 ```typescript
 attach #cmd
@@ -96,25 +90,10 @@ let result = cmd.run("git", ["status"])
 
 if (result.success) {
     print(result.output)
-} else {
-    print("failed with code " + @into.string(result.code) + ": " + result.error)
 }
 ```
 
-- `cmd.run(program, args)` runs the program and returns a `CmdResult` with `success`, `code`, `output` and `error`. `success` is true only when the code is `0`. A code of `-1` means the program was stopped by a signal.
-- `cmd.run(program, args, ms)` does the same, but gives up after `ms` milliseconds and throws.
-- `cmd.runWith(program, args, options)` takes a map of options:
-  - `"dir"`: the folder to run in.
-  - `"input"`: text given to the program as its input.
-  - `"timeout"`: the timeout in milliseconds, as text, like `"3000"`.
-  - `"env.NAME"`: a variable to set for the program, like `"env.LANG": "C"`.
-
-  An unknown key is an error, so a typo does not pass silently.
-- `cmd.exists(name)` checks that a program is there to run. It looks in `PATH`, and on Windows it also tries the usual extensions. A name with a folder in it is checked as a path.
-
-A program that cannot be started, such as one that does not exist, throws. A program that runs and fails returns `success: false`.
-
-Under safe mode, every `cmd.run` and `cmd.runWith` is off. See the safe mode section above.
+Under [safe mode](#safe-mode), `cmd.run` and `cmd.runWith` are off. `cmd.exists` keeps working.
 
 ## `crypto`: hashes, encodings and encryption
 

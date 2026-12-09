@@ -937,6 +937,9 @@ raw=$(timeout 30 "$SPG" ok/cmd_flag.spg </dev/null 2>&1); code=$?
 if [ "$code" = 0 ] && [ "$raw" = "cmd.run: could not start 'programa-que-nao-existe-xyz': no such program" ]; then pass=$((pass+1)); tick; else
     fail=$((fail+1)); tick; say "FAIL ok/cmd_flag.spg without the flag (exit=$code)"; echo "  got: $raw"; fi
 ok crypto_basic.spg "$(printf '%s\n' ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8 Pz8- segredo false 'crypto.decrypt: wrong password, or the text was changed')"
+ok crypto_hmac_named.spg '8b5f48702995c1598c573db1e21866a9b825d4a794d169d7060a03605796360b\n8b5f48702995c1598c573db1e21866a9b825d4a794d169d7060a03605796360b\ntrue'
+ok csv_test_named.spg 'Bo\n2\nname,age\nAna,30\nBo,25\n\nx,y\n1,2\n\ndone\ntest: 2 passed, 0 failed'
+ok net_close_named.spg 'hi\nclosed'
 ok json_typed.spg "spg 3 1.5\ntrue 3.0\n7 fallback 5\n@json.getInt: the value at 'name' is a string, not an integer"
 ok map_set.spg "[ana: 31, bia: 25] 2\ncannot modify a const value (it is read-only); use .copy() to change a copy"
 err map_set_type.spg "@map.set' argument #3 expects int, got string"

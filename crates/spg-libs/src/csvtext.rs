@@ -12,10 +12,10 @@ pub static MODULE: NativeModule = NativeModule {
     structs: &[],
     objects: &[],
     functions: &[
-        NativeFn { name: "parse", sig: "(string) -> array<map<string, string>>", doc: "the rows of a CSV text, one map per row, keyed by the first line's column names", call: parse },
-        NativeFn { name: "rows", sig: "(string) -> array<array<string>>", doc: "the rows of a CSV text as plain lists of fields (the first line included)", call: rows },
-        NativeFn { name: "stringify", sig: "(array<map<string, string>>) -> string", doc: "CSV text from maps. the columns are the keys of the first map", call: stringify },
-        NativeFn { name: "stringifyRows", sig: "(array<array<string>>) -> string", doc: "CSV text from lists of fields, one line per list", call: stringify_rows },
+        NativeFn { name: "parse", sig: "(text: string) -> array<map<string, string>>", doc: "the rows of a CSV text, one map per row, keyed by the first line's column names", call: parse },
+        NativeFn { name: "rows", sig: "(text: string) -> array<array<string>>", doc: "the rows of a CSV text as plain lists of fields (the first line included)", call: rows },
+        NativeFn { name: "stringify", sig: "(rows: array<map<string, string>>) -> string", doc: "CSV text from maps. the columns are the keys of the first map", call: stringify },
+        NativeFn { name: "stringifyRows", sig: "(rows: array<array<string>>) -> string", doc: "CSV text from lists of fields, one line per list", call: stringify_rows },
     ],
 };
 

@@ -61,23 +61,17 @@ fn run_script(ctx: &CallCtx, args: Vec<LibValue>, file: bool) -> Result<LibValue
         ));
     }
     let (mode, arg) = if file {
-        let path = std::path::Path::new(&text);
-        let escapes = path.components().any(|c| {
-            matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
-        });
-        if safe_party() && escapes {
-            return Err(LibError::new(
-                function,
-                "blocked by safe-party: runFile only takes a .ps1 inside the script's folder (no absolute paths, no ..)",
-            ));
+        if safe_party() {
+            if let Some(reason) = unsafe_script_path(&text) {
+                return Err(LibError::new(function, format!("blocked by safe-party: {}", reason)));
+            }
         }
+        let path = std::path::Path::new(&text);
         // the folder of the script that made the call. relative paths are a pain.
         let resolved = if path.is_absolute() {
             path.to_path_buf()
         } else {
-            ctx.caller_file
-                .map(|file| std::path::Path::new(file).parent().unwrap_or(std::path::Path::new(".")).join(path))
-                .unwrap_or_else(|| path.to_path_buf())
+            script_location(ctx.caller_file, text.as_str())
         };
         ("file", resolved.to_string_lossy().into_owned())
     } else {
@@ -93,6 +87,37 @@ fn run_script(ctx: &CallCtx, args: Vec<LibValue>, file: bool) -> Result<LibValue
             ("error", LibValue::Str(done.error)),
         ],
     ))
+}
+
+/// the safe-party rules for `runFile`: the path must stay inside the script's folder and be a
+/// `.ps1` file. returns why the path is refused, or None when it is allowed. a pure function,
+/// so the rules can be tested without the global safe-party flag
+fn unsafe_script_path(text: &str) -> Option<String> {
+    let path = std::path::Path::new(text);
+    let escapes = path.components().any(|c| {
+        matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+    });
+    if escapes {
+        return Some("runFile only takes a .ps1 inside the script's folder (no absolute paths, no ..)".to_string());
+    }
+    let is_ps1 = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1"));
+    if !is_ps1 {
+        return Some(format!("runFile only runs .ps1 files, and '{}' is not one", text));
+    }
+    None
+}
+
+/// where a relative `runFile` path points: next to the script that made the call. a script
+/// given as a bare file name (`spg main.spg`) has an empty folder, and `./` keeps the path
+/// from being read as a program name by PowerShell
+fn script_location(caller_file: Option<&str>, path: &str) -> std::path::PathBuf {
+    match caller_file {
+        Some(file) => match std::path::Path::new(file).parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir.join(path),
+            _ => std::path::Path::new(".").join(path),
+        },
+        None => std::path::PathBuf::from(path),
+    }
 }
 
 /// every run is forced to UTF-8, both for what PowerShell prints and
@@ -240,5 +265,61 @@ mod tests {
     fn quote_doubles_every_kind_of_single_quote() {
         assert_eq!(quote("C:\\Users\\it's"), "'C:\\Users\\it''s'");
         assert_eq!(quote("a\u{2019}b"), "'a''b'");
+    }
+}
+
+#[cfg(test)]
+mod script_path_tests {
+    use super::unsafe_script_path;
+
+    #[test]
+    fn only_a_ps1_inside_the_folder_is_allowed() {
+        assert_eq!(unsafe_script_path("run.ps1"), None);
+        assert_eq!(unsafe_script_path("sub/run.ps1"), None);
+        assert_eq!(unsafe_script_path("sub/RUN.PS1"), None);
+    }
+
+    #[test]
+    fn other_extensions_are_refused() {
+        for name in ["run.txt", "run.sh", "run.ps1.txt", "run", ".ps1", "run.ps1x"] {
+            let why = unsafe_script_path(name).unwrap_or_else(|| panic!("{} should be refused", name));
+            assert!(why.contains(".ps1 files"), "{}: {}", name, why);
+        }
+    }
+
+    #[test]
+    fn absolute_paths_and_parent_folders_are_refused() {
+        for name in ["/etc/run.ps1", "../run.ps1", "sub/../run.ps1", ".."] {
+            let why = unsafe_script_path(name).unwrap_or_else(|| panic!("{} should be refused", name));
+            assert!(why.contains("no absolute paths, no .."), "{}: {}", name, why);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_backslash_parent_is_refused_on_windows() {
+        assert!(unsafe_script_path("a\\..\\b.ps1").is_some());
+    }
+}
+
+#[cfg(test)]
+mod script_location_tests {
+    use super::script_location;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_bare_script_name_gets_a_dot_folder() {
+        assert_eq!(script_location(Some("main.spg"), "ok.ps1"), PathBuf::from("./ok.ps1"));
+    }
+
+    #[test]
+    fn the_folder_of_the_script_is_used() {
+        assert_eq!(script_location(Some("sub/main.spg"), "ok.ps1"), PathBuf::from("sub/ok.ps1"));
+        assert_eq!(script_location(Some("/a/main.spg"), "ok.ps1"), PathBuf::from("/a/ok.ps1"));
+    }
+
+    #[test]
+    fn without_a_caller_the_path_is_kept() {
+        assert_eq!(script_location(None, "ok.ps1"), PathBuf::from("ok.ps1"));
     }
 }

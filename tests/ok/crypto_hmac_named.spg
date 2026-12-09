@@ -1,0 +1,6 @@
+// named arguments follow the parameter names: key first, then text
+attach #crypto
+
+print(crypto.hmacSha256(key: "secret", text: "message"))
+print(crypto.hmacSha256("secret", "message"))
+print(crypto.hmacSha512(key: "secret", text: "message") == crypto.hmacSha512("secret", "message"))
