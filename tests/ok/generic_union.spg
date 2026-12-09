@@ -1,4 +1,4 @@
-fn u<T: int or float>(n: T) -> T {
+fn u<T: int | float>(n: T) -> T {
     return n + n
 }
 fn sem<T>(n: T) -> T {

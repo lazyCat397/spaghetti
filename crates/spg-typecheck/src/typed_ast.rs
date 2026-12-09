@@ -189,7 +189,7 @@ impl std::fmt::Display for Ty {
             Ty::Optional(inner) => write!(f, "{}?", inner),
             Ty::Union(members) => {
                 let text: Vec<String> = members.iter().map(|m| m.to_string()).collect();
-                write!(f, "{}", text.join(" or "))
+                write!(f, "{}", text.join(" | "))
             }
             Ty::Task(inner) => write!(f, "task<{}>", inner),
             Ty::NoneLit => write!(f, "none"),

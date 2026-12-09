@@ -7,7 +7,7 @@ enum Color {
 }
 let p = Point { x: 1 }
 let c = Color.Green
-let u: int or string = 5
+let u: int | string = 5
 
 let v1 = 1
 let v2 = 1.5
@@ -41,7 +41,7 @@ print(type(p) == "int")
 print(type(p) != "Point")
 print(type(c) == "Color")
 print(type(c) == "Point")
-let f = fn(x: int or string) -> bool {
+let f = fn(x: int | string) -> bool {
     return type(x) == "string"
 }
 print(f(3))

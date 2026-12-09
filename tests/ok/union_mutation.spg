@@ -1,5 +1,5 @@
 // a union param given a new member
-fn reassign_param(x: int or float, flag: bool) -> int {
+fn reassign_param(x: int | float, flag: bool) -> int {
     if (flag) {
         x = 2.5
     }
@@ -10,7 +10,7 @@ fn reassign_param(x: int or float, flag: bool) -> int {
 }
 // a union local that changes member
 fn local_changes(n: int, f: float) -> float {
-    let v: int or float = n
+    let v: int | float = n
     if (n > 5) {
         v = f
     }
@@ -20,8 +20,8 @@ fn local_changes(n: int, f: float) -> float {
     return 0.0
 }
 // a union copied over another union
-fn copy_assign(a: int or float, b: int or float) -> int {
-    let y: int or float = a
+fn copy_assign(a: int | float, b: int | float) -> int {
+    let y: int | float = a
     y = b
     if (type(y) == "int") {
         return y
@@ -29,8 +29,8 @@ fn copy_assign(a: int or float, b: int or float) -> int {
     return 0
 }
 // a scalar stored into a union local after a narrowed read
-fn bump(x: int or float) -> int {
-    let y: int or float = x
+fn bump(x: int | float) -> int {
+    let y: int | float = x
     if (type(y) == "int") {
         let t = y + 10
         y = t
@@ -40,7 +40,7 @@ fn bump(x: int or float) -> int {
 }
 // the member changes inside a loop
 fn walk(n: int) -> int {
-    let v: int or float = 0
+    let v: int | float = 0
     let s = 0
     for (i in 0..n) {
         if (i % 2 == 0) {

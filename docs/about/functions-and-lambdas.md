@@ -338,7 +338,7 @@ The `@array` and `@map` namespaces take functions for `map`, `filter` and `reduc
 A function can work on more than one type. Name its type parameters after the function, and give each one a bound: the types it accepts.
 
 ```typescript
-fn dobro<T: int or float>(n: T) -> T {
+fn dobro<T: int | float>(n: T) -> T {
     return n + n
 }
 

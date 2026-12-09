@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use spg_lexer::Lexer;
-use spg_parser::ast::{Program, Stmt};
+use spg_parser::ast::{Program, Stmt, TypeExpr};
 use spg_parser::Parser;
 
 pub use error::{CollisionKind, ModuleError};
@@ -35,6 +35,9 @@ use rename::{NameMap, Renamer};
 
 /// what a module exposes to importers
 struct ModuleInfo {
+    /// the `public type` aliases this module exports, with the struct and enum names already mangled
+    /// the way the importer's program needs them (see `map_type_names`)
+    aliases: HashMap<String, TypeExpr>,
     /// every top-level symbol DECLARED in the module (exported or not.
     /// a non-exported one is still looked up, to say "not exported"
     /// instead of "no such name"). precise sadness.
@@ -251,7 +254,12 @@ fn canonicalize(path: &Path) -> Result<PathBuf, ModuleError> {
     canon(path).map_err(|e| ModuleError::Io { path: path.to_path_buf(), message: e.to_string() })
 }
 
-fn read_and_parse(path: &Path, overlay: &HashMap<PathBuf, String>, is_entry: bool) -> Result<(Program, String), ModuleError> {
+fn read_and_parse(
+    path: &Path,
+    overlay: &HashMap<PathBuf, String>,
+    is_entry: bool,
+    imported_aliases: &HashMap<String, TypeExpr>,
+) -> Result<(Program, String, Vec<(String, TypeExpr)>), ModuleError> {
     let source = match overlay.get(path) {
         Some(text) => text.clone(),
         None => std::fs::read_to_string(path)
@@ -267,10 +275,38 @@ fn read_and_parse(path: &Path, overlay: &HashMap<PathBuf, String>, is_entry: boo
             return Err(ModuleError::DirectiveInImport { path: path.to_path_buf(), name: name.clone(), line: *line, col: *col });
         }
     }
-    let program = Parser::new(tokens)
-        .parse_program()
+    let (program, public_aliases) = Parser::new(tokens)
+        .with_imported_aliases(imported_aliases.clone())
+        .parse_module()
         .map_err(|e| ModuleError::Parse { path: path.to_path_buf(), message: e.to_string(), error: e })?;
-    Ok((program, source))
+    Ok((program, source, public_aliases))
+}
+
+/// `name` or `alias.name`: how the importer writes an imported name
+fn prefixed(alias: &Option<String>, name: &str) -> String {
+    match alias {
+        Some(g) => format!("{g}.{name}"),
+        None => name.to_string(),
+    }
+}
+
+/// rewrites every struct or enum name inside a type with `f` (aliases carry them across files)
+fn map_type_names(ty: &TypeExpr, f: &dyn Fn(&str) -> String) -> TypeExpr {
+    let go = |t: &TypeExpr| map_type_names(t, f);
+    match ty {
+        TypeExpr::Named(n) => TypeExpr::Named(f(n)),
+        TypeExpr::Generic(n, args) => TypeExpr::Generic(f(n), args.iter().map(go).collect()),
+        TypeExpr::Array(t) => TypeExpr::Array(Box::new(go(t))),
+        TypeExpr::Map(k, v) => TypeExpr::Map(Box::new(go(k)), Box::new(go(v))),
+        TypeExpr::Function { params, ret } => TypeExpr::Function {
+            params: params.iter().map(go).collect(),
+            ret: Box::new(go(ret)),
+        },
+        TypeExpr::Optional(t) => TypeExpr::Optional(Box::new(go(t))),
+        TypeExpr::Task(t) => TypeExpr::Task(Box::new(go(t))),
+        TypeExpr::Union(ms) => TypeExpr::Union(ms.iter().map(go).collect()),
+        other => other.clone(),
+    }
 }
 
 impl Resolver {
@@ -290,10 +326,13 @@ impl Resolver {
         self.in_progress.push(path.to_path_buf());
 
         let is_entry = path == self.entry;
-        let (mut program, source) = read_and_parse(path, &self.overlay, is_entry)?;
-        self.sources.push((path.to_path_buf(), source));
-        let is_entry = path == self.entry;
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        // parsed once to find the imports, which load first; a file that uses an imported alias is then
+        // parsed again with those aliases in scope (a parse is cheap, and the imports are loaded once)
+        let (first, _, _) = read_and_parse(path, &self.overlay, is_entry, &HashMap::new())?;
+        let seed = self.imported_alias_seed(path, &dir, &first)?;
+        let (mut program, source, public_aliases) = read_and_parse(path, &self.overlay, is_entry, &seed)?;
+        self.sources.push((path.to_path_buf(), source));
 
         // every Pos in this module gets stamped with the file it came
         // from BEFORE renaming/merging. so any error from here on
@@ -501,6 +540,14 @@ impl Resolver {
 
         // 3) rewrite every declaration and use to the mangled names, drop
         // the (now eaten) import statements, and append to the output
+        // the exported aliases, with their struct and enum names mangled the way this module's are
+        let exported_aliases: HashMap<String, TypeExpr> = public_aliases
+            .into_iter()
+            .map(|(name, target)| {
+                let mangled = map_type_names(&target, &|x: &str| name_map.get(x).cloned().unwrap_or_else(|| x.to_string()));
+                (name, mangled)
+            })
+            .collect();
         let alias_names: std::collections::HashSet<String> = aliases.iter().map(|(a, _)| a.clone()).collect();
         let mut renamer = Renamer::new(&name_map)
             .with_ambiguous(ambiguous.keys().cloned().collect())
@@ -518,7 +565,7 @@ impl Resolver {
         self.merged.extend(program.stmts);
 
         self.in_progress.pop();
-        self.loaded.insert(path.to_path_buf(), ModuleInfo { symbols, reexports, imported: imported_from });
+        self.loaded.insert(path.to_path_buf(), ModuleInfo { aliases: exported_aliases, symbols, reexports, imported: imported_from });
         Ok(())
     }
 }
@@ -530,6 +577,39 @@ impl Resolver {
     /// `(name, symbol)` pairs, or the first thing wrong with the request.
     /// shared by `use` and `export ... from`. both ask the same
     /// question of the dependency. nosy little resolver.
+    /// the `public type` aliases that the `attach` and `use` statements of `program` bring into scope,
+    /// under the names the importer writes (`Value`, or `g.Value` after `as g`)
+    fn imported_alias_seed(
+        &mut self,
+        importer: &Path,
+        dir: &Path,
+        program: &Program,
+    ) -> Result<HashMap<String, TypeExpr>, ModuleError> {
+        let mut seed = HashMap::new();
+        for stmt in &program.stmts {
+            match stmt {
+                Stmt::Use { names, from, pos, alias } if from.ends_with(".spg") && !native::is_native_path(from) => {
+                    let dep = self.load_dep(importer, dir, from, pos)?;
+                    let exported = self.loaded.get(&dep).expect("load_dep just loaded it").aliases.clone();
+                    for name in names {
+                        if let Some(target) = exported.get(name) {
+                            seed.insert(prefixed(alias, name), target.clone());
+                        }
+                    }
+                }
+                Stmt::Attach { from, pos, std: false, alias } if from.ends_with(".spg") && !native::is_native_path(from) => {
+                    let dep = self.load_dep(importer, dir, from, pos)?;
+                    let exported = self.loaded.get(&dep).expect("load_dep just loaded it").aliases.clone();
+                    for (name, target) in exported {
+                        seed.insert(prefixed(alias, &name), target);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(seed)
+    }
+
     fn resolve_names(
         &mut self,
         importer: &Path,
@@ -656,6 +736,10 @@ impl Resolver {
     ) -> Result<Vec<(String, Symbol)>, ModuleError> {
         let mut out = Vec::with_capacity(names.len());
         for name in names {
+            // a `public type` alias is not a symbol: it was already brought in while parsing the importer
+            if dep.aliases.contains_key(name) {
+                continue;
+            }
             // a re-exported name is exactly as importable as a declared
             // one. declared-but-not-exported gets its own error below
             if let Some(sym) = dep.reexports.get(name) {

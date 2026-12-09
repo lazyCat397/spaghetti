@@ -6,7 +6,7 @@ let arr: array<u8> = [1];
 @array.push(arr, 5);
 print(@array.contains(arr, 5));
 print(@array.reduce(arr, fn(acc: u8, x: u8) -> u8 { return acc + x; }, 0));
-let u: u8 or string = 5;
+let u: u8 | string = 5;
 print(u);
 let s: i8 = 5 + 3;
 print(s);

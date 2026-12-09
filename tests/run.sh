@@ -324,7 +324,7 @@ err nested_fn_scope_end.spg "undefined function"
 err value_method_old_syntax.spg 'declared as int::methods.add'
 err value_method_private_call.spg 'declared in another file, and it is not exported'
 err when_type_incomplete.spg 'must return int on every path'
-err if_type_wrong_member.spg "operator '%' not supported for float or string and int"
+err if_type_wrong_member.spg "operator '%' not supported for float | string and int"
 ok type_properties.spg '9223372036854775807\n-9223372036854775808\n9223372036854775806\n2.220446049250313e-16\n-1.7976931348623157e308\n1.7976931348623157e308\n9223372036854775807\n1.7976931348623157e308\n[-9223372036854775808, 0]\ntrue\ntrue\n-9223372036854775808'
 err type_property_unknown.spg 'has no property'
 err type_property_assign.spg 'expected an assignable target'
@@ -451,15 +451,22 @@ ok range_inclusive.spg '0\n1\n2\n3\n3\n2\n1\n1\n2\n250\n251\n252\n253\n254'
 err range_inclusive_dynamic_step.spg "a literal step after '...'" ':2:'
 err range_array_arity.spg        "'@array.range' expects 2 argument(s), got 1"
 err type_arity.spg               "'type' expects 1 argument(s), got 0"
-err union_arg_mismatch.spg       "'f' argument #1 expects string or float, got bool"
-err union_eq_mismatch.spg        "operator '==' not supported for string or int and bool"
-err union_arith.spg              "operator '+' not supported for string or int and int"
+err union_arg_mismatch.spg       "'f' argument #1 expects string | float, got bool"
+err union_eq_mismatch.spg        "operator '==' not supported for string | int and bool"
+err union_arith.spg              "operator '+' not supported for string | int and int"
+ok type_alias.spg 'Julian\n21\n1.83\ntrue\n8\n2.5'
+err type_alias_dup.spg 'is declared twice'
+ok union_or_both.spg 'hi\n1\ntrue\n7'
+ok alias_public_type.spg '7\n9\nPoint'
+ok alias_public_use.spg 'Point'
+err alias_not_public.spg 'Hidden'
+err type_alias_value.spg 'expected a type'
 err array_expected_let.spg      "this array's items are int, found string"
 err array_expected_assign.spg   "this array's items are int, found bool"
 err array_expected_arg.spg      "this array's items are int, found string"
 err field_expected_assign.spg   "this array's items are int, found bool"
 err map_expected_value.spg      "this map's values are int, found string"
-err map_expected_key_union.spg  "map keys must be int, string, bool or an enum, found string or int"
+err map_expected_key_union.spg  "map keys must be int, string, bool or an enum, found string | int"
 err range_array_float.spg        "'@array.range' argument #1 expects int, got float"
 err raw_unterminated.spg         'string is never closed'
 err raw_glued.spg                'expected '"')'"', found name' ':1:15'
@@ -637,7 +644,7 @@ ok generic_infer.spg           '1 x'
 ok generic_numeric.spg           '4.4 6 -2.2\n8'
 err generic_from_float.spg        "'from' argument #1 expects int, got float"
 err generic_bound_numeric.spg     "must be Numeric, got string"
-err generic_bound.spg          "must be int or float, got string"
+err generic_bound.spg          "must be int | float, got string"
 err generic_not_inferred.spg   "cannot infer type parameter T"
 ok generic_jit_loop.spg           '20000100000 300000.0'
 ok generic_recursion.spg          '120 120.0 3628800'

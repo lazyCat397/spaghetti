@@ -1,10 +1,10 @@
-fn make(n: int) -> int or float {
+fn make(n: int) -> int | float {
     if (n % 2 == 0) {
         return n
     }
     return 1.5
 }
-fn three(n: int) -> int or float or bool {
+fn three(n: int) -> int | float | bool {
     if (n % 3 == 0) {
         return true
     }
@@ -16,7 +16,7 @@ fn three(n: int) -> int or float or bool {
 let ints = 0
 let floats = 0
 // the variable is read before the loop assigns it, and holds another member at each entry of the inner loop
-let u: int or float = 0
+let u: int | float = 0
 for (a in 0..120) {
     for (b in 0..60) {
         if (type(u) == "int") {
@@ -30,7 +30,7 @@ for (a in 0..120) {
 print(ints)
 print(floats)
 // three members, read before assigned, entered many times
-let w: int or float or bool = 5
+let w: int | float | bool = 5
 let bools = 0
 let others = 0
 for (a in 0..80) {
@@ -48,7 +48,7 @@ print(others)
 print(type(w))
 // the narrowed value is used in arithmetic, inside the loop
 let sum = 0
-let v: int or float = 1
+let v: int | float = 1
 for (i in 0..3000) {
     v = make(i)
     if (type(v) == "int") {

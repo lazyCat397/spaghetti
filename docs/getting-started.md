@@ -133,7 +133,7 @@ let p = Point { x: 1, y: 2 }
 print(p.x + p.y)
 
 // a union: the value can be one of several types
-let id: int or string = 7
+let id: int | string = 7
 print(type(id))
 
 // text with interpolation

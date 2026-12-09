@@ -50,6 +50,8 @@ pub enum ParseError {
     /// `fn` inside a block that can't be lifted: a struct method (`Box.g`), `public`, or
     /// a name already declared in the same block. `problem` completes "function 'g' inside a block ..."
     FunctionInBlock { name: String, problem: &'static str, line: usize, col: usize },
+    /// `type Value = ...` twice with the same name
+    TypeAliasDuplicate { name: String, line: usize, col: usize },
 }
 
 impl fmt::Display for ParseError {
@@ -68,6 +70,11 @@ impl fmt::Display for ParseError {
             ParseError::UnexpectedEof { expected } => {
                 write!(f, "unexpected end of file, expected {}", expected)
             }
+            ParseError::TypeAliasDuplicate { name, line, col } => write!(
+                f,
+                "type '{}' is already declared in this file (line {}, column {})",
+                name, line, col
+            ),
             ParseError::FunctionInBlock { name, problem, line, col } => write!(
                 f,
                 "function '{}' inside a block {} (line {}, column {})",
@@ -154,19 +161,51 @@ pub struct Parser {
     /// statement list (`parse_program`, `parse_block`) drains this right
     /// after the struct itself, so they land next to it in source order.
     pending: Vec<Stmt>,
+    /// `type Name = T` declared so far in this file. the name is replaced by `T` where a type is read
+    /// (parse time), so a checker and a compiler never see an alias. only names declared ABOVE the use
+    type_aliases: std::collections::HashMap<String, TypeExpr>,
+    /// aliases brought in by `attach` / `use` from other files (`public type` there), keyed by the
+    /// name as the importer writes it (`Value`, or `g.Value` after `as g`). looked up after `type_aliases`
+    imported_aliases: std::collections::HashMap<String, TypeExpr>,
+    /// the `public type` aliases of this file, in source order, for the modules that import it
+    public_aliases: Vec<(String, TypeExpr)>,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        Parser { tokens, pos: 0, no_struct_literal: false, pending: Vec::new() }
+        Parser {
+            tokens,
+            pos: 0,
+            no_struct_literal: false,
+            pending: Vec::new(),
+            type_aliases: std::collections::HashMap::new(),
+            imported_aliases: std::collections::HashMap::new(),
+            public_aliases: Vec::new(),
+        }
     }
 
-    pub fn parse_program(mut self) -> Result<Program, ParseError> {
+    /// the aliases this file may use from its imports (see `imported_aliases`)
+    pub fn with_imported_aliases(mut self, aliases: std::collections::HashMap<String, TypeExpr>) -> Self {
+        self.imported_aliases = aliases;
+        self
+    }
+
+    pub fn parse_program(self) -> Result<Program, ParseError> {
+        self.parse_module().map(|(program, _)| program)
+    }
+
+    /// the program, and the `public type` aliases it exports (for the modules that import this file)
+    pub fn parse_module(mut self) -> Result<(Program, Vec<(String, TypeExpr)>), ParseError> {
         let mut stmts = Vec::new();
         loop {
             self.skip_semicolons();
             if self.check(&TokenKind::Eof) {
                 break;
+            }
+            if self.check(&TokenKind::Public) && self.type_alias_at(1) {
+                self.advance(); // public
+                self.parse_type_alias(true)?;
+                continue;
             }
             if self.check(&TokenKind::Public) && self.method_add_at(1) {
                 self.advance(); // export
@@ -177,10 +216,14 @@ impl Parser {
                 stmts.push(self.parse_method_add(false)?);
                 continue;
             }
+            if self.type_alias_at(0) {
+                self.parse_type_alias(false)?;
+                continue;
+            }
             stmts.push(self.parse_stmt()?);
             stmts.append(&mut self.pending);
         }
-        Ok(Program { stmts, natives: Vec::new() })
+        Ok((Program { stmts, natives: Vec::new() }, self.public_aliases))
     }
 
     // navigation helpers (lost, but found)
@@ -915,6 +958,41 @@ impl Parser {
         self.method_add_at(0)
     }
 
+    /// `type Name = T`: `type` is a contextual word, so `type(x)` (the built-in) and `type::methods` still work.
+    /// it is a declaration only when a name and `=` follow
+    fn type_alias_at(&self, off: usize) -> bool {
+        let at = |k: usize| self.tokens.get(self.pos + off + k).map(|t| &t.kind);
+        matches!(at(0), Some(TokenKind::Ident(n)) if n == "type")
+            && matches!(at(1), Some(TokenKind::Ident(_)))
+            && matches!(at(2), Some(TokenKind::Eq))
+    }
+
+    /// the alias a type name refers to: this file's own first, then the imported ones
+    fn alias_for(&self, name: &str) -> Option<TypeExpr> {
+        self.type_aliases.get(name).or_else(|| self.imported_aliases.get(name)).cloned()
+    }
+
+    /// `type Value = string | int | float`: records the alias; it declares no value, so it produces no statement.
+    /// only at top level, and only plain types (`type X = 5` fails: 5 is not a type)
+    fn parse_type_alias(&mut self, exported: bool) -> Result<(), ParseError> {
+        let (line, col) = {
+            let t = self.peek();
+            (t.line, t.col)
+        };
+        self.advance(); // `type`
+        let name = self.parse_ident_name()?;
+        self.expect(TokenKind::Eq, "'=' (type Name = T)")?;
+        let target = self.parse_type_expr()?;
+        if self.type_aliases.contains_key(&name) {
+            return Err(ParseError::TypeAliasDuplicate { name, line, col });
+        }
+        if exported {
+            self.public_aliases.push((name.clone(), target.clone()));
+        }
+        self.type_aliases.insert(name, target);
+        Ok(())
+    }
+
     /// the same check, `off` tokens ahead of the current one (`public` sits in front)
     fn method_add_at(&self, off: usize) -> bool {
         let at = |k: usize| self.tokens.get(self.pos + off + k).map(|t| &t.kind);
@@ -1576,10 +1654,11 @@ impl Parser {
     // types
 
     /// a type, with an optional `?` after it: `int?`, `array<int>?`, `Point?`
-    /// a type, or several separated by `or` (the same token as `||`): `string or float`
+    /// a type, or several joined by `|` or `or`: `string | float`, `string or float`. in type position
+    /// both spell the union; in an expression `|` is bitwise or and `or` is the logical one
     fn parse_type_expr(&mut self) -> Result<TypeExpr, ParseError> {
         let mut members = vec![self.parse_type_member()?];
-        while self.check(&TokenKind::OrOr) {
+        while self.check(&TokenKind::Pipe) || self.check(&TokenKind::OrOr) {
             self.advance();
             members.push(self.parse_type_member()?);
         }
@@ -1685,17 +1764,23 @@ impl Parser {
             TokenKind::Ident(name) => {
                 if self.match_kind(&TokenKind::Dot) {
                     let member = self.parse_ident_name()?;
-                    return Ok(TypeExpr::Named(format!("{name}.{member}")));
+                    let dotted = format!("{name}.{member}");
+                    if let Some(target) = self.alias_for(&dotted) {
+                        return Ok(target);
+                    }
+                    return Ok(TypeExpr::Named(dotted));
+                }
+                if let Some(target) = self.alias_for(&name) {
+                    return Ok(target);
                 }
                 Ok(TypeExpr::Named(name))
             }
             other => {
-                let t = self.peek();
                 Err(ParseError::Unexpected {
                     expected: "a type (int, float, bool, string, void, array<T>, map<K, V> or struct name)".to_string(),
                     found: other,
-                    line: t.line,
-                    col: t.col,
+                    line: tline,
+                    col: tcol,
                 })
             }
         }
@@ -2464,7 +2549,8 @@ impl ParseError {
             | ParseError::EnumValueType { line, col, .. }
             | ParseError::EnumValueNeeded { line, col, .. }
             | ParseError::EnumFields { line, col, .. }
-            | ParseError::FunctionInBlock { line, col, .. } => Some((*line, *col)),
+            | ParseError::FunctionInBlock { line, col, .. }
+            | ParseError::TypeAliasDuplicate { line, col, .. } => Some((*line, *col)),
             ParseError::UnexpectedEof { .. } => None,
         }
     }
@@ -2487,6 +2573,7 @@ impl ParseError {
             ParseError::EnumValueNeeded { .. } => "E0112",
             ParseError::EnumFields { .. } => "E0114",
             ParseError::FunctionInBlock { .. } => "E0113",
+            ParseError::TypeAliasDuplicate { .. } => "E0130",
         }
     }
 
@@ -2526,6 +2613,7 @@ impl ParseError {
                 format!("variant '{}' of enum '{}' needs a value", name, enum_name)
             }
             ParseError::FunctionInBlock { name, problem, .. } => format!("function '{}' inside a block {}", name, problem),
+            ParseError::TypeAliasDuplicate { name, .. } => format!("type '{}' is declared twice", name),
         }
     }
 
@@ -2550,6 +2638,7 @@ impl ParseError {
             } else {
                 "a variant's fields are its data; an explicit value would be a second, unused one".to_string()
             },
+            ParseError::TypeAliasDuplicate { .. } => "each type name has one declaration per file, so the two lines would give one name two meanings".to_string(),
             ParseError::FunctionInBlock { .. } => "a function inside a block is lifted to the top of the program, so it needs a plain name that only it uses there, and nothing outside the block can reach it through a struct or an export".to_string(),
         };
         Some(text)
@@ -2558,6 +2647,7 @@ impl ParseError {
     /// concrete ways to fix it, built from the text of this error
     pub fn help(&self) -> Vec<String> {
         match self {
+            ParseError::TypeAliasDuplicate { name, .. } => vec![format!("keep one 'type {} = ...' line and remove the other", name)],
             ParseError::FunctionInBlock { name, problem, .. } => {
                 let fix = if problem.starts_with("can't belong") {
                     format!("move '{}' out of the struct, to the top of the file as a plain function", name)

@@ -1,6 +1,6 @@
 // the narrowed member is not the one the local holds: dead code, the function stays on the VM
 fn dead_branch(n: int) -> float {
-    let v: int or float = n
+    let v: int | float = n
     if (type(v) == "float") {
         return v * 2.0
     }
@@ -8,7 +8,7 @@ fn dead_branch(n: int) -> float {
 }
 // a union local that changes member: the function stays on the VM
 fn reassigned(n: int, f: float) -> float {
-    let v: int or float = n
+    let v: int | float = n
     if (n > 5) {
         v = f
     }
@@ -18,7 +18,7 @@ fn reassigned(n: int, f: float) -> float {
     return 0.0
 }
 // the bool member
-fn bool_member(x: int or bool) -> int {
+fn bool_member(x: int | bool) -> int {
     let w = x
     if (type(w) == "bool") {
         if (w) {
@@ -29,8 +29,8 @@ fn bool_member(x: int or bool) -> int {
     return 7
 }
 // a captured union local: the function stays on the VM
-fn captured(x: int or float) -> int {
-    let y: int or float = x
+fn captured(x: int | float) -> int {
+    let y: int | float = x
     let g = fn() -> int {
         if (type(y) == "int") {
             return y + 1
@@ -41,7 +41,7 @@ fn captured(x: int or float) -> int {
 }
 // a hot loop in a function with no union param: a loop region reads a union local
 fn region_loop(n: int) -> int {
-    let k: int or float = n
+    let k: int | float = n
     let s = 0
     for (i in 0..2000) {
         if (type(k) == "int") {

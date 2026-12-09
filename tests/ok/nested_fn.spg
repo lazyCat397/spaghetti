@@ -43,7 +43,7 @@ fn inLoop() -> int {
 }
 
 fn generic(x: int) -> int {
-    fn same<U: int or float>(y: U) -> U { return y }
+    fn same<U: int | float>(y: U) -> U { return y }
     return same(x)
 }
 

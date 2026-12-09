@@ -1,11 +1,11 @@
-fn inner(n: int) -> int or float {
+fn inner(n: int) -> int | float {
     if (n > 0) {
         return n
     }
     return 0.25
 }
 // two union-returning calls in a row: the second must not take the first one's bits
-fn mid(n: int) -> int or float {
+fn mid(n: int) -> int | float {
     let a = inner(n)
     let b = inner(n - 1)
     if (type(a) == "int") {
@@ -21,7 +21,7 @@ fn chain(n: int) -> int {
     return -5
 }
 // a union argument: not native yet, so it runs in the VM
-fn rec(n: int, x: int or float) -> int or float {
+fn rec(n: int, x: int | float) -> int | float {
     if (n == 0) {
         return x
     }

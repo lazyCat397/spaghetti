@@ -2,25 +2,25 @@ struct P {
     x: int
 }
 // each alternative of an int/float/bool union, through a type() test
-fn kind_iff(x: int or float or bool) -> int {
+fn kind_iff(x: int | float | bool) -> int {
     if (type(x) == "int") { return 0 }
     if (type(x) == "float") { return 1 }
     if (type(x) == "bool") { return 2 }
     return 9
 }
-fn not_string(x: int or bool) -> bool {
+fn not_string(x: int | bool) -> bool {
     return type(x) != "string"
 }
 // a union whose member is outside int/float/bool: stays on the VM
-fn with_string(x: int or string) -> int {
+fn with_string(x: int | string) -> int {
     if (type(x) == "string") { return 7 }
     return 3
 }
-fn with_array(x: int or array<int>) -> int {
+fn with_array(x: int | array<int>) -> int {
     if (type(x) == "array") { return 5 }
     return 4
 }
-fn with_struct(x: int or P) -> int {
+fn with_struct(x: int | P) -> int {
     if (type(x) == "P") { return 6 }
     return 8
 }

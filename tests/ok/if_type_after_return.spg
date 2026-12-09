@@ -1,4 +1,4 @@
-fn g(x: int or string) -> int {
+fn g(x: int | string) -> int {
     if (type(x) == "int") {
         return x
     }

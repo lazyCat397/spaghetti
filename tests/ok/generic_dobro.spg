@@ -1,4 +1,4 @@
-fn dobro<T: int or float>(n: T) -> T {
+fn dobro<T: int | float>(n: T) -> T {
     let copia: T = n
     return copia + n
 }

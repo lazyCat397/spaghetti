@@ -142,7 +142,7 @@ becomes `let arr=[1,2,3];print(arr)`.
 
 ## Generic functions
 
-A function can take type parameters, and its body is checked for each type it is called with. A bound says which types are allowed: a union such as `int or float`, or `Numeric`, which is every integer and float type.
+A function can take type parameters, and its body is checked for each type it is called with. A bound says which types are allowed: a union such as `int | float`, or `Numeric`, which is every integer and float type.
 
 ```typescript
 fn add<T: Numeric>(n: T) -> T {
@@ -323,7 +323,7 @@ A type can be one of several types. Works anywhere a type is written: parameters
 return values, `let`, struct fields, and `array<...>`.
 
 ```typescript
-fn show(value: string or float) {
+fn show(value: string | float) {
     print("${value}")
 }
 
@@ -331,7 +331,7 @@ show("text")
 show(3.5)
 ```
 
-- Duplicates collapse: `int or int` is just `int`.
+- Duplicates collapse: `int | int` is just `int`.
 - Nested unions flatten, and order does not matter for equality.
 - Use `(A or B)?` for an optional union. `A or B?` means `A or (B?)`.
 - `none` is not a member of a union. Use `?` instead.

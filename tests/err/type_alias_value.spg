@@ -1,0 +1,2 @@
+type X = 5
+print(1)

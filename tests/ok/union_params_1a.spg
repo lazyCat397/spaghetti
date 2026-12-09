@@ -1,13 +1,13 @@
-fn pick(x: int or float) -> int {
+fn pick(x: int | float) -> int {
     if (type(x) == "int") {
         return 1
     }
     return 2
 }
-fn flag(x: float or bool) -> bool {
+fn flag(x: float | bool) -> bool {
     return type(x) == "bool"
 }
-fn both(a: int or float, b: int or bool) -> bool {
+fn both(a: int | float, b: int | bool) -> bool {
     return type(a) == "float" and type(b) == "bool"
 }
 let total = 0

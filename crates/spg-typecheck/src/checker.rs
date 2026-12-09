@@ -3555,7 +3555,7 @@ impl Checker {
                 };
                 let bound_name = match bound {
                     TypeExpr::Named(n) if n == "Numeric" => n.clone(),
-                    _ => allowed.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" or "),
+                    _ => allowed.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" | "),
                 };
                 if !allowed.contains(arg) {
                     self.errors.push(TypeError::GenericBound {
@@ -5882,7 +5882,7 @@ impl Checker {
                 };
                 let bound_name = match bound {
                     TypeExpr::Named(n) if n == "Numeric" => n.clone(),
-                    _ => allowed.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" or "),
+                    _ => allowed.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" | "),
                 };
                 if !allowed.contains(bound_ty) {
                     let found = bound_ty.clone();

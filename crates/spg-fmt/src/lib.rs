@@ -216,10 +216,11 @@ fn scan(src: &str) -> Vec<Piece> {
             }
             let text: String = c[start..i].iter().collect();
             // verbose spellings of the operators are canonicalized to their
-            // symbols: `and`->`&&`, `or`->`||`, `not`->`!`, `then`->`|>`
+            // symbols: `and`->`&&`, `not`->`!`, `then`->`|>`. `or` is kept as written:
+            // it is both the logical operator and the union in a type, and the
+            // formatter has no types to tell them apart by
             let symbol = match text.as_str() {
                 "and" => Some("&&"),
-                "or" => Some("||"),
                 "not" => Some("!"),
                 "then" => Some("|>"),
                 _ => None,
@@ -929,13 +930,14 @@ mod tests {
     #[test]
     fn function_type_parameters_hug_the_name() {
         assert_eq!(fmt("fn add<T: Numeric>(n: T) -> T {\n    return n\n}\n"), "fn add<T: Numeric>(n: T) -> T {\n    return n\n}\n");
-        assert_eq!(fmt("fn f<A: int or float, B>(a: A, b: B) -> A {\n    return a\n}\n"), "fn f<A: int || float, B>(a: A, b: B) -> A {\n    return a\n}\n");
+        assert_eq!(fmt("fn f<A: int or float, B>(a: A, b: B) -> A {\n    return a\n}\n"), "fn f<A: int or float, B>(a: A, b: B) -> A {\n    return a\n}\n");
     }
 
     #[test]
-    fn or_is_canonicalized_in_unions_and_operators() {
-        assert_eq!(fmt("fn show(v: int or float) {\n    print(v)\n}\n"), "fn show(v: int || float) {\n    print(v)\n}\n");
-        assert_eq!(fmt("let a = x or y\n"), "let a = x || y\n");
+    fn or_stays_as_written_in_unions_and_operators() {
+        assert_eq!(fmt("fn show(v: int or float) {\n    print(v)\n}\n"), "fn show(v: int or float) {\n    print(v)\n}\n");
+        assert_eq!(fmt("fn show(v: int | float) {\n    print(v)\n}\n"), "fn show(v: int | float) {\n    print(v)\n}\n");
+        assert_eq!(fmt("let a = x or y\n"), "let a = x or y\n");
     }
 
     #[test]

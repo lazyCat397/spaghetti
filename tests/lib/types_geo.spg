@@ -1,0 +1,13 @@
+// public types another file can use by name, or under `g.` after `attach ... as g`
+public struct Point {
+    public x: int
+    public y: int
+}
+
+public type Coord = Point | int
+public type Shape = string or Point
+
+public fn sum(p: Point) -> int { return p.x + p.y }
+
+// no `public`: stays in this file
+type Hidden = int

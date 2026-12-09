@@ -1,2 +1,2 @@
-fn m() -> int or float { return 1; }
+fn m() -> int | float { return 1; }
 print(m().int());

@@ -1,0 +1,4 @@
+// a `type` without `public` stays in its file: it is not in scope in the importer
+attach "../lib/types_geo.spg"
+let v: Hidden = 1
+print(v)

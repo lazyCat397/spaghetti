@@ -1,7 +1,7 @@
 // the union local holds an int in one call and a float in the next. its loop is hot, so it gets a native
 // region compiled for what the local held at the first entry
 fn probe(flag: bool, n: int, f: float) -> float {
-    let k: int or float = 0
+    let k: int | float = 0
     if (flag) {
         k = n
     } else {

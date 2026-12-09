@@ -1,16 +1,16 @@
-fn plus_one(x: int or float) -> int {
+fn plus_one(x: int | float) -> int {
     if (type(x) == "int") {
         return x + 1
     }
     return 0
 }
-fn twice(x: int or float) -> float {
+fn twice(x: int | float) -> float {
     if (type(x) == "float") {
         return x * 2.0
     }
     return 0.0
 }
-fn is_yes(x: int or bool) -> bool {
+fn is_yes(x: int | bool) -> bool {
     if (type(x) == "bool") {
         return x
     }

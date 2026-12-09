@@ -148,7 +148,7 @@ Every element of an array has the same type. The array above is an array of stri
 Sometimes a value can legitimately be an `int` or a `string`. You write that with `or` between the types:
 
 ```typescript
-let v: int or string = 7
+let v: int | string = 7
 
 when (type(v)) {
     "int" { print("a number: ${v}") }
@@ -172,7 +172,7 @@ text: hi
 
 `type(v)` returns the name of the type as a string, and `when` compares that name with each arm. Inside an arm, `v` has the type the arm names, so the `"int"` arm can treat `v` as an `int`. That is narrowing: the checker reduces the possible types of `v` for each branch.
 
-`when` is the right tool here, and not a chain of `if`s, for a specific reason. The arms cover every member of the union, so the checker can confirm that no case was forgotten. If you later change the declaration to `int or string or bool`, the code stops compiling until you handle the new case. An `if` chain would not warn you.
+`when` is the right tool here, and not a chain of `if`s, for a specific reason. The arms cover every member of the union, so the checker can confirm that no case was forgotten. If you later change the declaration to `int | string | bool`, the code stops compiling until you handle the new case. An `if` chain would not warn you.
 
 You cannot do arithmetic on a union without narrowing it first, because the compiler does not know which type it has. Narrowing is what makes the operation safe.
 
@@ -215,7 +215,7 @@ A `let` without a value gets a zero value, which depends on its type. An `int` b
 
 1. Write a program with `let x = 7` and `let y = 2`, then print `x / y` and `@into.float(x) / @into.float(y)`. Predict both outputs before running.
 2. Change `level` in the `u8` example so that it starts at 200 and adds 100. What does the program print without `#> strict`? Then add `#> strict` and predict what happens.
-3. Given `let v: float or bool = true`, use `when (type(v))` to print `yes` or `no` for a `bool`, and `number` followed by the value for a `float`. Run it with `true`, then assign `2.5` to `v` and run the same check again.
+3. Given `let v: float | bool = true`, use `when (type(v))` to print `yes` or `no` for a `bool`, and `number` followed by the value for a `float`. Run it with `true`, then assign `2.5` to `v` and run the same check again.
 
 ## Answers
 
@@ -224,7 +224,7 @@ A `let` without a value gets a zero value, which depends on its type. An `int` b
 3. One possible version:
 
 ```typescript
-let v: float or bool = true
+let v: float | bool = true
 
 when (type(v)) {
     "bool" {
@@ -261,5 +261,5 @@ The output is `yes`, then `number 2.5`.
 - `&`, `|`, `^`, `~`, `<<` and `>>` work on integers, sized ones included. A shift keeps the type of its left side.
 - Strings in double quotes interpolate `${}`, and strings in single quotes do not.
 - An array holds values of one type, and you read an element with its position, starting from zero.
-- A union such as `int or string` accepts both types. `when (type(v))` tells them apart, and narrowing gives each arm the right type.
+- A union such as `int | string` accepts both types. `when (type(v))` tells them apart, and narrowing gives each arm the right type.
 - An optional `T?` is either a `T` or `none`, and you check for `none` before using it.

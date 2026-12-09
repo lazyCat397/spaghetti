@@ -1,4 +1,4 @@
-fn h(n: int or string) -> int {
+fn h(n: int | string) -> int {
     when (type(n)) {
         "int" { return n }
     }

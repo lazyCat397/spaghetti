@@ -4,10 +4,10 @@ Chapter 2 introduced unions and optionals, and chapter 3 introduced `if` and `wh
 
 ## The idea
 
-A union such as `int or string` could be either type, so the checker will not let you add to it. Look at this:
+A union such as `int | string` could be either type, so the checker will not let you add to it. Look at this:
 
 ```typescript
-let v: int or string = 12
+let v: int | string = 12
 
 if (type(v) == "int") {
     print(v + 1)
@@ -47,7 +47,7 @@ The same code takes a different path, because `v` now holds a `string`. The narr
 A test can be combined with other conditions. The right side of `and` is checked only when the left side is true, so the checker already knows the type there:
 
 ```typescript
-let w: int or string = 42
+let w: int | string = 42
 
 if (type(w) == "int" and w > 10) {
     print("big number")
@@ -69,7 +69,7 @@ The same works with `not`, and with `!=` in place of `==`.
 When a union has more than two members, an `if` chain narrows one member at a time. Each failed test removes that member from the list of possibilities for the next branch:
 
 ```typescript
-let x: int or float or string = 2.5
+let x: int | float | string = 2.5
 
 if (type(x) == "int") {
     print("int")
@@ -93,7 +93,7 @@ By the time the `else` runs, both `int` and `float` have been ruled out, so `x` 
 Sometimes you want to turn a union into one type, not just check which one it is. The conversions `.int()`, `.float()` and `.string()` work on a union by member. Each member converts according to its own type:
 
 ```typescript
-let n: int or float = 3
+let n: int | float = 3
 
 print(n.float() + 0.5)
 ```
@@ -131,7 +131,7 @@ You can check the optional with `==` and handle the `none` case in the `else` br
 Narrowing follows the variable, not the expression. If a function returns a union, store the result in a variable first, and then test the variable. This keeps the code easy to follow, and it is the form the checker understands best:
 
 ```typescript
-let result: int or string = 12
+let result: int | string = 12
 if (type(result) == "int") {
     print(result * 2)
 }
@@ -147,16 +147,16 @@ Narrowing also affects speed. The just-in-time compiler from chapter 10 does not
 
 ## Exercises
 
-1. Declare `let v: int or string = 5`. Print `v * 2` when `v` is an `int`, and `"${v}!"` otherwise. Run it with 5, then change `v` to `"ab"` and run it again.
+1. Declare `let v: int | string = 5`. Print `v * 2` when `v` is an `int`, and `"${v}!"` otherwise. Run it with 5, then change `v` to `"ab"` and run it again.
 2. Declare `let n: int? = none`. Print `"no value"` when `n` is `none`. Then set `n = 7` and print `"big"` when `n` is greater than 5, using `and` to keep the test in one line.
-3. Declare `let x: int or float or string = "x"`. Use an `if`, `elif` and `else` to print `int`, `float` or `text`. Run it with `"x"`, then with `2`, then with `2.5`.
+3. Declare `let x: int | float | string = "x"`. Use an `if`, `elif` and `else` to print `int`, `float` or `text`. Run it with `"x"`, then with `2`, then with `2.5`.
 
 ## Answers
 
 1. The first run prints `10`, and the second prints `ab!`:
 
 ```typescript
-let v: int or string = 5
+let v: int | string = 5
 
 if (type(v) == "int") {
     print(v * 2)
@@ -194,7 +194,7 @@ The output is `no value`, then `big`.
 3. The program prints `text` for `"x"`, `int` for `2`, and `float` for `2.5`. The chain is the same for all three runs. Only the value changes:
 
 ```typescript
-let x: int or float or string = "x"
+let x: int | float | string = "x"
 
 if (type(x) == "int") {
     print("int")

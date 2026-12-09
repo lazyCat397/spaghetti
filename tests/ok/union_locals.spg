@@ -1,22 +1,22 @@
 // a union param copied into a union local, then narrowed
-fn copy_one(x: int or float) -> int {
-    let y: int or float = x
+fn copy_one(x: int | float) -> int {
+    let y: int | float = x
     if (type(y) == "int") {
         return y + 1
     }
     return 0
 }
 // a copy of a copy
-fn copy_chain(x: int or float) -> int {
-    let a: int or float = x
-    let b: int or float = a
+fn copy_chain(x: int | float) -> int {
+    let a: int | float = x
+    let b: int | float = a
     if (type(b) == "int") {
         return b * 2
     }
     return -1
 }
 // no annotation: the local gets the param's union type
-fn copy_infer(x: float or bool) -> float {
+fn copy_infer(x: float | bool) -> float {
     let y = x
     if (type(y) == "float") {
         return y * 2.0
@@ -25,17 +25,17 @@ fn copy_infer(x: float or bool) -> float {
 }
 // a union local given a plain int: it holds one member the whole function
 fn scalar_init(n: int) -> int {
-    let v: int or float = n
+    let v: int | float = n
     if (type(v) == "int") {
         return v * 3
     }
     return -1
 }
 // the local is made inside a loop, from the param
-fn in_loop(x: int or float) -> int {
+fn in_loop(x: int | float) -> int {
     let s = 0
     for (i in 0..10) {
-        let y: int or float = x
+        let y: int | float = x
         if (type(y) == "int") {
             s += y
         }

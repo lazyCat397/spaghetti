@@ -1,16 +1,16 @@
 // a union comes back: one member or another, by branch
-fn make(n: int) -> int or float {
+fn make(n: int) -> int | float {
     if (n % 2 == 0) {
         return n
     }
     return 1.5
 }
 // the union param itself comes back
-fn pass_through(x: int or float) -> int or float {
+fn pass_through(x: int | float) -> int | float {
     return x
 }
 // all three members
-fn pick(n: int) -> int or float or bool {
+fn pick(n: int) -> int | float | bool {
     if (n % 3 == 0) {
         return true
     }
@@ -20,8 +20,8 @@ fn pick(n: int) -> int or float or bool {
     return 2.5
 }
 // a union local comes back
-fn from_local(x: int or float, flag: bool) -> int or float {
-    let y: int or float = x
+fn from_local(x: int | float, flag: bool) -> int | float {
+    let y: int | float = x
     if (flag) {
         y = 7
     }
@@ -36,7 +36,7 @@ fn use_make(n: int) -> int {
     return -1
 }
 // a loop does the work, and a union comes out of it
-fn total_or_half(n: int) -> int or float {
+fn total_or_half(n: int) -> int | float {
     let s = 0
     for (i in 0..n) {
         s += i
@@ -47,7 +47,7 @@ fn total_or_half(n: int) -> int or float {
     return 0.5
 }
 // the union a call returns is returned again
-fn relay(n: int) -> int or float {
+fn relay(n: int) -> int | float {
     return make(n)
 }
 

@@ -1,12 +1,12 @@
 // a union param takes the scalars of a native caller
-fn weigh(x: int or float) -> int {
+fn weigh(x: int | float) -> int {
     if (type(x) == "int") {
         return x * 2
     }
     return 1
 }
 // a union goes from one native function to another
-fn forward(x: int or float, n: int) -> int {
+fn forward(x: int | float, n: int) -> int {
     let s = 0
     for (i in 0..n) {
         s += weigh(x)
@@ -19,7 +19,7 @@ fn mixed(n: int) -> int {
     return weigh(n) + weigh(f)
 }
 // a bool member, from a variable, a literal and a comparison
-fn flag(x: float or bool) -> bool {
+fn flag(x: float | bool) -> bool {
     return type(x) == "bool"
 }
 fn flags(n: int) -> int {
@@ -37,14 +37,14 @@ fn flags(n: int) -> int {
     return s
 }
 // a union arg and a union return, recursively
-fn rec(n: int, x: int or float) -> int or float {
+fn rec(n: int, x: int | float) -> int | float {
     if (n == 0) {
         return x
     }
     return rec(n - 1, x)
 }
 // two union args
-fn both(a: int or float, b: int or bool) -> int {
+fn both(a: int | float, b: int | bool) -> int {
     let s = 0
     if (type(a) == "int") {
         s += 1
@@ -54,7 +54,7 @@ fn both(a: int or float, b: int or bool) -> int {
     }
     return s
 }
-fn both_caller(a: int or float, n: int) -> int {
+fn both_caller(a: int | float, n: int) -> int {
     return both(a, n) + both(a, true) + both(1.5, n > 2)
 }
 let total = 0

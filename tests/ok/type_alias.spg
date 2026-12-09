@@ -1,0 +1,23 @@
+// `type` names a type, it holds no value. the alias is replaced where a type is read
+type Value = string | int | float | bool
+
+let data: map<string, Value> = [
+    "name": "Julian",
+    "age": 21,
+    "height": 1.83,
+    "alive": true
+]
+
+print(data["name"])
+print(data["age"])
+print(data["height"])
+print(data["alive"])
+
+type Num = int | float
+
+fn twice(n: Num) -> Num {
+    if (type(n) == "int") { return n * 2 } else { return n * 2.0 }
+}
+
+print(twice(4))
+print(twice(1.25))

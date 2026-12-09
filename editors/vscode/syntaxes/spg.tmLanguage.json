@@ -258,7 +258,7 @@
           }
         },
         {
-          "match": "(?<![\\p{L}\\p{N}_])(?:let|const|fn|struct|enum|namespace)(?![\\p{L}\\p{N}_])",
+          "match": "(?<![\\p{L}\\p{N}_])(?:let|const|fn|struct|enum|namespace|type)(?![\\p{L}\\p{N}_])",
           "name": "storage.type.spg"
         },
         {

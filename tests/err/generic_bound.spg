@@ -1,4 +1,4 @@
-fn add<T: int or float>(n: T) -> T {
+fn add<T: int | float>(n: T) -> T {
     return n + 1
 }
 

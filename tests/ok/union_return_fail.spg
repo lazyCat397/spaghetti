@@ -1,5 +1,5 @@
 // native fails in the middle of a union-returning function (the add overflows): the VM reruns it, and it wraps
-fn grow(n: int) -> int or float {
+fn grow(n: int) -> int | float {
     let s = 9223372036854775800
     if (n > 3) {
         s = s + n * 10
