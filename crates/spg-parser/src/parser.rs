@@ -518,10 +518,11 @@ impl Parser {
         let value = self.parse_expr()?;
 
         let hidden = format!("$let_{}_{}", pos.line, pos.col);
+        let arity = names.len();
         for (i, name) in names.into_iter().enumerate() {
             let object = Box::new(Expr::Ident(hidden.clone(), pos.clone()));
             let part = if is_array {
-                Expr::Index { array: object, index: Box::new(Expr::IntLit(i as i64, pos.clone())), pos: pos.clone() }
+                Expr::Element { object, index: i, arity, pos: pos.clone() }
             } else {
                 Expr::Field { object, field: name.clone(), pos: pos.clone() }
             };
@@ -1710,10 +1711,22 @@ impl Parser {
             TokenKind::TypeString => Ok(TypeExpr::String),
             TokenKind::TypeVoid => Ok(TypeExpr::Void),
             // `(A or B)`: a group, so `(A or B)?` is an optional union
+            // `(int, string)`: a tuple type, when a comma follows the first type
             TokenKind::LParen => {
-                let inner = self.parse_type_expr()?;
+                let first = self.parse_type_expr()?;
+                if self.match_kind(&TokenKind::Comma) {
+                    let mut items = vec![first];
+                    while !self.check(&TokenKind::RParen) {
+                        items.push(self.parse_type_expr()?);
+                        if !self.match_kind(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect(TokenKind::RParen, "')' (closes the tuple type)")?;
+                    return Ok(TypeExpr::Tuple(items));
+                }
                 self.expect(TokenKind::RParen, "')' (closes the type group)")?;
-                Ok(inner)
+                Ok(first)
             }
             TokenKind::Function => {
                 self.expect(TokenKind::LParen, "'(' (fn(T, ...) -> R)")?;
@@ -2170,6 +2183,14 @@ impl Parser {
             } else if self.check(&TokenKind::Dot) {
                 let pos = self.peek_pos();
                 self.advance(); // .
+                // `t.0`, `t.1`: a tuple position. a Field named by the number; the
+                // typechecker reads it as a position only on a tuple
+                if let TokenKind::Int(n) = self.peek().kind.clone() {
+                    self.advance();
+                    let span = self.expr_span(&expr, pos);
+                    expr = Expr::Field { object: Box::new(expr), field: n.to_string(), pos: span };
+                    continue;
+                }
                 // `x.string()`, `x.int()`, `x.float()`: the type keywords are also
                 // method names after a dot (other names aren't affected)
                 let field = match self.peek().kind {
@@ -2332,9 +2353,21 @@ impl Parser {
                 }
             }
             TokenKind::LParen => {
-                let expr = self.parse_expr()?;
+                let first = self.parse_expr()?;
+                // `(a, b)` and `(x,)`: a tuple, when a comma follows the first expression
+                if self.match_kind(&TokenKind::Comma) {
+                    let mut items = vec![first];
+                    while !self.check(&TokenKind::RParen) {
+                        items.push(self.parse_expr()?);
+                        if !self.match_kind(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect(TokenKind::RParen, "')' (closes the tuple)")?;
+                    return Ok(Expr::Tuple(items, pos));
+                }
                 self.expect(TokenKind::RParen, "')'")?;
-                Ok(expr)
+                Ok(first)
             }
             TokenKind::LBracket => {
                 // `[:]` is the empty map

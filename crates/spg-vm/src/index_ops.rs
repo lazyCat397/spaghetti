@@ -34,17 +34,18 @@ fn out_of_bounds(index: i64, len: usize) -> RuntimeError {
 #[inline(never)]
 pub(crate) fn get_dup_locals(locals: &[Value], stack: &mut Vec<Value>, arr: usize, i: usize) -> Result<(), RuntimeError> {
     let index = local_int(locals, i)?;
-    let (array, elem) = match &locals[arr] {
-        Value::Array(a) => {
+    // the same kind goes back on the stack: a tuple stays a tuple (it prints as one)
+    let (array, elem, is_tuple) = match &locals[arr] {
+        Value::Array(a) | Value::Tuple(a) => {
             let items = a.borrow();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));
             }
-            (a.clone(), items[index as usize].clone())
+            (a.clone(), items[index as usize].clone(), matches!(&locals[arr], Value::Tuple(_)))
         }
         other => return Err(not_array(other)),
     };
-    stack.push(Value::Array(array));
+    stack.push(if is_tuple { Value::Tuple(array) } else { Value::Array(array) });
     stack.push(Value::Int(index));
     stack.push(elem);
     Ok(())
@@ -55,8 +56,8 @@ pub(crate) fn get_dup_locals(locals: &[Value], stack: &mut Vec<Value>, arr: usiz
 pub(crate) fn add_const_locals(locals: &[Value], arr: usize, idx: usize, k: i64) -> Result<(), RuntimeError> {
     let index = local_int(locals, idx)?;
     match &locals[arr] {
-        Value::Array(a) => {
-            crate::frozen::check_array(a)?;
+        Value::Array(a) | Value::Tuple(a) => {
+            crate::frozen::check_container_value(&locals[arr])?;
             let mut items = a.borrow_mut();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));
@@ -81,8 +82,8 @@ macro_rules! op_locals {
             let v = $local(locals, x)?;
             let index = local_int(locals, idx)?;
             match &locals[arr] {
-                Value::Array(a) => {
-                    crate::frozen::check_array(a)?;
+                Value::Array(a) | Value::Tuple(a) => {
+                    crate::frozen::check_container_value(&locals[arr])?;
                     let mut items = a.borrow_mut();
                     if index < 0 || index as usize >= items.len() {
                         return Err(out_of_bounds(index, items.len()));
@@ -122,8 +123,8 @@ fn store(locals: &[Value], arr: usize, idx: usize, value: Value) -> Result<(), R
     // same order as `IndexSet`: index type, then array type, then bounds. don't reorder it.
     let index = local_int(locals, idx)?;
     match &locals[arr] {
-        Value::Array(a) => {
-            crate::frozen::check_array(a)?;
+        Value::Array(a) | Value::Tuple(a) => {
+            crate::frozen::check_container_value(&locals[arr])?;
             let mut items = a.borrow_mut();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));
@@ -142,8 +143,12 @@ pub(crate) fn set_local_local(locals: &[Value], stack: &mut Vec<Value>, idx: usi
     let index = local_int(locals, idx)?;
     let value = locals[v].clone();
     match stack.pop() {
-        Some(Value::Array(array)) => {
-            crate::frozen::check_array(&array)?;
+        Some(target @ (Value::Array(_) | Value::Tuple(_))) => {
+            crate::frozen::check_container_value(&target)?;
+            let array = match target {
+                Value::Array(a) | Value::Tuple(a) => a,
+                _ => unreachable!("matched above"),
+            };
             let mut items = array.borrow_mut();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));

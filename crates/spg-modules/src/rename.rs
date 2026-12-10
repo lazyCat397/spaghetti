@@ -444,6 +444,14 @@ impl<'a> Renamer<'a> {
             // `int::max` names no user identifier: nothing to rename
             Expr::IntLit(..) | Expr::UIntLit(..) | Expr::FloatLit(..) | Expr::StringLit(..) | Expr::BoolLit(..) | Expr::NoneLit(..) | Expr::TypeProp { .. } => {}
 
+            Expr::Tuple(items, _) => {
+                for i in items {
+                    self.rename_expr(i);
+                }
+            }
+            Expr::Element { object, .. } => {
+                self.rename_expr(object);
+            }
             Expr::ArrayLit(items, _) => {
                 for i in items {
                     self.rename_expr(i);

@@ -535,7 +535,13 @@ impl<'a> Lexer<'a> {
 
         self.read_digit_run(&mut text, |c| c.is_ascii_digit());
 
-        if self.peek() == Some('.') && self.peek_next().map_or(false, |n| n.is_ascii_digit()) {
+        // `t.0.1`: a number right after a member dot is a tuple position, so the dot after
+        // it is another member access, not a decimal point. `..` (a range) doesn't count
+        let after_member_dot = start >= 2
+            && self.source[start - 1] == '.'
+            && self.source[start - 2] != '.';
+
+        if !after_member_dot && self.peek() == Some('.') && self.peek_next().map_or(false, |n| n.is_ascii_digit()) {
             is_float = true;
             text.push('.');
             self.advance();

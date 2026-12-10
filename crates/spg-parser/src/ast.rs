@@ -116,6 +116,9 @@ pub enum TypeExpr {
     /// `A | B | ...`: a value of any of these types. at least two (a lone type is just the type).
     /// `(A | B)?` groups it, and `A | B?` is `A | (B?)`
     Union(Vec<TypeExpr>),
+    /// `(int, string)`: a tuple type. fixed length, each position has its own type. at least
+    /// one element (a one-element tuple is `(T,)`, with the comma)
+    Tuple(Vec<TypeExpr>),
 }
 
 // expressions. always produce a value
@@ -131,6 +134,8 @@ pub enum Expr {
     /// `none`: the absent value of an optional type
     NoneLit(Pos),
     ArrayLit(Vec<Expr>, Pos),
+    /// `(1, "x")`: a tuple value. `(x,)` is a one-element tuple (the comma makes it one)
+    Tuple(Vec<Expr>, Pos),
     /// `["a": 1, "b": 2]`, and `[:]` for the empty map (no entries). lonely map.
     MapLit(Vec<(Expr, Expr)>, Pos),
 
@@ -193,10 +198,21 @@ pub enum Expr {
         pos: Pos,
     },
 
-    /// `obj.field`: reading a struct field
+    /// `obj.field`: reading a struct field. on a tuple, `t.0` is a Field whose name is the
+    /// position (`"0"`); the typechecker tells the two apart by the object's type
     Field {
         object: Box<Expr>,
         field: String,
+        pos: Pos,
+    },
+
+    /// one name of a destructuring `let (a, b) = v;`: the position `index` of `object` (the
+    /// hidden name). `arity` is the number of names. the typechecker lowers it to an index
+    /// for an array, and checks the arity against the tuple for a tuple
+    Element {
+        object: Box<Expr>,
+        index: usize,
+        arity: usize,
         pos: Pos,
     },
 
@@ -580,6 +596,7 @@ impl Expr {
             | Expr::BoolLit(_, p)
             | Expr::NoneLit(p)
             | Expr::ArrayLit(_, p)
+            | Expr::Tuple(_, p)
             | Expr::MapLit(_, p)
             | Expr::Ident(_, p) => Some(p),
             Expr::Binary { pos, .. }
@@ -590,6 +607,7 @@ impl Expr {
             | Expr::Index { pos, .. }
             | Expr::StructLit { pos, .. }
             | Expr::Field { pos, .. }
+            | Expr::Element { pos, .. }
             | Expr::TypeProp { pos, .. }
             | Expr::IfExpr { pos, .. }
             | Expr::Lambda { pos, .. } => Some(pos),

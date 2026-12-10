@@ -1,0 +1,4 @@
+fn take(t: (int, string)) -> int {
+    return 0
+}
+take(5)

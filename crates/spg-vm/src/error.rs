@@ -24,6 +24,8 @@ pub enum RuntimeError {
     IndexOutOfBounds { index: i64, len: usize },
     /// a write to a `const` value, or to anything reachable from one. it's read-only.
     ReadOnly,
+    /// the same, for a tuple: a tuple has no `.copy()`, so its message says how to make a changeable copy
+    ReadOnlyTuple,
     /// the text of a value (for `print` or a string conversion) would be longer than `limit` bytes: the text is
     /// not cut short, the operation stops with this error
     OutputTooLarge { limit: usize },
@@ -128,6 +130,7 @@ impl fmt::Display for RuntimeError {
                 write!(f, "index out of bounds: {} (array has {} element(s))", index, len)
             }
             RuntimeError::ReadOnly => write!(f, "cannot modify a const value (it is read-only); use .copy() to change a copy"),
+            RuntimeError::ReadOnlyTuple => write!(f, "cannot modify a const tuple (it is read-only)"),
             RuntimeError::OutputTooLarge { limit } => write!(
                 f,
                 "the text of this value is larger than {} MiB, the limit of one print, one string conversion or one JSON text; use a smaller part of it",

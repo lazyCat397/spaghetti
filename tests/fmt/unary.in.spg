@@ -1,0 +1,19 @@
+let a = 1
+-1
+let b = 1.5
+-1.5
+let v = 3
+let c = -v
+let d = a -1
+let e = a - 1
+let f = (-1)
+let g = f(a, -v)
+let h = [-1, !true]
+let i = 2 * -v
+let j = a
+-v
+let k = (1 +
+    -2)
+let m = [1,
+    -2,
+    -3]

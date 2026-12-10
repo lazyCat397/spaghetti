@@ -89,6 +89,19 @@ ok diamond.spg          '120\n120'
 ok same_name.spg        '10'
 ok struct_forms.spg           '11\n21\n4\n6\n77\n40'
 ok destructuring_let.spg '30\n12\n7.5\noi mundo\n0\n11'
+ok tuple_write_regression.spg '(7, 2)\n(2, 2)\n(8, 2)\n(2, 2)\n(1, 3)\n(1, ab)\n(2.5, 2)\n[2, 2]\n(6, 8)'
+err tuple_err_type.spg 'E0224'
+err tuple_err_call_place.spg 'E0223'
+err tuple_err_position.spg 'E0221'
+err tuple_err_name.spg 'E0220'
+err tuple_err_arity.spg 'E0222'
+ok tuple_const_catch.spg 'cannot modify a const tuple (it is read-only)\n(1, 2)'
+ok json_shape.spg '[18446744073709551615,1]\n[18446744073709551615,0.1]\n[\n  18446744073709551615,\n  0.1\n]\n[[7,0.3]]\n[1,2]\n[5]\n{"big":18446744073709551615,"small":0.1,"pair":[3,0.7],"name":"x"}\n{"k":18446744073709551615}\n{"18446744073709551615":0.1}\n18446744073709551615\nnull\n[[1,18446744073709551615]]\n42\n9223372036854775807\n0.1'
+err tuple_err_const.spg 'E0300'
+ok tuple_jit_hot.spg '220000\n12515000.0\n(5001, 2.5, true)\n(9999, 0)\n132000\n5000449992\n(4, 100002)\n625037500.0\n(0, 12500.5)\n570011\n(21, 20, 30)'
+ok tuple_shape.spg '(18446744073709551615, 0.1)\n(5, 6)\n(1, 2.5)\n((1, 0.1), (0.2, 3))\n(-1, 18446744073709551615, 0.1, 0.1, s, true)\n[(7, 0.3), (8, 0.7)]\n(18446744073709551615, 0.1)\nx((1, 0.1), (0.2, 3))\n(18446744073709551615,)\n(18446744073709551615, 0.1)\nnone\n[k: (18446744073709551615, 0.1)]\nBox2 { pair: (18446744073709551615, 0.1), plain: (3, z) }\n(18446744073709551615, 0.1)\n[(18446744073709551615, 1), (2, 3)]\n[18446744073709551615, 1]\n((9,), [0.1])'
+err tuple_err_arg_type.spg 'E0224'
+err tuple_err_arg_arity.spg 'E0004' 'expects (int, int), got (int, int, int)'
 ok shadowing.spg         '6\n7\n500\n1000\n500'
 ok builtin_homonimo.spg  '1001\n3'
 ok value_methods.spg       'hello!\n42\n1.5\nfalse\nspg!!\nabab'
@@ -128,6 +141,10 @@ exact1() {  # exact1 <file> <expected output> — exit code 1 and EXACT output (
     if [ "$code" = 1 ] && [ "$got" = "$want" ]; then pass=$((pass+1)); tick; else
         fail=$((fail+1)); tick; say "FAIL err/$1 (exit=$code)"; echo "  want: $(echo "$want" | tr '\n' '|')"; echo "  got:  $(echo "$got" | tr '\n' '|')"; fi
 }
+exact1 tuple_err_help_item.spg '1 type error(s) found:\nerror[E0224]: position 1 of (int, string) must be string, but int was given\n  --> err/tuple_err_help_item.spg:2:5\n   |\n 2 | p.1 = 2\n   |     ^\n   = why: the value must have the type of its tuple position\n   = help: position 1 takes a string, for example: "text"\n   = help: or convert the value first with @into.string(value)'
+exact1 tuple_err_help_place.spg '1 type error(s) found:\nerror[E0223]: a tuple can only change through a variable, a field or an element, not a value that a call or a literal gives\n  --> err/tuple_err_help_place.spg:4:10\n   |\n 4 | make().0 = 3\n   |          ^\n   = why: a tuple can only be changed where it is stored\n   = help: store the value in a let first, for example: let t = make(), then change t.0 = 3'
+exact1 tuple_err_help_arg.spg '1 type error(s) found:\nerror[E0004]: '\''take'\'' argument #1 expects (int, string), got int\n  --> err/tuple_err_help_arg.spg:4:6\n   |\n 4 | take(5)\n   |      ^\n   = why: each parameter has one type, and there is no implicit conversion to another type\n   = help: pass a (int, string) here, for example: (0, "text")\n   = help: or build a tuple with these types in the same positions'
+exact1 tuple_err_help_name.spg '1 type error(s) found:\nerror[E0220]: '\''first'\'' is not a position of (int, int): a tuple is read by its number, like p.0\n  --> err/tuple_err_help_name.spg:2:7\n   |\n 2 | print(p.first)\n   |       ~^~~~~~\n   = why: tuple positions are numbers: t.0, t.1, ...\n   = help: (int, int) has 2 positions: read them as t.0 to t.1'
 lines() {  # lines <file> <number of lines> <last line> — nothing may be lost beyond the buffer
     if skip_nojit "ok/$1"; then return 0; fi
     raw=$(spgrun "ok/$1" 2>&1); code=$?; got=$(printf '%s' "$raw" | norm)
@@ -906,6 +923,26 @@ got=$(cat "$fdir/x.spg"); want=$(printf 'struct Box<T: Numeric> {\n    value: T\
 if [ "$got" = "$want" ]; then pass=$((pass+1)); tick; else
     fail=$((fail+1)); tick; say "FAIL fmt/generic_struct"; echo "  got: $got"; fi
 rm -rf "$fdir"
+
+# spg fmt: tuples (types, unit tuples, literals, p.0 and p.0.1, p.0 op= v, let (a, b), nested) are laid out
+# as in tests/fmt/tuples.out.spg; formatting that output again changes nothing (idempotent), and it passes --check
+fdir=$(mktemp -d)
+cp fmt/tuples.in.spg "$fdir/x.spg"
+spgrun fmt "$fdir/x.spg" >/dev/null 2>&1
+first=$(cat "$fdir/x.spg")
+spgrun fmt "$fdir/x.spg" >/dev/null 2>&1
+if cmp -s "$fdir/x.spg" fmt/tuples.out.spg && [ "$first" = "$(cat fmt/tuples.out.spg)" ] && spgrun fmt --check "$fdir/x.spg" >/dev/null 2>&1; then pass=$((pass+1)); tick; else
+    fail=$((fail+1)); tick; say "FAIL fmt/tuples (layout or not idempotent)"; diff fmt/tuples.out.spg "$fdir/x.spg" | head -20; fi
+rm -rf "$fdir"
+
+# spg fmt: a unary - ! or ~ that opens a line stays unary (`-1` on its own line is not `- 1`), while a binary minus
+# keeps its spaces; the output is the same on a second run (idempotent) and passes --check
+udir=$(mktemp -d)
+cp fmt/unary.in.spg "$udir/x.spg"
+spgrun fmt "$udir/x.spg" >/dev/null 2>&1
+if cmp -s "$udir/x.spg" fmt/unary.out.spg && spgrun fmt "$udir/x.spg" >/dev/null 2>&1 && cmp -s "$udir/x.spg" fmt/unary.out.spg && spgrun fmt --check "$udir/x.spg" >/dev/null 2>&1; then pass=$((pass+1)); tick; else
+    fail=$((fail+1)); tick; say "FAIL fmt/unary (layout or not idempotent)"; diff fmt/unary.out.spg "$udir/x.spg" | head -20; fi
+rm -rf "$udir"
 
 # ps.* (attach #ps): the no-PowerShell path (runs with an empty PATH, so it works the same on every machine)
 raw=$(timeout 30 env PATH=/nonexistent "$SPG" ok/ps_missing.spg </dev/null 2>&1); code=$?

@@ -366,6 +366,31 @@ fn tok_text(k: &T) -> &'static str {
 /// returns its text and the index just after it
 fn read_type(tokens: &[Token], mut i: usize) -> (String, usize) {
     let mut text = String::new();
+    // `(int, string)`: a tuple type (or a group), read through its closing paren
+    if kind(tokens, i) == Some(&T::LParen) {
+        let mut nest = 0;
+        while i < tokens.len() {
+            match &tokens[i].kind {
+                T::LParen => nest += 1,
+                T::RParen => nest -= 1,
+                _ => {}
+            }
+            match &tokens[i].kind {
+                T::Ident(n) => text.push_str(n),
+                // the parens and union operators are spelled out here; tok_text leaves them empty
+                T::LParen => text.push('('),
+                T::RParen => text.push(')'),
+                T::Pipe => text.push_str(" | "),
+                T::OrOr => text.push_str(" or "),
+                k => text.push_str(tok_text(k)),
+            }
+            i += 1;
+            if nest == 0 {
+                break;
+            }
+        }
+        return (text, i);
+    }
     match kind(tokens, i) {
         Some(T::Ident(n)) => text.push_str(n),
         Some(k) if !tok_text(k).is_empty() => text.push_str(tok_text(k)),
@@ -672,7 +697,9 @@ fn initializer_end(tokens: &[Token], start: usize) -> usize {
                 | T::Struct | T::Enum | T::Attach | T::Use | T::From | T::Public | T::Eof
         )
     };
-    let mut nest = 0i32;
+    // a literal that starts with `(` (a tuple): its own paren is open from the start, so the
+    // scan runs through its close and not up to it
+    let mut nest = if kind(tokens, start) == Some(&T::LParen) { 1i32 } else { 0 };
     let mut end = start;
     while end + 1 < tokens.len() {
         let next = &tokens[end + 1].kind;
@@ -859,7 +886,63 @@ pub(crate) fn literal_struct_type(tokens: &[Token], open: usize, end: usize, nam
     }
 }
 
+/// the item types of a tuple type written as text: `(int, string)`, or `(int,)` with its comma.
+/// None for any other type, and for a group `(int)` or a union `(int | string)`
+pub(crate) fn tuple_items(ty: &str) -> Option<Vec<String>> {
+    let inner = ty.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut nest = 0i32;
+    for c in inner.chars() {
+        match c {
+            '(' | '<' | '[' => nest += 1,
+            ')' | '>' | ']' => nest -= 1,
+            _ => {}
+        }
+        if c == ',' && nest == 0 {
+            parts.push(cur.trim().to_string());
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+    }
+    let last = cur.trim().to_string();
+    // `(int,)`: the comma is the last thing, so the list is that one item
+    let trailing = last.is_empty();
+    if !trailing {
+        parts.push(last);
+    }
+    if parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    if parts.len() < 2 && !(trailing && parts.len() == 1) {
+        return None;
+    }
+    Some(parts)
+}
+
 fn members_of(ty: &str, decls: &Decls) -> Vec<Member> {
+    let mut out = members_of_plain(ty, decls);
+    if let Some(items) = tuple_items(ty) {
+        // one entry per position that exists: `t.0`, `t.1`, ... and nothing past the last one
+        let mut positions: Vec<Member> = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| Member {
+                name: i.to_string(),
+                detail: format!("{}: {}", i, item),
+                kind: KIND_FIELD,
+                insert: None,
+                doc: Some("a position of the tuple: read it as t.0, t.1, ..."),
+            })
+            .collect();
+        positions.append(&mut out);
+        return positions;
+    }
+    out
+}
+
+fn members_of_plain(ty: &str, decls: &Decls) -> Vec<Member> {
     // the user's methods on this value type come first, then the built-in ones
     let mut out: Vec<Member> = decls
         .value_methods
@@ -1049,12 +1132,62 @@ pub fn after_dot_expr(tokens: &[Token], at: usize, decls: &Decls) -> Vec<Member>
     }
 }
 
+/// the type of a tuple literal `(a, b)` or `(x,)` whose parens are `open` and `end`: the type of each
+/// item, in order. None when the parens are a call or a group, or an item's type can't be told
+fn tuple_literal_type(tokens: &[Token], depth: &[i32], at: usize, open: usize, end: usize, decls: &Decls) -> Option<String> {
+    // `f(...)`, `@ns.f(...)`, `xs[0](...)`: a call, not a literal
+    if open >= 1 && matches!(kind(tokens, open - 1), Some(T::Ident(_) | T::Namespace(_) | T::RParen | T::RBracket)) {
+        return None;
+    }
+    // the items: the tokens between the parens, cut at the commas outside any nested bracket
+    let mut items: Vec<(usize, usize)> = Vec::new();
+    let mut nest = 0i32;
+    let mut start = open + 1;
+    for k in open + 1..end {
+        match kind(tokens, k) {
+            Some(T::LParen | T::LBracket | T::LBrace) => nest += 1,
+            Some(T::RParen | T::RBracket | T::RBrace) => nest -= 1,
+            Some(T::Comma) if nest == 0 => {
+                items.push((start, k));
+                start = k + 1;
+            }
+            _ => {}
+        }
+    }
+    // `(5,)`: the comma is the last token, so there is one item and nothing after it
+    let trailing = !items.is_empty() && start == end;
+    if start < end {
+        items.push((start, end));
+    }
+    // `()` and `(x)` are not tuples; `(x,)` is
+    if items.is_empty() || (items.len() == 1 && !trailing) {
+        return None;
+    }
+    let mut types = Vec::new();
+    for (s, e) in items {
+        if s >= e {
+            return None; // an empty item, as in `(1,,2)`
+        }
+        types.push(expr_type(tokens, depth, at, e - 1, decls)?);
+    }
+    Some(if types.len() == 1 {
+        format!("({},)", types[0])
+    } else {
+        format!("({})", types.join(", "))
+    })
+}
+
 /// the type of the expression whose LAST token is `end`. literals, calls, indexes and
 /// struct literals; plain names and field chains go through `resolve_head` and the
 /// struct tables. `None` when the type can't be told from what is written
 fn expr_type(tokens: &[Token], depth: &[i32], at: usize, end: usize, decls: &Decls) -> Option<String> {
     match &tokens.get(end)?.kind {
         T::Str(_) => Some("string".to_string()),
+        // `t.0`, `p.1.0`: a position of the tuple before the dot
+        T::Int(n) if end >= 2 && kind(tokens, end - 1) == Some(&T::Dot) => {
+            let base = expr_type(tokens, depth, at, end - 2, decls)?;
+            tuple_items(&base)?.into_iter().nth(usize::try_from(*n).ok()?)
+        }
         T::Int(_) => Some("int".to_string()),
         T::Float(_) => Some("float".to_string()),
         T::Bool(_) => Some("bool".to_string()),
@@ -1088,6 +1221,9 @@ fn expr_type(tokens: &[Token], depth: &[i32], at: usize, end: usize, decls: &Dec
         }
         T::RParen => {
             let open = matching_open(tokens, end)?;
+            if let Some(t) = tuple_literal_type(tokens, depth, at, open, end, decls) {
+                return Some(t);
+            }
             let callee = match kind(tokens, open.checked_sub(1)?)? {
                 T::Ident(f) => f.clone(),
                 _ => return None,
@@ -1638,4 +1774,147 @@ fn split_signature(sig: &str) -> (String, String) {
         None => String::new(),
     };
     (rest, ret)
+}
+
+#[cfg(test)]
+mod tuple_member_tests {
+    use super::*;
+
+    /// the tokens, the number of tokens before the cursor (line and column are 0-based), and the declarations
+    fn setup(text: &str, line: usize, col: usize) -> (Vec<Token>, usize, Decls) {
+        let tokens = spg_lexer::Lexer::new(text).tokenize().unwrap();
+        let at = tokens.iter().filter(|t| (t.line - 1, t.col - 1) < (line, col)).count();
+        let decls = Decls::from_tokens(&tokens);
+        (tokens, at, decls)
+    }
+
+    /// the positions offered (the members that are a tuple's own positions, `0`, `1`, ...)
+    fn positions(ms: &[Member]) -> Vec<(String, String)> {
+        ms.iter()
+            .filter(|m| m.name.chars().all(|c| c.is_ascii_digit()) && !m.name.is_empty())
+            .map(|m| (m.name.clone(), m.detail.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_pair_offers_its_two_positions_with_their_types() {
+        let (t, at, d) = setup("let t: (int, string) = (1, \"a\")\nt.\n", 1, 2);
+        let ms = after_dot(&t, at, &["t".into()], &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: int".to_string()), ("1".to_string(), "1: string".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_unit_tuple_offers_only_position_zero() {
+        // `(int,)` is a one-item tuple: its comma is part of the type
+        let (t, at, d) = setup("let u: (int,) = (5,)\nu.\n", 1, 2);
+        let ms = after_dot(&t, at, &["u".into()], &d);
+        assert_eq!(positions(&ms), vec![("0".to_string(), "0: int".to_string())]);
+    }
+
+    #[test]
+    fn a_larger_tuple_offers_every_position_and_no_more() {
+        let (t, at, d) = setup("let w: (int, float, bool, string) = (1, 2.0, true, \"s\")\nw.\n", 1, 2);
+        let ms = after_dot(&t, at, &["w".into()], &d);
+        let names: Vec<String> = positions(&ms).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, vec!["0", "1", "2", "3"], "no position past the last one");
+    }
+
+    #[test]
+    fn a_nested_tuple_is_read_position_by_position() {
+        // `n.0.`: the position 0 of n is the pair (int, string), and its own positions are offered
+        let text = "let n: ((int, string), bool) = ((1, \"a\"), true)\nn.0.\n";
+        let (t, at, d) = setup(text, 1, 4);
+        let ms = after_dot_expr(&t, at, &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: int".to_string()), ("1".to_string(), "1: string".to_string())]
+        );
+        // `n.` offers the two outer positions, the first of them a pair
+        let (t, at, d) = setup(text, 1, 2);
+        let ms = after_dot(&t, at, &["n".into()], &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: (int, string)".to_string()), ("1".to_string(), "1: bool".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_tuple_parameter_inside_a_function() {
+        let text = "fn f(p: (int, float)) -> int {\n    p.\n    return 0\n}\n";
+        let (t, at, d) = setup(text, 1, 6);
+        let ms = after_dot(&t, at, &["p".into()], &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: int".to_string()), ("1".to_string(), "1: float".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_tuple_without_a_written_type_takes_its_literal_types() {
+        let (t, at, d) = setup("let v = (1, 2.5)\nv.\n", 1, 2);
+        let ms = after_dot(&t, at, &["v".into()], &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: int".to_string()), ("1".to_string(), "1: float".to_string())]
+        );
+    }
+
+    #[test]
+    fn the_result_of_a_function_returning_a_tuple() {
+        let text = "fn pair() -> (int, string) { return (1, \"a\") }\nlet q = pair()\nq.\n";
+        let (t, at, d) = setup(text, 2, 2);
+        let ms = after_dot(&t, at, &["q".into()], &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: int".to_string()), ("1".to_string(), "1: string".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_tuple_field_of_a_struct() {
+        let text = "struct S { p: (int, bool) }\nlet s = S { p: (1, true) }\ns.p.\n";
+        let (t, at, d) = setup(text, 2, 4);
+        let ms = after_dot_expr(&t, at, &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: int".to_string()), ("1".to_string(), "1: bool".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_group_and_a_union_are_not_tuples() {
+        assert_eq!(tuple_items("(int)"), None);
+        assert_eq!(tuple_items("(int | string)"), None);
+        assert_eq!(tuple_items("()"), None);
+        assert_eq!(tuple_items("int"), None);
+        assert_eq!(tuple_items("(int, string)?"), None);
+        assert_eq!(tuple_items("(int, string)"), Some(vec!["int".to_string(), "string".to_string()]));
+        assert_eq!(tuple_items("(int,)"), Some(vec!["int".to_string()]));
+        assert_eq!(tuple_items("((int, string), map<string, int>)").map(|v| v.len()), Some(2));
+    }
+
+    #[test]
+    fn a_call_is_not_a_tuple_literal() {
+        // `f(1, 2).` is the result of a call, not a tuple: no positions are offered for it
+        let text = "fn f(a: int, b: int) -> int { return a }\nf(1, 2).\n";
+        let (t, at, d) = setup(text, 1, 7);
+        let ms = after_dot_expr(&t, at, &d);
+        assert!(positions(&ms).is_empty(), "a call result is an int, not a tuple");
+    }
+
+    #[test]
+    fn arrays_and_structs_keep_their_members_and_gain_no_positions() {
+        let text = "struct P { x: int }\nlet p = P { x: 1 }\nlet a: array<int> = [1, 2]\np.\na.\n";
+        let (t, at, d) = setup(text, 3, 2);
+        let ms = after_dot(&t, at, &["p".into()], &d);
+        assert!(ms.iter().any(|m| m.name == "x"), "the struct field is still offered");
+        assert!(positions(&ms).is_empty(), "a struct has no positions");
+        let (t, at, d) = setup(text, 4, 2);
+        let ms = after_dot(&t, at, &["a".into()], &d);
+        assert!(ms.iter().any(|m| m.name == "copy"), "arrays keep copy()");
+        assert!(positions(&ms).is_empty(), "an array has no positions");
+    }
 }

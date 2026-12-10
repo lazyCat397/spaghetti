@@ -1,0 +1,33 @@
+// regression: writes by position on tuples, alone and combined, with and without the JIT
+let p = (1, 2);
+p.0 = 7;
+print(p);
+let q = (1, 2);
+q.0 += 1;
+print(q);
+let r = (1, 2);
+r.0 = 7;
+r.0 += 1;
+print(r);
+let k = 1;
+let s = (1, 2);
+s.0 += k;
+print(s);
+let t = (1, 2);
+t.1 += k;
+print(t);
+let u = (1, "a");
+u.1 += "b";
+print(u);
+let f = (1.5, 2);
+f.0 += 1.0;
+print(f);
+let a = [1, 2];
+a[0] += k;
+print(a);
+let w = (0, 0);
+for (i in 0..4) {
+    w.0 += i;
+    w.1 = w.1 + 2;
+}
+print(w);

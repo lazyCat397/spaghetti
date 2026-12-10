@@ -222,6 +222,9 @@ pub enum Value {
     Bool(bool),
     String(Rc<String>),
     Array(ArrayRef),
+    /// `(a, b)`: a tuple. its own variant so it prints as `(a, b)` and reads as a tuple. the
+    /// same storage as an array (a shared, mutable list), and the checker keeps it to positions
+    Tuple(ArrayRef),
     Map(MapRef),
     Struct(StructRef),
     /// `(enum index, variant index)`. see `EnumDef`. 8 bytes, so `Value` doesn't
@@ -277,6 +280,7 @@ impl Value {
             Value::Bool(_) => "bool",
             Value::String(_) => "string",
             Value::Array(_) => "array",
+            Value::Tuple(_) => "tuple",
             Value::Map(_) => "map",
             Value::Struct(_) => "struct",
             Value::Enum(..) | Value::Data(_) => "enum",
@@ -298,6 +302,7 @@ impl Value {
             Value::Bool(_) => 2,
             Value::String(_) => 3,
             Value::Array(_) => 4,
+            Value::Tuple(_) => 4,
             Value::Map(_) => 5,
             Value::Func(_) => 6,
             Value::Task(_) => 7,
@@ -375,7 +380,7 @@ impl Value {
 /// one is a container, which needs the work list. kinds that have no equality (functions, tasks, cells) are
 /// never equal, as they always were
 fn scalar_equal(a: &Value, b: &Value) -> Option<bool> {
-    let container = |v: &Value| matches!(v, Value::Array(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_));
+    let container = |v: &Value| matches!(v, Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_));
     if container(a) || container(b) {
         return None;
     }
@@ -393,7 +398,9 @@ fn scalar_equal(a: &Value, b: &Value) -> Option<bool> {
 /// the identity of a pair of containers of the same kind (their two allocations), for the set of pairs seen
 fn pair_key(a: &Value, b: &Value) -> Option<(usize, usize)> {
     match (a, b) {
-        (Value::Array(x), Value::Array(y)) => Some((Rc::as_ptr(x) as usize, Rc::as_ptr(y) as usize)),
+        (Value::Array(x), Value::Array(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
+            Some((Rc::as_ptr(x) as usize, Rc::as_ptr(y) as usize))
+        }
         (Value::Map(x), Value::Map(y)) => Some((Rc::as_ptr(x) as usize, Rc::as_ptr(y) as usize)),
         (Value::Struct(x), Value::Struct(y)) => Some((Rc::as_ptr(x) as usize, Rc::as_ptr(y) as usize)),
         (Value::Data(x), Value::Data(y)) => Some((Rc::as_ptr(x) as usize, Rc::as_ptr(y) as usize)),
@@ -405,7 +412,8 @@ fn pair_key(a: &Value, b: &Value) -> Option<(usize, usize)> {
 /// a part that is not a container is decided here; a part that is one is pushed on the work list
 fn compare_containers(a: &Value, b: &Value, pending: &mut Vec<(Value, Value)>) -> bool {
     match (a, b) {
-        (Value::Array(x), Value::Array(y)) => {
+        // a tuple compares by position, like an array (same kind of storage; its type is checked statically)
+        (Value::Array(x), Value::Array(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
             let (x, y) = (x.borrow(), y.borrow());
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| compare_part(p, q, pending))
         }
@@ -467,6 +475,23 @@ pub enum Shape {
     F32,
     Array(Box<Shape>),
     Map(Box<Shape>, Box<Shape>),
+    /// a tuple: one shape per position, in order (`t(u,p)` for `(u64, int)`)
+    Tuple(Vec<Shape>),
+}
+
+/// the shape of a value that has none: every position or item without its own
+static PLAIN_SHAPE: Shape = Shape::Plain;
+
+/// the shape of item `i` of a sequence. a tuple has one shape per position; an array has one shape
+/// for all its items. `tuple` says which one `inner` is (the same cursor serves both)
+pub(crate) fn item_shape(inner: &Shape, tuple: bool, i: usize) -> &Shape {
+    if !tuple {
+        return inner;
+    }
+    match inner {
+        Shape::Tuple(parts) => parts.get(i).unwrap_or(&PLAIN_SHAPE),
+        _ => &PLAIN_SHAPE,
+    }
 }
 
 impl Shape {
@@ -485,6 +510,18 @@ fn parse_shape(chars: &mut std::iter::Peekable<std::str::Chars>) -> Shape {
             let inner = parse_shape(chars);
             chars.next(); // )
             Shape::Array(Box::new(inner))
+        }
+        // `t(a,b,...)`: the shapes of the positions, comma-separated, in order
+        Some('t') => {
+            chars.next(); // (
+            let mut parts = Vec::new();
+            loop {
+                parts.push(parse_shape(chars));
+                if chars.next() != Some(',') {
+                    break; // the closing ')'
+                }
+            }
+            Shape::Tuple(parts)
         }
         Some('m') => {
             chars.next(); // (
@@ -538,8 +575,8 @@ enum Piece {
     Text(std::borrow::Cow<'static, str>),
     /// the end of a container: it is no longer one of the open containers on the path
     Leave(usize),
-    /// the next item of an array, and the shape of its items
-    Items(ArrayRef, usize, Shape),
+    /// the next item of an array (or of a tuple, closed with `)`), and the shape of its items
+    Items(ArrayRef, usize, Shape, bool),
     /// the next entry of a map, and the shapes of its keys and values
     Pairs(MapRef, usize, Shape, Shape),
     /// the next field of a struct
@@ -573,7 +610,7 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
             Piece::Leave(key) => {
                 open.remove(&key);
             }
-            Piece::Items(items, next, inner) => {
+            Piece::Items(items, next, inner, tuple) => {
                 // a run of scalars is written in one go, while the array is borrowed; the work list is only
                 // used when a container comes up (it goes back on the list, with its own cursor)
                 let found = {
@@ -586,7 +623,7 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
                                 if i > 0 {
                                     out.push_str(", ");
                                 }
-                                if write_scalar(out, item, &inner, float) {
+                                if write_scalar(out, item, item_shape(&inner, tuple, i), float) {
                                     if out.len() > limit {
                                         return Err(TextError::TooLarge { limit });
                                     }
@@ -599,10 +636,17 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
                     }
                 };
                 match found {
-                    None => out.push(']'),
+                    None => {
+                        // `(x,)`: a one-item tuple keeps its comma, so it reads as a tuple and not a group
+                        if tuple && items.borrow().len() == 1 {
+                            out.push(',');
+                        }
+                        out.push(if tuple { ')' } else { ']' });
+                    }
                     Some((i, item)) => {
-                        stack.push(Piece::Items(items.clone(), i + 1, inner.clone()));
-                        stack.push(Piece::Value(item, inner));
+                        let shape = item_shape(&inner, tuple, i).clone();
+                        stack.push(Piece::Items(items.clone(), i + 1, inner.clone(), tuple));
+                        stack.push(Piece::Value(item, shape));
                     }
                 }
             }
@@ -688,7 +732,23 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
                         out.push('[');
                         open.insert(key);
                         stack.push(Piece::Leave(key));
-                        stack.push(Piece::Items(items, 0, inner));
+                        stack.push(Piece::Items(items, 0, inner, false));
+                    }
+                }
+                Value::Tuple(items) => {
+                    let key = Rc::as_ptr(&items) as usize;
+                    if open.contains(&key) {
+                        out.push_str("...");
+                    } else {
+                        // the tuple's own shape (one entry per position); anything else reads as plain
+                        let inner = match &shape {
+                            Shape::Tuple(_) => shape.clone(),
+                            _ => Shape::Plain,
+                        };
+                        out.push('(');
+                        open.insert(key);
+                        stack.push(Piece::Leave(key));
+                        stack.push(Piece::Items(items, 0, inner, true));
                     }
                 }
                 Value::Map(m) => {
@@ -764,7 +824,7 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
 
 /// a value that is an array, a map, a struct or a variant with fields (a cell is not: it holds one of those)
 fn is_container(v: &Value) -> bool {
-    matches!(v, Value::Array(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) | Value::Cell(_))
+    matches!(v, Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) | Value::Cell(_))
 }
 
 /// writes a value that is not a container, and returns true; returns false (writing nothing) for a container or
@@ -797,7 +857,7 @@ fn write_scalar(out: &mut String, v: &Value, shape: &Shape, float: fn(f64) -> St
                 }
             }
         }),
-        Value::Cell(_) | Value::Array(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => return false,
+        Value::Cell(_) | Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => return false,
     }
     true
 }

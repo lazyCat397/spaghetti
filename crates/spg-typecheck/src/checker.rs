@@ -620,6 +620,7 @@ impl Checker {
             Ty::Named(n) if self.struct_defs.contains_key(n) && !self.namespace_names.contains(n) => inhabited.contains(n),
             Ty::Named(n) if self.enum_fields.contains_key(n) => inhabited.contains(n),
             Ty::Union(members) => members.iter().any(|m| self.ty_inhabited(m, inhabited)),
+            Ty::Tuple(items) => items.iter().all(|t| self.ty_inhabited(t, inhabited)),
             // names the checker does not know are reported by the checker that meets them, not here
             _ => true,
         }
@@ -695,6 +696,7 @@ impl Checker {
             Ty::Array(inner) | Ty::Optional(inner) | Ty::Task(inner) => self.contains_function(inner, visiting),
             Ty::Map(key, value) => self.contains_function(key, visiting) || self.contains_function(value, visiting),
             Ty::Union(members) => members.iter().any(|m| self.contains_function(m, visiting)),
+            Ty::Tuple(items) => items.iter().any(|t| self.contains_function(t, visiting)),
             Ty::Named(n) => {
                 if !visiting.insert(n.clone()) {
                     return false;
@@ -1526,6 +1528,14 @@ impl Checker {
                 } else {
                     resolve_wildcard_return(&sig.return_type, &sig.params, &arg_types)
                 };
+                // `@json.stringify(v)` and `@json.pretty(v)`: the value's static shape rides along as a second argument,
+                // so a u64 comes out unsigned and an f32 as its own text (print passes its shape the same way)
+                let mut typed_args = typed_args;
+                if matches!(name.as_str(), "@json.stringify" | "@json.pretty") && typed_args.len() == 1 {
+                    if let Some(shape) = type_shape(typed_args[0].ty()) {
+                        typed_args.push(TypedExpr::StringLit(shape));
+                    }
+                }
                 Some(TypedExpr::Call { pos: None,
                     callee: Box::new(TypedExpr::Ident { name, ty: resolved_return.clone() }),
                     args: typed_args,
@@ -3186,6 +3196,9 @@ impl Checker {
                     return self.check_stmt(&wrapped);
                 }
                 let typed_object = self.check_expr(object)?;
+                if let Ty::Tuple(items) = typed_object.ty().clone() {
+                    return self.tuple_write(object, typed_object, &items, field, None, value, pos);
+                }
                 // a struct field's declared type is what its value is checked against (`obj.tags = [1, "a"]`)
                 let hint = match typed_object.ty() {
                     Ty::Named(n) => self
@@ -3244,6 +3257,9 @@ impl Checker {
                     return self.check_stmt(&wrapped);
                 }
                 let typed_object = self.check_expr(object)?;
+                if let Ty::Tuple(items) = typed_object.ty().clone() {
+                    return self.tuple_write(object, typed_object, &items, field, Some(op), value, pos);
+                }
                 let field_hint = match typed_object.ty() {
                     Ty::Named(n) => self
                         .struct_defs
@@ -3801,6 +3817,82 @@ impl Checker {
 
     /// map keys must hash: int, string, bool or an enum. never float, array, struct.
     /// the index of `container[index]`: a literal takes the map's key type (`m[1]` with `map<u8, ...>`)
+    /// the position a tuple access names (`t.0`): the field name must be a number below the arity
+    fn tuple_position(&mut self, object: &Ty, items: &[Ty], field: &str, pos: &p::Pos) -> Option<usize> {
+        let Ok(index) = field.parse::<usize>() else {
+            self.errors.push(TypeError::TupleFieldName { field: field.to_string(), ty: object.clone(), pos: pos.clone() });
+            return None;
+        };
+        if index >= items.len() {
+            self.errors.push(TypeError::TupleIndexOutOfRange {
+                index,
+                len: items.len(),
+                ty: object.clone(),
+                pos: pos.clone(),
+            });
+            return None;
+        }
+        Some(index)
+    }
+
+    /// `t.N = v` and `t.N op= v` on a tuple. the same typed nodes as an array element write, with
+    /// the position as the index: the VM writes into the tuple it already holds.
+    /// only a place (a variable, a field, an element) can change; a call or a literal cannot
+    fn tuple_write(
+        &mut self,
+        place: &Expr,
+        object: TypedExpr,
+        items: &[Ty],
+        field: &str,
+        op: Option<&BinaryOp>,
+        value: &Expr,
+        pos: &p::Pos,
+    ) -> Option<TypedStmt> {
+        if !is_simple_place(place) {
+            self.errors.push(TypeError::TupleNotPlace { pos: pos.clone() });
+            return None;
+        }
+        let object_ty = object.ty().clone();
+        let index = self.tuple_position(&object_ty, items, field, pos)?;
+        let elem = items[index].clone();
+        match op {
+            None => {
+                let typed_value = self.check_expr_expecting(value, Some(&elem))?;
+                if !elem.accepts(typed_value.ty()) {
+                    self.errors.push(TypeError::TupleItemMismatch {
+                        index,
+                        tuple: Ty::Tuple(items.to_vec()),
+                        expected: elem,
+                        found: typed_value.ty().clone(),
+                        pos: pos.clone(),
+                    });
+                    return None;
+                }
+                Some(TypedStmt::IndexAssign { array: object, index: TypedExpr::IntLit(index as i64), value: typed_value })
+            }
+            Some(op) => {
+                let typed_value = self.check_operand_expecting(value, &elem)?;
+                let result_ty = self.binary_result_type(op, &elem, typed_value.ty(), pos)?;
+                if !elem.accepts(&result_ty) {
+                    self.errors.push(TypeError::TupleItemMismatch {
+                        index,
+                        tuple: Ty::Tuple(items.to_vec()),
+                        expected: elem,
+                        found: result_ty,
+                        pos: pos.clone(),
+                    });
+                    return None;
+                }
+                Some(TypedStmt::IndexCompoundAssign {
+                    array: object,
+                    index: TypedExpr::IntLit(index as i64),
+                    op: op.clone(),
+                    value: typed_value,
+                })
+            }
+        }
+    }
+
     fn check_index_expr(&mut self, container: &Ty, index: &Expr) -> Option<TypedExpr> {
         match container {
             Ty::Map(key, _) => self.check_operand_expecting(index, key),
@@ -4141,6 +4233,25 @@ impl Checker {
             }
         }
         match (expr, target) {
+            // `let p: (u8, i8) = (1, 2)`: each item takes its position's type
+            (Expr::Tuple(items, lit_pos), Ty::Tuple(tys)) if items.len() == tys.len() => {
+                let mut typed_items = Vec::new();
+                for (index, (item, item_ty)) in items.iter().zip(tys.iter()).enumerate() {
+                    let t = self.check_expr_expecting(item, Some(item_ty))?;
+                    if !item_ty.accepts(t.ty()) {
+                        self.errors.push(TypeError::TupleItemMismatch {
+                            index,
+                            tuple: target.clone(),
+                            expected: item_ty.clone(),
+                            found: t.ty().clone(),
+                            pos: lit_pos.clone(),
+                        });
+                        return None;
+                    }
+                    typed_items.push(t);
+                }
+                Some(TypedExpr::Tuple { items: typed_items, ty: target.clone() })
+            }
             (Expr::ArrayLit(items, lit_pos), Ty::Array(elem)) => {
                 let mut typed_items = Vec::new();
                 for item in items {
@@ -4429,6 +4540,10 @@ impl Checker {
             }
             Expr::Field { object, field, pos: fpos } => {
                 let typed_object = self.check_expr(object)?;
+                if matches!(typed_object.ty(), Ty::Tuple(_)) {
+                    self.errors.push(TypeError::IncDecTarget { pos: pos.clone() });
+                    return None;
+                }
                 if self.native_object_of(typed_object.ty()).is_some() {
                     self.errors.push(TypeError::IncDecTarget { pos: pos.clone() });
                     return None;
@@ -4604,6 +4719,53 @@ impl Checker {
             Expr::StringLit(s, _) => Some(TypedExpr::StringLit(s.clone())),
             Expr::BoolLit(b, _) => Some(TypedExpr::BoolLit(*b)),
             Expr::NoneLit(_) => Some(TypedExpr::NoneLit { ty: Ty::NoneLit }),
+
+            // `(a, b)`: a tuple of the types its items have
+            Expr::Tuple(items, _) => {
+                let mut typed_items = Vec::new();
+                for item in items {
+                    typed_items.push(self.check_expr(item)?);
+                }
+                let ty = Ty::Tuple(typed_items.iter().map(|t| t.ty().clone()).collect());
+                Some(TypedExpr::Tuple { items: typed_items, ty })
+            }
+
+            // one name of `let (a, b) = v`: position `index` of the hidden value. a tuple must have
+            // exactly `arity` positions; an array is indexed as it always was
+            Expr::Element { object, index, arity, pos } => {
+                let typed_object = self.check_expr(object)?;
+                if let Ty::Tuple(items) = typed_object.ty().clone() {
+                    if items.len() != *arity {
+                        // one name per Element: the mismatch is reported once, at the first of them
+                        let reported = self.errors.iter().any(|e| {
+                            matches!(e, TypeError::TupleArity { pos: p, .. } if p.line == pos.line && p.col == pos.col)
+                        });
+                        if !reported {
+                            self.errors.push(TypeError::TupleArity {
+                                expected: items.len(),
+                                found: *arity,
+                                ty: typed_object.ty().clone(),
+                                pos: pos.clone(),
+                            });
+                        }
+                        return None;
+                    }
+                    let ty = items[*index].clone();
+                    return Some(TypedExpr::Index {
+                        pos: None,
+                        array: Box::new(typed_object),
+                        index: Box::new(TypedExpr::IntLit(*index as i64)),
+                        ty,
+                    });
+                }
+                let elem_ty = self.index_target(typed_object.ty(), &Ty::Int, pos)?;
+                Some(TypedExpr::Index {
+                    pos: None,
+                    array: Box::new(typed_object),
+                    index: Box::new(TypedExpr::IntLit(*index as i64)),
+                    ty: elem_ty,
+                })
+            }
 
             Expr::ArrayLit(items, lit_pos) => {
                 let mut typed_items = Vec::new();
@@ -5215,6 +5377,16 @@ impl Checker {
                     }
                 }
                 let typed_object = self.check_expr(object)?;
+                // `t.0`: a tuple position, read like an array element
+                if let Ty::Tuple(items) = typed_object.ty().clone() {
+                    let index = self.tuple_position(typed_object.ty(), &items, field, pos)?;
+                    return Some(TypedExpr::Index {
+                        pos: None,
+                        array: Box::new(typed_object),
+                        index: Box::new(TypedExpr::IntLit(index as i64)),
+                        ty: items[index].clone(),
+                    });
+                }
                 // `c.value`: the value an enum variant was declared with
                 if field == "value" && self.is_enum_ty(typed_object.ty()) {
                     if let Ty::Named(enum_name) = typed_object.ty().clone() {
@@ -5689,6 +5861,19 @@ fn stmt_always_returns(stmt: &Stmt, exh: &std::collections::HashSet<(Option<Stri
     }
 }
 
+/// a place a tuple can be changed through: a variable, a field or an element of one of those,
+/// with plain indexes. anything with a call or a literal in it is a value, not a place
+fn is_simple_place(e: &Expr) -> bool {
+    match e {
+        Expr::Ident(..) => true,
+        Expr::Field { object, .. } | Expr::Element { object, .. } => is_simple_place(object),
+        Expr::Index { array, index, .. } => {
+            is_simple_place(array) && matches!(**index, Expr::IntLit(..) | Expr::Ident(..))
+        }
+        _ => false,
+    }
+}
+
 pub fn resolve_type_expr(t: &TypeExpr) -> Ty {
     match t {
         TypeExpr::Int => Ty::Int,
@@ -5706,6 +5891,7 @@ pub fn resolve_type_expr(t: &TypeExpr) -> Ty {
         TypeExpr::Void => Ty::Void,
         TypeExpr::Array(inner) => Ty::Array(Box::new(resolve_type_expr(inner))),
         TypeExpr::Map(k, v) => Ty::Map(Box::new(resolve_type_expr(k)), Box::new(resolve_type_expr(v))),
+        TypeExpr::Tuple(items) => Ty::Tuple(items.iter().map(resolve_type_expr).collect()),
         TypeExpr::Generic(base, args) => {
             let arg_tys: Vec<Ty> = args.iter().map(resolve_type_expr).collect();
             let instance = instance_name(base, &arg_tys);
@@ -6384,13 +6570,22 @@ fn push_unique(list: &mut Vec<Ty>, t: Ty) {
 }
 
 /// the static shape of the numbers inside a type that differ from an int's text: a u64 (`u`), an f32 (`f`),
-/// and arrays, maps and optionals of them. None when the type holds no such number (a plain value prints as before).
+/// and arrays, maps, optionals and tuples of them (`t(..)`, one entry per position, `p` for a plain one).
+/// None when the type holds no such number (a plain value prints as before).
 /// structs and enums are not walked: their fields are not in the value (see Shape in spg-vm)
 pub fn type_shape(ty: &Ty) -> Option<String> {
     match ty {
         Ty::U64 => Some("u".to_string()),
         Ty::F32 => Some("f".to_string()),
         Ty::Optional(inner) => type_shape(inner),
+        Ty::Tuple(items) => {
+            let parts: Vec<Option<String>> = items.iter().map(type_shape).collect();
+            if parts.iter().all(|p| p.is_none()) {
+                return None;
+            }
+            let text: Vec<String> = parts.into_iter().map(|p| p.unwrap_or_else(|| "p".to_string())).collect();
+            Some(format!("t({})", text.join(",")))
+        }
         Ty::Array(inner) => type_shape(inner).map(|s| format!("a({})", s)),
         Ty::Map(k, v) => match (type_shape(k), type_shape(v)) {
             (None, None) => None,

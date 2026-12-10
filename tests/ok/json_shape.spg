@@ -1,0 +1,32 @@
+let u: array<u64> = [18446744073709551615, 1]
+print(@json.stringify(u))
+let t: (u64, f32) = (18446744073709551615, 0.1)
+print(@json.stringify(t))
+print(@json.pretty(t))
+let p: array<(u64, f32)> = [(7, 0.3)]
+print(@json.stringify(p))
+print(@json.stringify([1, 2]))
+print(@json.stringify((5,)))
+struct Rec {
+    big: u64,
+    small: f32,
+    pair: (u64, f32),
+    name: string,
+}
+let r = Rec { big: 18446744073709551615, small: 0.1, pair: (3, 0.7), name: "x" }
+print(@json.stringify(r))
+let m: map<string, u64> = ["k": 18446744073709551615]
+print(@json.stringify(m))
+let mk: map<u64, f32> = [18446744073709551615: 0.1]
+print(@json.stringify(mk))
+let o: u64? = 18446744073709551615
+print(@json.stringify(o))
+let n: u64? = none
+print(@json.stringify(n))
+let nested: array<array<u64>> = [[1, 18446744073709551615]]
+print(@json.stringify(nested))
+print(@json.stringify(42))
+let big: int = 9223372036854775807
+print(@json.stringify(big))
+let f: float = 0.1
+print(@json.stringify(f))

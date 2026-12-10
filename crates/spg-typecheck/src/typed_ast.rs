@@ -59,6 +59,9 @@ pub enum Ty {
     Task(Box<Ty>),
     /// `A or B or ...`: any of these types. at least two, flat, no repeats. the order does not matter
     Union(Vec<Ty>),
+    /// `(int, string)`: a tuple. fixed length; each position has its own type. read and
+    /// written by position (`t.0`), never by `[]`
+    Tuple(Vec<Ty>),
 }
 
 impl Ty {
@@ -148,6 +151,7 @@ impl PartialEq for Ty {
             (Ty::Union(a), Ty::Union(b)) => a.len() == b.len() && a.iter().all(|x| b.contains(x)),
             (Ty::Task(a), Ty::Task(b)) => a == b,
             (Ty::NoneLit, Ty::NoneLit) => true,
+            (Ty::Tuple(a), Ty::Tuple(b)) => a == b,
             (Ty::Map(k1, v1), Ty::Map(k2, v2)) => {
                 self.is_empty_map() || other.is_empty_map() || (k1 == k2 && v1 == v2)
             }
@@ -193,6 +197,11 @@ impl std::fmt::Display for Ty {
             }
             Ty::Task(inner) => write!(f, "task<{}>", inner),
             Ty::NoneLit => write!(f, "none"),
+            Ty::Tuple(items) if items.len() == 1 => write!(f, "({},)", items[0]),
+            Ty::Tuple(items) => {
+                let list: Vec<String> = items.iter().map(|t| t.to_string()).collect();
+                write!(f, "({})", list.join(", "))
+            }
             Ty::Function { params, ret } => {
                 let list: Vec<String> = params.iter().map(|p| p.to_string()).collect();
                 write!(f, "fn({}) -> {}", list.join(", "), ret)
@@ -243,6 +252,8 @@ pub enum ArrayFnKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypedExpr {
     IntLit(i64),
+    /// `(a, b)`: a tuple value, its items in order
+    Tuple { items: Vec<TypedExpr>, ty: Ty },
     /// an int literal the checker has already range-checked for a sized type (`i8`). runs as an int
     SizedIntLit { value: i64, ty: Ty },
     FloatLit(f64),
@@ -400,6 +411,7 @@ impl TypedExpr {
             TypedExpr::StringLit(_) => &Ty::String,
             TypedExpr::BoolLit(_) => &Ty::Bool,
             TypedExpr::ArrayLit { ty, .. } => ty,
+            TypedExpr::Tuple { ty, .. } => ty,
             TypedExpr::MapLit { ty, .. } => ty,
             TypedExpr::Ident { ty, .. } => ty,
             TypedExpr::Binary { ty, .. } => ty,

@@ -198,6 +198,16 @@ fn annotate_expr(expr: &mut Expr, file: &str) {
         | Expr::TypeProp { pos, .. }
         | Expr::Ident(_, pos) => stamp(pos, file),
 
+        Expr::Tuple(items, pos) => {
+            stamp(pos, file);
+            for i in items {
+                annotate_expr(i, file);
+            }
+        }
+        Expr::Element { object, pos, .. } => {
+            stamp(pos, file);
+            annotate_expr(object, file);
+        }
         Expr::ArrayLit(items, pos) => {
             stamp(pos, file);
             for i in items {

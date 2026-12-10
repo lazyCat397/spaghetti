@@ -10,7 +10,7 @@ use spg_libs::{CallCtx, LibValue};
 
 use crate::chunk::Program;
 use crate::error::RuntimeError;
-use crate::value::{SpgMap, Value};
+use crate::value::{Shape, SpgMap, Value};
 
 /// how deep a value is followed before it counts as "contains itself"
 const MAX_DEPTH: usize = 512;
@@ -34,7 +34,12 @@ pub fn call(
     if module.name == "json" && (function.name == "stringify" || function.name == "pretty") && !args.is_empty() {
         let pretty = function.name == "pretty";
         let label = if pretty { "@json.pretty" } else { "@json.stringify" };
-        let text = crate::serial::json_text(&args[0], pretty).map_err(|e| match e {
+        // the checker passes the static shape of the value as a second argument, when the value holds a u64 or an f32
+        let shape = match args.get(1) {
+            Some(Value::String(text)) => Shape::parse(text.as_str()),
+            _ => Shape::Plain,
+        };
+        let text = crate::serial::json_text_shaped(&args[0], pretty, &shape).map_err(|e| match e {
             crate::serial::JsonError::Reason(reason) => RuntimeError::Process { function: label, reason },
             crate::serial::JsonError::TooLarge { limit } => RuntimeError::OutputTooLarge { limit },
         })?;
@@ -71,7 +76,10 @@ fn to_lib(value: Value, depth: usize) -> LibValue {
         Value::Float(x) => LibValue::Float(x),
         Value::Bool(b) => LibValue::Bool(b),
         Value::String(s) => LibValue::Str(s.to_string()),
-        Value::Array(items) => LibValue::Array(items.borrow().iter().cloned().map(|v| to_lib(v, depth + 1)).collect()),
+        // a tuple reaches a library as the list of its items (libraries have no tuples)
+        Value::Array(items) | Value::Tuple(items) => {
+            LibValue::Array(items.borrow().iter().cloned().map(|v| to_lib(v, depth + 1)).collect())
+        }
         Value::Map(map) => LibValue::Map(
             map.borrow().entries().iter().map(|(k, v)| (to_lib(k.clone(), depth + 1), to_lib(v.clone(), depth + 1))).collect(),
         ),

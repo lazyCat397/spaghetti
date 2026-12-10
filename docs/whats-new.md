@@ -3,6 +3,54 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Tuples
+
+A tuple is a fixed group of values with a type for each position, such as `(int, string)`. Before, a pair of values needed a struct with named fields, or two variables. Now a tuple holds them, and each position is read with a dot. See [Tuples](about/tuples.md).
+
+Before, a pair needed a struct:
+
+```typescript
+struct Pair {
+    first: int,
+    second: string
+}
+
+let p = Pair { first: 1, second: "a" }
+print(p.first)     // 1
+```
+
+Now a tuple does the same job:
+
+```typescript
+let p: (int, string) = (1, "a")
+print(p.0)         // 1
+```
+
+Read a position with `t.0`, `t.1`, and so on. The position is a number written in the code, and the checker rejects one that does not exist. A tuple nests, so `t.0.1` reads position 1 of the tuple at position 0.
+
+Destructuring works with tuples too, the same way it works with arrays:
+
+```typescript
+let pair: (int, string) = (1, "a")
+let (number, text) = pair
+print(number)      // 1
+print(text)        // a
+```
+
+A `let` tuple changes by position, with `=` or a compound operator. A `const` tuple cannot change. A tuple that a call or a literal gives cannot change either, so store it in a `let` first:
+
+```typescript
+let pair: (int, string) = (1, "a")
+pair.0 = 7
+pair.0 += 1
+print(pair)        // (8, a)
+
+const fixed: (int, int) = (1, 2)
+print(fixed)       // (1, 2)
+```
+
+A tuple with one value keeps its comma: `(5,)` is a tuple, and `(5)` is just the number. The limits are listed on the [tuples page](about/tuples.md#limits), with the rules for JIT and JSON.
+
 ## Recursive types
 
 A struct or an enum can refer to itself, as a tree or a linked list does, as long as a value can still be built: an optional, an array, or a variant without the recursive field ends the recursion. A type that no value can be built for is an error, `E0211`. Cycles of values (an array that holds the struct that holds it) are allowed too: printing shows `...` where the value repeats. See [Recursive types](about/structs-and-enums.md#recursive-types).

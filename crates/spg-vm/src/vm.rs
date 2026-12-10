@@ -775,6 +775,14 @@ impl<'p> Vm<'p> {
                 items.reverse(); // popped in reverse push order
                 frame.push(Value::Array(Rc::new(std::cell::RefCell::new(items))));
             }
+            OpCode::MakeTuple(count) => {
+                let mut items = Vec::with_capacity(count);
+                for _ in 0..count {
+                    items.push(frame.pop()?);
+                }
+                items.reverse(); // popped in reverse push order, as MakeArray
+                frame.push(Value::Tuple(Rc::new(std::cell::RefCell::new(items))));
+            }
             OpCode::MakeEmptyArray(_) => {
                 frame.push(Value::Array(Rc::new(std::cell::RefCell::new(Vec::new()))));
             }
@@ -856,8 +864,9 @@ impl<'p> Vm<'p> {
             OpCode::IndexSet => {
                 let value = frame.pop()?;
                 let index = expect_int(frame.pop()?)?;
-                let array = expect_array(frame.pop()?)?;
-                crate::frozen::check_array(&array)?;
+                let target = frame.pop()?;
+                crate::frozen::check_container_value(&target)?;
+                let array = expect_array(target)?;
                 let mut items = array.borrow_mut();
                 if index < 0 || index as usize >= items.len() {
                     return Err(RuntimeError::IndexOutOfBounds { index, len: items.len() });
@@ -1565,6 +1574,8 @@ fn key_text(key: &Value) -> String {
 fn expect_array(v: Value) -> Result<crate::value::ArrayRef, RuntimeError> {
     match v {
         Value::Array(a) => Ok(a),
+        // a tuple is read and written by position, the same way (the checker only lets a literal position through)
+        Value::Tuple(a) => Ok(a),
         other => Err(RuntimeError::TypeMismatch { expected: "array", found: other.type_name() }),
     }
 }

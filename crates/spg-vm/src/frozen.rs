@@ -116,6 +116,16 @@ pub fn check_array(a: &ArrayRef) -> Result<(), RuntimeError> {
     guard(Rc::as_ptr(a) as *const () as usize)
 }
 
+/// fails when writing into this array or tuple (a position or an item) would modify a const value.
+/// a tuple reports its own error: it has no `.copy()`, so the array message would be wrong for it
+pub fn check_container_value(v: &Value) -> Result<(), RuntimeError> {
+    match v {
+        Value::Tuple(a) => guard(Rc::as_ptr(a) as *const () as usize).map_err(|_| RuntimeError::ReadOnlyTuple),
+        Value::Array(a) => check_array(a),
+        _ => Ok(()),
+    }
+}
+
 /// fails when writing to this map would modify a const value
 #[inline]
 pub fn check_map(m: &MapRef) -> Result<(), RuntimeError> {
@@ -167,7 +177,7 @@ impl Copier {
     /// whole, anything else is copied as it is
     fn copy(&mut self, v: &Value) -> Value {
         match v {
-            Value::Array(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => self.handle(v),
+            Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => self.handle(v),
             // scalars, functions and cells are copied as they are
             other => other.clone(),
         }
@@ -176,6 +186,19 @@ impl Copier {
     fn handle(&mut self, v: &Value) -> Value {
         match v {
             Value::Data(d) => self.data(d),
+            // a tuple is copied like an array, into a tuple (its own kind, so it prints as one)
+            Value::Tuple(a) => {
+                let key = addr(a);
+                if let Some(done) = self.memo.get(&key) {
+                    return done.clone();
+                }
+                let new: ArrayRef = Rc::new(RefCell::new(Vec::new()));
+                self.register(addr(&new), Entry::Arr(Rc::downgrade(&new)));
+                let out = Value::Tuple(new);
+                self.memo.insert(key, out.clone());
+                self.todo.push((v.clone(), out.clone()));
+                out
+            }
             Value::Array(a) => {
                 let key = addr(a);
                 if let Some(done) = self.memo.get(&key) {
@@ -262,7 +285,7 @@ impl Copier {
     fn fill_all(&mut self) {
         while let Some((src, dst)) = self.todo.pop() {
             match (&src, &dst) {
-                (Value::Array(a), Value::Array(new)) => {
+                (Value::Array(a), Value::Array(new)) | (Value::Tuple(a), Value::Tuple(new)) => {
                     let items: Vec<Value> = a.borrow().iter().map(|x| self.copy(x)).collect();
                     *new.borrow_mut() = items;
                 }

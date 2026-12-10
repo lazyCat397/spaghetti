@@ -191,6 +191,7 @@ The installer copies the `examples` folder. Each file shows one part of the lang
 Each part of the language has its own page:
 
 - [collections.md](about/collections.md) explains arrays and maps.
+- [tuples.md](about/tuples.md) covers tuples: positions, unit and nested tuples, and destructuring.
 - [structs-and-enums.md](about/structs-and-enums.md) covers structs, methods and enums.
 - [optionals.md](about/optionals.md) covers `T?`, `none` and `??`.
 - [functions-and-lambdas.md](about/functions-and-lambdas.md) covers functions as values and closures.

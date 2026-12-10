@@ -153,6 +153,22 @@ pub enum TypeError {
     /// `++`/`--` on something that is not a variable, an array element or a struct field
     IncDecTarget { pos: Pos },
 
+    /// `t.name` on a tuple: a tuple is read by position (`t.0`), not by name
+    TupleFieldName { field: String, ty: Ty, pos: Pos },
+
+    /// `t.N` past the last position of the tuple `ty`, which has `len` values
+    TupleIndexOutOfRange { index: usize, len: usize, ty: Ty, pos: Pos },
+
+    /// `let (a, b) = t` where `t` has `found` names' worth of positions `expected`
+    TupleArity { expected: usize, found: usize, ty: Ty, pos: Pos },
+
+    /// a write (`=`, `op=`) into a tuple through something that is not a variable, field or element
+    /// (a call or a literal returns a tuple that nothing can change)
+    TupleNotPlace { pos: Pos },
+
+    /// the value written into position `index` of the tuple `tuple` does not have that position's type
+    TupleItemMismatch { index: usize, tuple: Ty, expected: Ty, found: Ty, pos: Pos },
+
     /// `obj.field++` used as a value on a struct with `guard` blocks: a write inside an
     /// expression cannot be wrapped in the guard check. as a statement it can.
     GuardedIncDecValue { struct_name: String, pos: Pos },
@@ -354,6 +370,11 @@ impl TypeError {
             | TypeError::NonBoolCondition { pos, .. }
             | TypeError::AssignToConst { pos, .. }
             | TypeError::IncDecTarget { pos }
+            | TypeError::TupleFieldName { pos, .. }
+            | TypeError::TupleIndexOutOfRange { pos, .. }
+            | TypeError::TupleArity { pos, .. }
+            | TypeError::TupleNotPlace { pos }
+            | TypeError::TupleItemMismatch { pos, .. }
             | TypeError::GuardedIncDecValue { pos, .. }
             | TypeError::GuardReentry { pos, .. }
             | TypeError::AssignTypeMismatch { pos, .. }
@@ -688,6 +709,26 @@ impl TypeError {
             TypeError::GuardedIncDecValue { struct_name, .. } => write!(
                 f, "{}'++' and '--' on a field of struct '{}' (it has guards) must be a statement, like `obj.field++;`",
                 self.location(), display_name(struct_name)
+            ),
+            TypeError::TupleFieldName { field, ty, .. } => write!(
+                f, "{}'{}' is not a position of {}: a tuple is read by its number, like p.0",
+                self.location(), field, ty
+            ),
+            TypeError::TupleIndexOutOfRange { index, len, ty, .. } => write!(
+                f, "{}position {} does not exist in the tuple {}, which has {} positions",
+                self.location(), index, ty, len
+            ),
+            TypeError::TupleArity { expected, found, ty, .. } => write!(
+                f, "{}the tuple {} has {} values, but {} names are written",
+                self.location(), ty, expected, found
+            ),
+            TypeError::TupleNotPlace { .. } => write!(
+                f, "{}a tuple can only change through a variable, a field or an element, not a value that a call or a literal gives",
+                self.location()
+            ),
+            TypeError::TupleItemMismatch { index, tuple, expected, found, .. } => write!(
+                f, "{}position {} of {} must be {}, but {} was given",
+                self.location(), index, tuple, expected, found
             ),
             TypeError::IncDecTarget { .. } => write!(
                 f, "{}'++' and '--' work on a variable, an array element or a struct field (like `i++` or `a[i]++`)",
@@ -1047,6 +1088,44 @@ pub fn closest_name<'a>(name: &str, candidates: impl Iterator<Item = &'a String>
 }
 
 /// a sample value of a type, for the "for example" hints. unknown types get a placeholder.
+/// a value of type `ty` written out, for a help line: `0`, `"text"`, `[]`, `(0, "text")`.
+/// None when no short example can be written (a struct, an enum, a function, ...)
+fn sample_of(ty: &Ty) -> Option<String> {
+    match ty {
+        Ty::Int | Ty::I8 | Ty::I16 | Ty::I32 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 => Some("0".to_string()),
+        Ty::Float | Ty::F32 => Some("0.0".to_string()),
+        Ty::String => Some("\"text\"".to_string()),
+        Ty::Bool => Some("true".to_string()),
+        Ty::Array(_) => Some("[]".to_string()),
+        Ty::Tuple(items) => {
+            let parts: Option<Vec<String>> = items.iter().map(sample_of).collect();
+            let parts = parts?;
+            Some(if parts.len() == 1 { format!("({},)", parts[0]) } else { format!("({})", parts.join(", ")) })
+        }
+        _ => None,
+    }
+}
+
+/// the number of positions of a tuple type, None for any other type
+fn tuple_len(ty: &Ty) -> Option<usize> {
+    match ty {
+        Ty::Tuple(items) => Some(items.len()),
+        _ => None,
+    }
+}
+
+/// the help line that offers a conversion, where `@into` has one for the type; for every other type
+/// it says what does fix the mismatch (`@into` has no `bool` or array conversion)
+fn convert_hint(ty: &Ty) -> String {
+    match ty {
+        Ty::Int | Ty::Float | Ty::F32 | Ty::I8 | Ty::I16 | Ty::I32 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 | Ty::String => {
+            format!("or convert the value first with @into.{}(value)", ty)
+        }
+        Ty::Tuple(_) => "or build a tuple with these types in the same positions".to_string(),
+        _ => format!("or change the value so it has the type {}", ty),
+    }
+}
+
 fn sample_value(ty: &str) -> &'static str {
     match ty {
         "int" => "0",
@@ -1133,10 +1212,32 @@ impl TypeError {
             ],
             TypeError::ArgTypeMismatch { expected, .. } => {
                 let ty = expected.to_string();
-                vec![
-                    format!("pass {} here, for example: {}", with_article(&ty), sample_value(&ty)),
-                    format!("or convert the value first with @into.{}(value)", ty),
-                ]
+                let first = match sample_of(expected) {
+                    Some(sample) => format!("pass {} here, for example: {}", with_article(&ty), sample),
+                    None => format!("pass {} here", with_article(&ty)),
+                };
+                vec![first, convert_hint(expected)]
+            }
+            // a tuple's own errors: each says which position, and what that position needs
+            TypeError::TupleFieldName { ty, .. } => match tuple_len(ty) {
+                Some(n) => vec![format!("{} has {} positions: read them as t.0 to t.{}", ty, n, n - 1)],
+                None => vec!["read a tuple by its positions: t.0, t.1, ...".to_string()],
+            },
+            TypeError::TupleIndexOutOfRange { len, .. } => vec![
+                format!("use a position from 0 to {}, for example: t.0", len.saturating_sub(1)),
+            ],
+            TypeError::TupleArity { expected, ty, .. } => vec![
+                format!("write {} names here, one for each value of {}", expected, ty),
+            ],
+            TypeError::TupleNotPlace { .. } => vec![
+                "store the value in a let first, for example: let t = make(), then change t.0 = 3".to_string(),
+            ],
+            TypeError::TupleItemMismatch { index, expected, .. } => {
+                let first = match sample_of(expected) {
+                    Some(sample) => format!("position {} takes {}, for example: {}", index, with_article(&expected.to_string()), sample),
+                    None => format!("give position {} a value of type {}", index, expected),
+                };
+                vec![first, convert_hint(expected)]
             }
             TypeError::InvalidOperandTypes { op, .. } => {
                 let first = match op.as_str() {
@@ -1247,6 +1348,11 @@ impl TypeError {
             TypeError::NonBoolCondition { .. } => "E0032",
             TypeError::AssignToConst { .. } => "E0033",
             TypeError::IncDecTarget { .. } => "E0034",
+            TypeError::TupleFieldName { .. } => "E0220",
+            TypeError::TupleIndexOutOfRange { .. } => "E0221",
+            TypeError::TupleArity { .. } => "E0222",
+            TypeError::TupleNotPlace { .. } => "E0223",
+            TypeError::TupleItemMismatch { .. } => "E0224",
             TypeError::GuardedIncDecValue { .. } => "E0035",
             TypeError::GuardReentry { .. } => "E0036",
             TypeError::AssignTypeMismatch { .. } => "E0037",
@@ -1333,6 +1439,11 @@ impl TypeError {
             TypeError::NonBoolCondition { .. } => "a condition must be a bool: true or false".to_string(),
             TypeError::AssignToConst { .. } => "a const never changes after it is declared".to_string(),
             TypeError::IncDecTarget { .. } => "++ and -- only work on a variable or a field that holds an int".to_string(),
+            TypeError::TupleFieldName { .. } => "tuple positions are numbers: t.0, t.1, ...".to_string(),
+            TypeError::TupleIndexOutOfRange { .. } => "a tuple has no position past its last value".to_string(),
+            TypeError::TupleArity { .. } => "let (a, b) = t needs a tuple with exactly as many values as names".to_string(),
+            TypeError::TupleNotPlace { .. } => "a tuple can only be changed where it is stored".to_string(),
+            TypeError::TupleItemMismatch { .. } => "the value must have the type of its tuple position".to_string(),
             TypeError::GuardedIncDecValue { .. } => "a guarded struct's fields can only change inside its own methods".to_string(),
             TypeError::GuardReentry { .. } => "a guard can't be entered again while it is still running".to_string(),
             TypeError::AssignTypeMismatch { .. } => "a variable keeps the type it was declared with".to_string(),

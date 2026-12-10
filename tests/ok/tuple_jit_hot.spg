@@ -1,0 +1,84 @@
+// tuples as parameters, read and written, inside hot loops (JIT candidates)
+fn sum_pair(t: (int, int)) -> int {
+    return t.0 + t.1;
+}
+
+fn bump(t: (int, int), k: int) -> int {
+    t.0 += k;
+    return t.0 * 10 + t.1;
+}
+
+fn mix(t: (int, float, bool)) -> float {
+    let n = t.0;
+    let f = t.1;
+    if (t.2) {
+        return f + n.float();
+    }
+    return f;
+}
+
+fn main_loop() -> int {
+    let acc = 0;
+    let p = (3, 4);
+    for (i in 0..20000) {
+        acc += sum_pair(p);
+        acc += bump((i, 1), 1) % 7;
+        p.0 = i % 5;
+        acc += p.0;
+    }
+    return acc;
+}
+
+let total = main_loop();
+print(total);
+
+let q = (1, 2.5, true);
+let s = 0.0;
+for (i in 0..5000) {
+    s += mix(q);
+    q.0 = q.0 + 1;
+}
+print(s);
+print(q);
+
+let w = (0, 0);
+for (i in 0..10000) {
+    w.0 += i % 3;
+    w.1 = w.0 - i;
+}
+print(w);
+
+let arr = [(1, 2), (3, 4), (5, 6)];
+let z = 0;
+for (i in 0..9000) {
+    let e = arr[i % 3];
+    z += e.0 * e.1;
+}
+print(z);
+let p2 = (1, 2);
+let acc2 = 0;
+for (i in 0..100000) {
+    acc2 += p2.0 + p2.1;
+    p2.0 = i % 7;
+    p2.1 += 1;
+}
+print(acc2);
+print(p2);
+
+let r = (0, 0.5);
+let fs = 0.0;
+for (i in 0..50000) {
+    fs += r.1 * 2.0;
+    r.1 = r.1 + 0.25;
+}
+print(fs);
+print(r);
+
+let ints = (10, 20, 30);
+let total2 = 0;
+for (i in 0..60000) {
+    total2 += ints.2 - ints.0;
+    ints.0 = ints.1 + i % 2;
+}
+print(total2);
+print(ints);

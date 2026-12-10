@@ -35,7 +35,7 @@ print(10 |> double() |> add(5))
 ## Documentation
 
 - [**A Taste of Spaghetti**](docs/book-sketch/README.md): a guided path through the language, from the first program to modules and the JIT. Start here if you are new.
-- [**Language reference**](docs/about/): functions and lambdas, collections, structs and enums, modules and optionals.
+- [**Language reference**](docs/about/): functions and lambdas, collections, tuples, structs and enums, modules and optionals.
 - [**Standard library**](docs/standard-lib/): numbers, text, maps and lists, data and files, errors, system and time.
 - [**Installation and tools**](docs/installation/tools.md): the `spg` command, the formatter, the language server and the editor.
 - [**Libraries**](docs/libraries/): the `ui` graphics library and other libraries.
@@ -55,6 +55,8 @@ Your first program can be as simple as:
 ```typescript
 print("Hello, Spaghetti!")
 ```
+
+or you can also just install Spaghetti for Linux or Windows in the releases page, where everything already comes packed onto a single file.
 
 ## Examples
 

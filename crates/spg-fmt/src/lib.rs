@@ -48,7 +48,7 @@ const KEYWORDS: &[&str] = &[
 
 /// keywords followed by a space when a `(` comes after them: `if (x)`,
 /// but a call `f(x)` and a lambda or type `function(x)` take none
-const SPACED_PAREN_KEYWORDS: &[&str] = &["if", "elif", "while", "for", "return", "catch", "when", "else", "in", "try", "throw", "guard", "use", "public"];
+const SPACED_PAREN_KEYWORDS: &[&str] = &["if", "elif", "while", "for", "return", "catch", "when", "else", "in", "try", "throw", "guard", "use", "public", "let"];
 
 const TWO_CHAR: &[&str] = &["==", "!=", "<=", ">=", "->", "+=", "-=", "*=", "/=", "%=", "**", "..", "&&", "||", "??", "|>", "::", "++", "--", "&=", "|=", "^=", "<<", ">>"];
 
@@ -298,9 +298,14 @@ fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bo
         return false;
     }
     if n == "(" {
+        // `array<(int, string)>`: the paren opens a type argument, so it hugs the `<`
+        if p == "<" && generic > 0 {
+            return false;
+        }
         // after an operator (`a + (b)`, `x & (y)`, `= (z)`) the paren opens a new operand: it is spaced
         // `>` is left out: it may close type parameters (`fn add<T>(`), which hug the paren
-        if prev.class == Class::Punct && !matches!(p, ")" | "]" | "}" | "(" | "[" | "," | ">" | ">>") {
+        // `,` is not in this list: `(1, (2))` keeps the space after the comma, like `[1, (2)]`
+        if prev.class == Class::Punct && !matches!(p, ")" | "]" | "}" | "(" | "[" | ">" | ">>") {
             return true;
         }
         return prev.class == Class::Keyword && SPACED_PAREN_KEYWORDS.contains(&p);
@@ -398,6 +403,8 @@ pub fn format_source(src: &str) -> String {
                 prev = None;
             }
             Piece::Atom(atom) => {
+                // a line break ends a statement, so an operator that opens a line has nothing before it
+                let starts_line = at_line_start;
                 if at_line_start {
                     emit_indent(&mut out, brace, paren - open_paren.last().copied().unwrap_or(0), Some(&atom.text), pending_blank, &mut started);
                     pending_blank = false;
@@ -431,7 +438,7 @@ pub fn format_source(src: &str) -> String {
                 }
                 prev_unary = atom.class == Class::Punct
                     && matches!(atom.text.as_str(), "-" | "!" | "~")
-                    && is_unary_position(prev.as_ref());
+                    && is_unary_position(if starts_line { None } else { prev.as_ref() });
                 fn_name_prev = atom.class == Class::Ident && prev.as_ref().is_some_and(|p| p.text == "fn");
                 prev = Some(atom);
             }

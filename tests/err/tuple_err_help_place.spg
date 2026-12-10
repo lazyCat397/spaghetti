@@ -1,0 +1,4 @@
+fn make() -> (int, int) {
+    return (1, 2)
+}
+make().0 = 3

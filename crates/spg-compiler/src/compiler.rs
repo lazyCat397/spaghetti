@@ -22,7 +22,7 @@ use spg_typecheck::typed_ast::{ArrayFnKind, MapFnKind};
 use spg_typecheck::typed_ast::{RangeStep, Ty, TypedBlock, TypedExpr, TypedProgram, TypedStmt};
 use spg_vm::chunk::{Chunk, OpCode, Program};
 use spg_vm::value::Value;
-             
+
 use crate::error::CompileError;
 
 /// compiles with the superinstruction pass on (what every normal run uses).
@@ -1133,6 +1133,11 @@ impl<'a> FunctionCompiler<'a> {
                 let elem_ty = match array.ty() {
                     Ty::Array(inner) => (**inner).clone(),
                     Ty::Map(_, value_ty) => (**value_ty).clone(),
+                    // `t.N op= v`: the position's type. the checker only lets a literal position through
+                    Ty::Tuple(items) => match index {
+                        TypedExpr::IntLit(n) => items.get(*n as usize).cloned().unwrap_or(Ty::Void),
+                        _ => Ty::Void,
+                    },
                     other => {
                         return Err(CompileError::InvalidControlFlow(format!(
                             "compiler bug: IndexCompoundAssign on non-array type {:?} (should've been caught by typecheck)",
@@ -1665,6 +1670,14 @@ impl<'a> FunctionCompiler<'a> {
                     }
                     self.chunk.emit(OpCode::MakeArray(items.len()));
                 }
+            }
+
+            // `(a, b)`: the items in order, then the tuple is built from them
+            TypedExpr::Tuple { items, .. } => {
+                for item in items {
+                    self.compile_expr(item)?;
+                }
+                self.chunk.emit(OpCode::MakeTuple(items.len()));
             }
 
             TypedExpr::Ident { name, ty } => match self.resolve_var(name) {
@@ -2222,8 +2235,8 @@ fn binary_opcode(op: &BinaryOp, left_ty: &Ty) -> OpCode {
         (GtEq, Float) => OpCode::GtEqFloat,
 
         // arrays, maps and structs compare by CONTENT (deep), not by identity
-        (Eq, Array(_) | Map(..) | Named(_)) => OpCode::EqValue,
-        (NotEq, Array(_) | Map(..) | Named(_)) => OpCode::NotEqValue,
+        (Eq, Array(_) | Tuple(_) | Map(..) | Named(_)) => OpCode::EqValue,
+        (NotEq, Array(_) | Tuple(_) | Map(..) | Named(_)) => OpCode::NotEqValue,
 
         (op, ty) => panic!("compiler bug: binary {:?} on {:?} passed typecheck but has no opcode", op, ty),
     }

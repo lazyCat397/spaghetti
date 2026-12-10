@@ -699,6 +699,11 @@ fn runtime_diagnostic(e: &spg_vm::RuntimeError, frame: &spg_vm::TraceFrame) -> O
             Some(format!("index {} is outside 0..{}", index, len)),
             vec![format!("use an index between 0 and {}", len - 1)],
         ),
+        RuntimeError::ReadOnlyTuple => (
+            "E0300",
+            Some("a tuple is a const value, and a const tuple cannot change".to_string()),
+            vec!["make a changeable copy from its positions, for example: let c = (t.0, t.1)".to_string()],
+        ),
         _ => ("E0300", None, vec![]),
     };
     let fact = e.to_string();

@@ -3290,6 +3290,42 @@ mod tests {
     }
 
     #[test]
+    fn a_tuple_offers_its_positions_after_the_dot() {
+        let text = "let t: (int, string) = (1, \"a\")\nt.\n";
+        let labels = labels_of(&complete_at("compl_tuple_pos", text, 1, 2));
+        assert!(labels.iter().any(|l| l == "0") && labels.iter().any(|l| l == "1"), "positions missing: {:?}", labels);
+        assert!(!labels.iter().any(|l| l == "2"), "no position past the last: {:?}", labels);
+    }
+
+    #[test]
+    fn a_nested_tuple_offers_the_inner_positions_after_the_second_dot() {
+        let text = "let n: ((int, string), bool) = ((1, \"a\"), true)\nn.0.\n";
+        let labels = labels_of(&complete_at("compl_tuple_nested", text, 1, 4));
+        assert!(labels.iter().any(|l| l == "0") && labels.iter().any(|l| l == "1"), "inner positions missing: {:?}", labels);
+        assert!(!labels.iter().any(|l| l == "2"), "the inner pair has two positions: {:?}", labels);
+    }
+
+    #[test]
+    fn a_tuple_parameter_offers_its_positions_inside_the_function() {
+        let text = "fn f(p: (int, float)) -> int {\n    p.\n    return 0\n}\n";
+        let labels = labels_of(&complete_at("compl_tuple_param", text, 1, 6));
+        assert!(labels.iter().any(|l| l == "0") && labels.iter().any(|l| l == "1"), "positions missing: {:?}", labels);
+        assert!(!labels.iter().any(|l| l == "2"), "no position past the last: {:?}", labels);
+    }
+
+    #[test]
+    fn struct_fields_and_array_members_are_unchanged_by_tuple_positions() {
+        // a struct's fields are still its names, and an array gains no numbered entries
+        let text = "struct P { x: int, y: int }\nlet p = P { x: 1, y: 2 }\nlet a: array<int> = [1]\np.\na.\n";
+        let fields = labels_of(&complete_at("compl_struct_regress", text, 3, 2));
+        assert!(fields.iter().any(|l| l == "x") && fields.iter().any(|l| l == "y"), "struct fields lost: {:?}", fields);
+        assert!(!fields.iter().any(|l| l == "0"), "a struct has no positions: {:?}", fields);
+        let arr = labels_of(&complete_at("compl_array_regress", text, 4, 2));
+        assert!(arr.iter().any(|l| l == "copy"), "array members lost: {:?}", arr);
+        assert!(!arr.iter().any(|l| l == "0"), "an array has no positions: {:?}", arr);
+    }
+
+    #[test]
     fn second_colon_opens_the_type_property_list_at_once() {
         // the text the editor holds right after the second `:` of `int::`
         let items = complete_after_colon_typed("compl_colon_trigger", "let n = int::\n", 0, 14);
