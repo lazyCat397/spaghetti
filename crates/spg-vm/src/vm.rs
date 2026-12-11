@@ -581,6 +581,85 @@ impl<'p> Vm<'p> {
 
         match op {
             OpCode::Const(idx) => frame.push(frame.chunk.constants[idx].clone()),
+            OpCode::TupleSetFromEnd(k) => {
+                let value = frame.pop()?;
+                let target = frame.pop()?;
+                // the same check as any write into a tuple: a const tuple cannot change
+                crate::frozen::check_container_value(&target)?;
+                match &target {
+                    Value::Tuple(items) => {
+                        let mut items = items.borrow_mut();
+                        let len = items.len();
+                        if len < k {
+                            return Err(RuntimeError::TupleItemMissing { k, len });
+                        }
+                        items[len - k] = value;
+                    }
+                    other => {
+                        return Err(RuntimeError::TypeMismatch { expected: "tuple", found: other.type_name() });
+                    }
+                }
+            }
+            OpCode::TupleSlice(start) => {
+                let value = frame.pop()?;
+                match &value {
+                    Value::Tuple(items) => {
+                        let rest: Vec<Value> = {
+                            let items = items.borrow();
+                            if items.len() < start {
+                                return Err(RuntimeError::TupleSliceShort { start, len: items.len() });
+                            }
+                            items[start..].to_vec()
+                        };
+                        frame.push(Value::Tuple(Rc::new(std::cell::RefCell::new(rest))));
+                    }
+                    other => {
+                        return Err(RuntimeError::TypeMismatch { expected: "tuple", found: other.type_name() });
+                    }
+                }
+            }
+            OpCode::TupleFromEnd(k) => {
+                let value = frame.pop()?;
+                match &value {
+                    Value::Tuple(items) => {
+                        let items = items.borrow();
+                        let len = items.len();
+                        if len < k {
+                            return Err(RuntimeError::TupleItemMissing { k, len });
+                        }
+                        let item = items[len - k].clone();
+                        drop(items);
+                        frame.push(item);
+                    }
+                    other => {
+                        return Err(RuntimeError::TypeMismatch { expected: "tuple", found: other.type_name() });
+                    }
+                }
+            }
+            OpCode::CheckPattern(k) => {
+                let text = match &frame.chunk.constants[k] {
+                    Value::String(s) => s.to_string(),
+                    _ => String::new(),
+                };
+                let (pattern, codes) = match text.split_once('\u{1}') {
+                    Some((display, codes)) => (display.to_string(), codes.to_string()),
+                    None => (text.clone(), String::new()),
+                };
+                let value = frame.pop()?;
+                let kinds: Vec<char> = match &value {
+                    Value::Tuple(items) => items.borrow().iter().map(kind_code).collect(),
+                    _ => Vec::new(),
+                };
+                let fits = match spg_parser::variadic::decode(&codes) {
+                    Some(elems) => spg_parser::variadic::accepts(&elems, &kinds),
+                    None => false,
+                };
+                if !fits {
+                    let found = kinds.iter().map(|c| kind_name(*c)).collect::<Vec<_>>().join(", ");
+                    return Err(RuntimeError::TuplePatternMismatch { pattern, found });
+                }
+                frame.push(value);
+            }
             OpCode::PushVoid => frame.push(Value::Void),
 
             OpCode::GetGlobal(slot) => frame.push(self.globals[slot].clone()),
@@ -1568,6 +1647,27 @@ fn key_text(key: &Value) -> String {
     match key {
         Value::String(s) => format!("\"{}\"", s),
         other => other.to_string(),
+    }
+}
+
+/// the kind code of an item, as the variadic check reads it: `i` int, `f` float, `b` bool, `s` string
+fn kind_code(v: &Value) -> char {
+    match v {
+        Value::Int(_) => 'i',
+        Value::Float(_) => 'f',
+        Value::Bool(_) => 'b',
+        Value::String(_) => 's',
+        _ => '?',
+    }
+}
+
+fn kind_name(c: char) -> &'static str {
+    match c {
+        'i' => "int",
+        'f' => "float",
+        'b' => "bool",
+        's' => "string",
+        _ => "value",
     }
 }
 

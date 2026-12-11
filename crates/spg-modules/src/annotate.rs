@@ -208,6 +208,10 @@ fn annotate_expr(expr: &mut Expr, file: &str) {
             stamp(pos, file);
             annotate_expr(object, file);
         }
+        Expr::Slice { object, pos, .. } => {
+            stamp(pos, file);
+            annotate_expr(object, file);
+        }
         Expr::ArrayLit(items, pos) => {
             stamp(pos, file);
             for i in items {

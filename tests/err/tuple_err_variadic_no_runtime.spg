@@ -1,0 +1,2 @@
+let v: tuple<int.., string..> = (1, "a")
+let w: tuple<array<int>+> = v

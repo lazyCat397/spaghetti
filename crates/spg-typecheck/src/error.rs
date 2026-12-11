@@ -166,8 +166,26 @@ pub enum TypeError {
     /// (a call or a literal returns a tuple that nothing can change)
     TupleNotPlace { pos: Pos },
 
+    /// a value that the types cannot prove fits a variadic type, where the run-time check cannot be written:
+    /// its element types are not int, float, bool or string
+    VariadicNoRuntime { ty: Ty, pos: Pos },
+
+    /// `t.N` on a variadic tuple, where N is not a fixed position: the position of an item after a variadic element
+    /// depends on how many items the tuple has. only positions before the first variadic element are fixed
+    TupleVarPosition { index: usize, ty: Ty, pos: Pos },
+
+    /// a write into a position of a variadic tuple: not supported yet (the positions are not all fixed)
+    TupleVarWrite { ty: Ty, pos: Pos },
+
+    /// `let (a, b) = t` on a variadic tuple: its length is not fixed, so the rest needs a name of its own
+    TupleVarDestructure { ty: Ty, pos: Pos },
+
+    /// `rest..` on a value that is not a tuple
+    TupleRestNotTuple { ty: Ty, pos: Pos },
+
     /// the value written into position `index` of the tuple `tuple` does not have that position's type
     TupleItemMismatch { index: usize, tuple: Ty, expected: Ty, found: Ty, pos: Pos },
+
 
     /// `obj.field++` used as a value on a struct with `guard` blocks: a write inside an
     /// expression cannot be wrapped in the guard check. as a statement it can.
@@ -374,6 +392,11 @@ impl TypeError {
             | TypeError::TupleIndexOutOfRange { pos, .. }
             | TypeError::TupleArity { pos, .. }
             | TypeError::TupleNotPlace { pos }
+            | TypeError::VariadicNoRuntime { pos, .. }
+            | TypeError::TupleVarPosition { pos, .. }
+            | TypeError::TupleVarWrite { pos, .. }
+            | TypeError::TupleVarDestructure { pos, .. }
+            | TypeError::TupleRestNotTuple { pos, .. }
             | TypeError::TupleItemMismatch { pos, .. }
             | TypeError::GuardedIncDecValue { pos, .. }
             | TypeError::GuardReentry { pos, .. }
@@ -719,12 +742,32 @@ impl TypeError {
                 self.location(), index, ty, len
             ),
             TypeError::TupleArity { expected, found, ty, .. } => write!(
-                f, "{}the tuple {} has {} values, but {} names are written",
+                f, "{}{} has {} values, but {} names are written",
                 self.location(), ty, expected, found
             ),
             TypeError::TupleNotPlace { .. } => write!(
                 f, "{}a tuple can only change through a variable, a field or an element, not a value that a call or a literal gives",
                 self.location()
+            ),
+            TypeError::TupleVarPosition { index, ty, .. } => write!(
+                f, "{}position {} of {} depends on how many items it has",
+                self.location(), index, ty
+            ),
+            TypeError::TupleRestNotTuple { ty, .. } => write!(
+                f, "{}rest.. takes the rest of a tuple, but {} is not a tuple",
+                self.location(), ty
+            ),
+            TypeError::TupleVarDestructure { ty, .. } => write!(
+                f, "{}{} has no fixed number of items to destructure",
+                self.location(), ty
+            ),
+            TypeError::TupleVarWrite { ty, .. } => write!(
+                f, "{}a position of {} cannot be changed yet",
+                self.location(), ty
+            ),
+            TypeError::VariadicNoRuntime { ty, .. } => write!(
+                f, "{}a value of this type cannot be checked against {} when the program runs",
+                self.location(), ty
             ),
             TypeError::TupleItemMismatch { index, tuple, expected, found, .. } => write!(
                 f, "{}position {} of {} must be {}, but {} was given",
@@ -1223,11 +1266,29 @@ impl TypeError {
                 Some(n) => vec![format!("{} has {} positions: read them as t.0 to t.{}", ty, n, n - 1)],
                 None => vec!["read a tuple by its positions: t.0, t.1, ...".to_string()],
             },
+            TypeError::TupleIndexOutOfRange { len, .. } if *len == 0 => vec![
+                "an empty tuple has no positions: its value is ()".to_string(),
+            ],
             TypeError::TupleIndexOutOfRange { len, .. } => vec![
-                format!("use a position from 0 to {}, for example: t.0", len.saturating_sub(1)),
+                format!("use a position from 0 to {}, for example: t.0", len - 1),
             ],
             TypeError::TupleArity { expected, ty, .. } => vec![
                 format!("write {} names here, one for each value of {}", expected, ty),
+            ],
+            TypeError::TupleVarPosition { ty, .. } => vec![
+                format!("read a fixed position before the variadic elements, or count from the end: .-1 is the last item of {}", ty),
+            ],
+            TypeError::TupleRestNotTuple { .. } => vec![
+                "destructure an array with its names only, or take the rest of a tuple".to_string(),
+            ],
+            TypeError::TupleVarDestructure { .. } => vec![
+                "read its positions instead: t.0 for a fixed one, or t.-1 for the last item".to_string(),
+            ],
+            TypeError::TupleVarWrite { .. } => vec![
+                "change the value as a whole with a new let, instead of one of its positions".to_string(),
+            ],
+            TypeError::VariadicNoRuntime { .. } => vec![
+                "use int, float, bool or string items in the variadic type, or give the value a type that proves the fit".to_string(),
             ],
             TypeError::TupleNotPlace { .. } => vec![
                 "store the value in a let first, for example: let t = make(), then change t.0 = 3".to_string(),
@@ -1352,6 +1413,11 @@ impl TypeError {
             TypeError::TupleIndexOutOfRange { .. } => "E0221",
             TypeError::TupleArity { .. } => "E0222",
             TypeError::TupleNotPlace { .. } => "E0223",
+            TypeError::VariadicNoRuntime { .. } => "E0232",
+            TypeError::TupleVarPosition { .. } => "E0233",
+            TypeError::TupleVarWrite { .. } => "E0236",
+            TypeError::TupleVarDestructure { .. } => "E0237",
+            TypeError::TupleRestNotTuple { .. } => "E0238",
             TypeError::TupleItemMismatch { .. } => "E0224",
             TypeError::GuardedIncDecValue { .. } => "E0035",
             TypeError::GuardReentry { .. } => "E0036",
@@ -1444,6 +1510,11 @@ impl TypeError {
             TypeError::TupleArity { .. } => "let (a, b) = t needs a tuple with exactly as many values as names".to_string(),
             TypeError::TupleNotPlace { .. } => "a tuple can only be changed where it is stored".to_string(),
             TypeError::TupleItemMismatch { .. } => "the value must have the type of its tuple position".to_string(),
+            TypeError::VariadicNoRuntime { .. } => "the run-time check only tells int, float, bool and string items apart".to_string(),
+            TypeError::TupleVarPosition { .. } => "only positions before the first variadic element are fixed: a position after it is counted from the end".to_string(),
+            TypeError::TupleRestNotTuple { .. } => "only a tuple has positions to take the rest of".to_string(),
+            TypeError::TupleVarDestructure { .. } => "a variadic tuple has no fixed number of items".to_string(),
+            TypeError::TupleVarWrite { .. } => "a position after a variadic element has a type that depends on the items: only a fixed position, or a last position with an exact type, can be written".to_string(),
             TypeError::GuardedIncDecValue { .. } => "a guarded struct's fields can only change inside its own methods".to_string(),
             TypeError::GuardReentry { .. } => "a guard can't be entered again while it is still running".to_string(),
             TypeError::AssignTypeMismatch { .. } => "a variable keeps the type it was declared with".to_string(),

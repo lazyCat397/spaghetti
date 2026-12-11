@@ -449,7 +449,7 @@ impl<'a> Renamer<'a> {
                     self.rename_expr(i);
                 }
             }
-            Expr::Element { object, .. } => {
+            Expr::Element { object, .. } | Expr::Slice { object, .. } => {
                 self.rename_expr(object);
             }
             Expr::ArrayLit(items, _) => {

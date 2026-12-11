@@ -1,0 +1,14 @@
+// variadic tuple types: tuple<int.., string..>, tuple<int+, string>, tuple<(int | string)..>
+let a: tuple<int.., string..> = (10, 12, "x", "y")
+print(a)
+let b: tuple<int.., string..> = ("x", "y")
+print(b)
+let e: tuple<int.., string..> = ()
+print(e)
+let u: tuple<(int | string)..> = ("x", 64, "y")
+print(u)
+let m: tuple<int+, string> = (1, "x")
+print(m)
+let src = (1, "x")
+let fits: tuple<int.., string..> = src
+print(fits)

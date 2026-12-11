@@ -38,6 +38,8 @@ pub enum ParseError {
     GuardError { struct_name: String, reason: String, line: usize, col: usize },
     /// `enum E { A, A }`. twice is too much.
     DuplicateVariant { enum_name: String, name: String, line: usize, col: usize },
+    /// a variadic tuple type that can be split into its elements in more than one way (see variadic.rs)
+    AmbiguousTuple { line: usize, col: usize },
     /// `enum E { }`: an enum needs at least one variant. nothing is not an enum.
     EmptyEnum { name: String, line: usize, col: usize },
     /// `enum E { A = 1, B = "x" }`: the variants of one enum share one value type
@@ -99,6 +101,11 @@ impl fmt::Display for ParseError {
                 f,
                 "struct '{}' has both a field and a method named '{}' (line {}, column {})",
                 struct_name, name, line, col
+            ),
+            ParseError::AmbiguousTuple { line, col } => write!(
+                f,
+                "{}:{}: this variadic tuple type can be split into its elements in more than one way",
+                line, col
             ),
             ParseError::DuplicateVariant { enum_name, name, line, col } => write!(
                 f,
@@ -227,6 +234,17 @@ impl Parser {
     }
 
     // navigation helpers (lost, but found)
+
+    /// the `>` that closes a type's brackets (`array<int>`, `tuple<int, string>`). with no space before a `=`
+    /// (`let t: tuple<int>= ...`) the lexer reads `>=`: then only the `>` is taken, and the `=` stays for the
+    /// declaration
+    fn expect_type_close(&mut self, what: &str) -> Result<(), ParseError> {
+        if self.check(&TokenKind::GtEq) {
+            self.tokens[self.pos].kind = TokenKind::Eq;
+            return Ok(());
+        }
+        self.expect(TokenKind::Gt, what).map(|_| ())
+    }
 
     fn peek(&self) -> &Token {
         &self.tokens[self.pos]
@@ -496,11 +514,26 @@ impl Parser {
         let close = if is_array { TokenKind::RParen } else { TokenKind::RBrace };
         self.advance(); // ( or {
 
-        let mut names = Vec::new();
+        let mut names: Vec<(String, bool)> = Vec::new();
         while !self.check(&close) {
-            names.push(self.parse_binding_name()?);
+            let name = self.parse_binding_name()?;
+            // `rest..` (tuples only, last): the values from here on, as a tuple of the same kind of positions
+            let rest = is_array && self.match_kind(&TokenKind::DotDot);
+            names.push((name, rest));
             if !self.match_kind(&TokenKind::Comma) {
                 break;
+            }
+        }
+        if let Some(at) = names.iter().position(|(_, r)| *r) {
+            if at + 1 != names.len() {
+                let found = self.peek().kind.clone();
+                let (line, col) = (self.peek().line, self.peek().col);
+                return Err(ParseError::Unexpected {
+                    expected: "the rest name `rest..` as the last name".to_string(),
+                    found,
+                    line,
+                    col,
+                });
             }
         }
         let found = self.peek().kind.clone();
@@ -519,10 +552,21 @@ impl Parser {
 
         let hidden = format!("$let_{}_{}", pos.line, pos.col);
         let arity = names.len();
-        for (i, name) in names.into_iter().enumerate() {
+        // with a rest name, the names before it are the fixed positions: at least that many values are needed
+        let open = names.last().is_some_and(|(_, r)| *r);
+        let before_rest = if open { arity - 1 } else { arity };
+        for (i, (name, rest)) in names.into_iter().enumerate() {
             let object = Box::new(Expr::Ident(hidden.clone(), pos.clone()));
-            let part = if is_array {
-                Expr::Element { object, index: i, arity, pos: pos.clone() }
+            let part = if rest {
+                Expr::Slice { object, start: i, pos: pos.clone() }
+            } else if is_array {
+                Expr::Element {
+                    object,
+                    index: i,
+                    arity: if open { before_rest } else { arity },
+                    open,
+                    pos: pos.clone(),
+                }
             } else {
                 Expr::Field { object, field: name.clone(), pos: pos.clone() }
             };
@@ -1745,7 +1789,7 @@ impl Parser {
             TokenKind::TypeArray => {
                 self.expect(TokenKind::Lt, "'<' (array<T>)")?;
                 let inner = self.parse_type_expr()?;
-                self.expect(TokenKind::Gt, "'>' (array<T>)")?;
+                self.expect_type_close("'>' (array<T>)")?;
                 Ok(TypeExpr::Array(Box::new(inner)))
             }
             TokenKind::Ident(name) if name == "map" && self.check(&TokenKind::Lt) => {
@@ -1753,13 +1797,57 @@ impl Parser {
                 let key = self.parse_type_expr()?;
                 self.expect(TokenKind::Comma, "',' (map<K, V>)")?;
                 let value = self.parse_type_expr()?;
-                self.expect(TokenKind::Gt, "'>' (map<K, V>)")?;
+                self.expect_type_close("'>' (map<K, V>)")?;
                 Ok(TypeExpr::Map(Box::new(key), Box::new(value)))
+            }
+            // `tuple<int, string>`: a tuple type, the explicit form of `(int, string)`. `tuple<>` is the empty
+            // tuple and `tuple<int>` a one-item one (no comma needed: the brackets say where it ends)
+            TokenKind::Ident(name) if name == "tuple" && self.check(&TokenKind::Lt) => {
+                self.advance(); // '<'
+                let mut items: Vec<VarElem> = Vec::new();
+                while !self.check(&TokenKind::Gt) && !self.check(&TokenKind::GtEq) {
+                    let ty = self.parse_type_expr()?;
+                    // `T..` (zero or more) and `T+` (one or more) make the element variadic
+                    let repeat = if self.match_kind(&TokenKind::DotDot) {
+                        VarRepeat::ZeroOrMore
+                    } else if self.match_kind(&TokenKind::Plus) {
+                        VarRepeat::OneOrMore
+                    } else {
+                        VarRepeat::Once
+                    };
+                    items.push(VarElem { ty, repeat });
+                    if !self.match_kind(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+                self.expect_type_close("',' or '>' (tuple<A, B>)")?;
+                if items.iter().all(|e| e.repeat == VarRepeat::Once) {
+                    return Ok(TypeExpr::Tuple(items.into_iter().map(|e| e.ty).collect()));
+                }
+                // a variadic tuple type with two ways to split one sequence is refused here, wherever it is written
+                let elements: Vec<crate::variadic::Element<TypeExpr>> = items
+                    .iter()
+                    .map(|e| crate::variadic::Element {
+                        accepts: match &e.ty {
+                            TypeExpr::Union(members) => members.clone(),
+                            other => vec![other.clone()],
+                        },
+                        repeat: match e.repeat {
+                            VarRepeat::Once => crate::variadic::Repeat::Once,
+                            VarRepeat::ZeroOrMore => crate::variadic::Repeat::ZeroOrMore,
+                            VarRepeat::OneOrMore => crate::variadic::Repeat::OneOrMore,
+                        },
+                    })
+                    .collect();
+                if crate::variadic::is_ambiguous(&elements) {
+                    return Err(ParseError::AmbiguousTuple { line: tline, col: tcol });
+                }
+                Ok(TypeExpr::TupleVar(items))
             }
             TokenKind::Ident(name) if name == "task" && self.check(&TokenKind::Lt) => {
                 self.advance(); // '<'
                 let inner = self.parse_type_expr()?;
-                self.expect(TokenKind::Gt, "'>' (task<T>)")?;
+                self.expect_type_close("'>' (task<T>)")?;
                 Ok(TypeExpr::Task(Box::new(inner)))
             }
             // `Box<int>`: a generic struct with its type arguments
@@ -1769,7 +1857,7 @@ impl Parser {
                 while self.match_kind(&TokenKind::Comma) {
                     args.push(self.parse_type_expr()?);
                 }
-                self.expect(TokenKind::Gt, "'>' (type arguments)")?;
+                self.expect_type_close("'>' (type arguments)")?;
                 Ok(TypeExpr::Generic(name, args))
             }
             // `file.Point`: a struct or enum brought in with `as file`. the name stays dotted
@@ -2191,6 +2279,20 @@ impl Parser {
                     expr = Expr::Field { object: Box::new(expr), field: n.to_string(), pos: span };
                     continue;
                 }
+                // `t.-1`: a position counted from the end of the tuple. the name is `-1`; the checker reads it
+                if self.match_kind(&TokenKind::Minus) {
+                    let name = match self.peek().kind.clone() {
+                        TokenKind::Int(n) => {
+                            self.advance();
+                            format!("-{}", n)
+                        }
+                        // `t.-x`: not a position; the checker says so
+                        _ => "-".to_string(),
+                    };
+                    let span = self.expr_span(&expr, pos);
+                    expr = Expr::Field { object: Box::new(expr), field: name, pos: span };
+                    continue;
+                }
                 // `x.string()`, `x.int()`, `x.float()`: the type keywords are also
                 // method names after a dot (other names aren't affected)
                 let field = match self.peek().kind {
@@ -2353,6 +2455,10 @@ impl Parser {
                 }
             }
             TokenKind::LParen => {
+                // `()`: the empty tuple
+                if self.match_kind(&TokenKind::RParen) {
+                    return Ok(Expr::Tuple(Vec::new(), pos));
+                }
                 let first = self.parse_expr()?;
                 // `(a, b)` and `(x,)`: a tuple, when a comma follows the first expression
                 if self.match_kind(&TokenKind::Comma) {
@@ -2578,6 +2684,7 @@ impl ParseError {
             | ParseError::FieldMethodClash { line, col, .. }
             | ParseError::GuardError { line, col, .. }
             | ParseError::DuplicateVariant { line, col, .. }
+            | ParseError::AmbiguousTuple { line, col }
             | ParseError::EmptyEnum { line, col, .. }
             | ParseError::EnumValueType { line, col, .. }
             | ParseError::EnumValueNeeded { line, col, .. }
@@ -2601,6 +2708,7 @@ impl ParseError {
             ParseError::FieldMethodClash { .. } => "E0107",
             ParseError::GuardError { .. } => "E0108",
             ParseError::DuplicateVariant { .. } => "E0109",
+            ParseError::AmbiguousTuple { .. } => "E0230",
             ParseError::EmptyEnum { .. } => "E0110",
             ParseError::EnumValueType { .. } => "E0111",
             ParseError::EnumValueNeeded { .. } => "E0112",
@@ -2631,6 +2739,9 @@ impl ParseError {
             ParseError::DuplicateVariant { enum_name, name, .. } => {
                 format!("variant '{}' is declared twice in enum '{}'", name, enum_name)
             }
+            ParseError::AmbiguousTuple { .. } => {
+                "this variadic tuple type can be split into its elements in more than one way".to_string()
+            }
             ParseError::EmptyEnum { name, .. } => format!("enum '{}' needs at least one variant", name),
             ParseError::EnumFields { enum_name, name, reason, .. } => format!(
                 "variant '{}' of enum '{}' {}",
@@ -2657,6 +2768,7 @@ impl ParseError {
             ParseError::MissingElseInIfExpr { .. } => "an 'if' that gives a value must give one on every path".to_string(),
             ParseError::UnexpectedEof { .. } => "the file ends while a block, a bracket or a statement is still open".to_string(),
             ParseError::ReservedName { .. } => "namespaces (@math, @time...) are reserved: they can't name variables, functions, types or fields".to_string(),
+            ParseError::AmbiguousTuple { .. } => "two variadic elements take the same items, so one sequence has two splits".to_string(),
             ParseError::NamespaceWithoutMember { .. } => "a namespace is a group of functions, so it must be followed by '.name'".to_string(),
             ParseError::RangeOutsideFor { .. } => "ranges exist to walk through values in a for loop".to_string(),
             ParseError::PositionalAfterNamed { .. } => "once one argument is named, every later one must be named too".to_string(),
@@ -2681,6 +2793,9 @@ impl ParseError {
     pub fn help(&self) -> Vec<String> {
         match self {
             ParseError::TypeAliasDuplicate { name, .. } => vec![format!("keep one 'type {} = ...' line and remove the other", name)],
+            ParseError::AmbiguousTuple { .. } => vec![
+                "give the variadic elements different types, or put a fixed element between them".to_string(),
+            ],
             ParseError::FunctionInBlock { name, problem, .. } => {
                 let fix = if problem.starts_with("can't belong") {
                     format!("move '{}' out of the struct, to the top of the file as a plain function", name)

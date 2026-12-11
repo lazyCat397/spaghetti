@@ -1,0 +1,3 @@
+let v: tuple<int.., string..> = ("x", "y")
+let w: tuple<int+, string> = v
+print(w)

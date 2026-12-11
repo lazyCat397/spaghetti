@@ -119,6 +119,9 @@ pub enum TypeExpr {
     /// `(int, string)`: a tuple type. fixed length, each position has its own type. at least
     /// one element (a one-element tuple is `(T,)`, with the comma)
     Tuple(Vec<TypeExpr>),
+    /// `tuple<int.., string..>`: a tuple type with variadic elements. each element takes its own number of items
+    /// (see VarRepeat). the checker refuses a type that can be split in two ways
+    TupleVar(Vec<VarElem>),
 }
 
 // expressions. always produce a value
@@ -212,7 +215,17 @@ pub enum Expr {
     Element {
         object: Box<Expr>,
         index: usize,
+        /// the number of names: exactly this many values, or at least this many when `open` (a `rest..` name follows)
         arity: usize,
+        open: bool,
+        pos: Pos,
+    },
+
+    /// the rest of a tuple from position `start` on, for `let (first, rest..) = t`: a tuple of the remaining
+    /// positions, with their types (a variadic tuple keeps its variadic elements)
+    Slice {
+        object: Box<Expr>,
+        start: usize,
         pos: Pos,
     },
 
@@ -608,6 +621,7 @@ impl Expr {
             | Expr::StructLit { pos, .. }
             | Expr::Field { pos, .. }
             | Expr::Element { pos, .. }
+            | Expr::Slice { pos, .. }
             | Expr::TypeProp { pos, .. }
             | Expr::IfExpr { pos, .. }
             | Expr::Lambda { pos, .. } => Some(pos),
@@ -664,4 +678,19 @@ pub struct GuardSpec {
     pub target: Vec<(String, Option<String>)>,
     pub body: Block,
     pub pos: Pos,
+}
+
+/// one element of a variadic tuple type: its type (a union `(int | string)` is one type) and how many items it takes
+#[derive(Debug, Clone, PartialEq)]
+pub struct VarElem {
+    pub ty: TypeExpr,
+    pub repeat: VarRepeat,
+}
+
+/// `T`: exactly one item; `T..`: zero or more; `T+`: one or more
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VarRepeat {
+    Once,
+    ZeroOrMore,
+    OneOrMore,
 }

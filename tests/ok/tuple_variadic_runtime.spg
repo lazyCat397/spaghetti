@@ -1,0 +1,8 @@
+// a value the types cannot prove fits a variadic type is checked when the program runs: at let, and at assignment
+let v: tuple<int.., string..> = (1, 2, "a")
+let w: tuple<int+, string> = v
+print(w)
+let v2: tuple<int.., string..> = (7, "a")
+let w2: tuple<int+, string> = (1, "z")
+w2 = v2
+print(w2)

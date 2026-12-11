@@ -381,6 +381,8 @@ fn read_type(tokens: &[Token], mut i: usize) -> (String, usize) {
                 T::LParen => text.push('('),
                 T::RParen => text.push(')'),
                 T::Pipe => text.push_str(" | "),
+                T::DotDot => text.push_str(".."),
+                T::Plus => text.push_str("+"),
                 T::OrOr => text.push_str(" or "),
                 k => text.push_str(tok_text(k)),
             }
@@ -407,6 +409,8 @@ fn read_type(tokens: &[Token], mut i: usize) -> (String, usize) {
             }
             match &tokens[i].kind {
                 T::Ident(n) => text.push_str(n),
+                T::DotDot => text.push_str(".."),
+                T::Plus => text.push_str("+"),
                 k => text.push_str(tok_text(k)),
             }
             i += 1;
@@ -889,7 +893,26 @@ pub(crate) fn literal_struct_type(tokens: &[Token], open: usize, end: usize, nam
 /// the item types of a tuple type written as text: `(int, string)`, or `(int,)` with its comma.
 /// None for any other type, and for a group `(int)` or a union `(int | string)`
 pub(crate) fn tuple_items(ty: &str) -> Option<Vec<String>> {
-    let inner = ty.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let t = ty.trim();
+    // `tuple<int, string>`: the types between the brackets, in order. `tuple<>` is the empty tuple
+    if let Some(rest) = t.strip_prefix("tuple<") {
+        let inner = rest.strip_suffix('>')?;
+        if inner.trim().is_empty() {
+            return Some(Vec::new());
+        }
+        return split_items(inner);
+    }
+    let inner = t.strip_prefix('(')?.strip_suffix(')')?;
+    let parts = split_items(inner)?;
+    // a single item without its comma is a group, not a tuple: `(int)`, `(int | string)`
+    if parts.len() < 2 && !(inner.trim_end().ends_with(',') && parts.len() == 1) {
+        return None;
+    }
+    Some(parts)
+}
+
+/// the items of a tuple's text, cut at the commas outside any nested bracket. None for an empty item
+fn split_items(inner: &str) -> Option<Vec<String>> {
     let mut parts = Vec::new();
     let mut cur = String::new();
     let mut nest = 0i32;
@@ -908,21 +931,87 @@ pub(crate) fn tuple_items(ty: &str) -> Option<Vec<String>> {
     }
     let last = cur.trim().to_string();
     // `(int,)`: the comma is the last thing, so the list is that one item
-    let trailing = last.is_empty();
-    if !trailing {
+    if !last.is_empty() {
         parts.push(last);
     }
     if parts.iter().any(|p| p.is_empty()) {
         return None;
     }
-    if parts.len() < 2 && !(trailing && parts.len() == 1) {
+    Some(parts)
+}
+
+/// the elements of a variadic tuple type's text (`tuple<int.., string>`): each element's type text and its repeat
+/// (0 exactly one, 1 `..`, 2 `+`). None for any other type, and for a tuple with no variadic element
+fn variadic_parts(ty: &str) -> Option<Vec<(String, u8)>> {
+    let inner = ty.trim().strip_prefix("tuple<")?.strip_suffix('>')?;
+    if inner.trim().is_empty() {
         return None;
     }
-    Some(parts)
+    let mut out = Vec::new();
+    for part in split_items(inner)? {
+        let (body, repeat) = if let Some(b) = part.strip_suffix("..") {
+            (b, 1)
+        } else if let Some(b) = part.strip_suffix('+') {
+            (b, 2)
+        } else {
+            (part.as_str(), 0)
+        };
+        let body = body.trim();
+        let body = body.strip_prefix('(').and_then(|x| x.strip_suffix(')')).unwrap_or(body);
+        out.push((body.to_string(), repeat));
+    }
+    if out.iter().all(|(_, r)| *r == 0) {
+        return None;
+    }
+    Some(out)
+}
+
+/// the type of position `k` counted from the end, when the pattern fixes it (the same rule as the checker's
+/// exact_from_end): the last k elements are fixed, or k is 1 and the last element takes at least one item
+fn from_end_text(parts: &[(String, u8)], k: usize) -> Option<String> {
+    let n = parts.len();
+    if k == 0 || k > n {
+        return None;
+    }
+    let fixed_tail = parts.iter().rev().take_while(|(_, r)| *r == 0).count();
+    if k <= fixed_tail {
+        return Some(parts[n - k].0.clone());
+    }
+    if k == 1 && parts[n - 1].1 != 1 {
+        return Some(parts[n - 1].0.clone());
+    }
+    None
 }
 
 fn members_of(ty: &str, decls: &Decls) -> Vec<Member> {
     let mut out = members_of_plain(ty, decls);
+    // a variadic tuple: its fixed positions from the start, then the positions counted from the end that are exact
+    if let Some(parts) = variadic_parts(ty) {
+        let prefix = parts.iter().take_while(|(_, r)| *r == 0).count();
+        let mut positions: Vec<Member> = Vec::new();
+        for (i, (item, _)) in parts.iter().take(prefix).enumerate() {
+            positions.push(Member {
+                name: i.to_string(),
+                detail: format!("{}: {}", i, item),
+                kind: KIND_FIELD,
+                insert: None,
+                doc: Some("a fixed position of the variadic tuple: read it as t.N"),
+            });
+        }
+        for k in 1..=parts.len() {
+            if let Some(item) = from_end_text(&parts, k) {
+                positions.push(Member {
+                    name: format!("-{}", k),
+                    detail: format!("-{}: {}", k, item),
+                    kind: KIND_FIELD,
+                    insert: None,
+                    doc: Some("a position counted from the end of the tuple: read it as t.-k"),
+                });
+            }
+        }
+        positions.append(&mut out);
+        return positions;
+    }
     if let Some(items) = tuple_items(ty) {
         // one entry per position that exists: `t.0`, `t.1`, ... and nothing past the last one
         let mut positions: Vec<Member> = items
@@ -1159,7 +1248,10 @@ fn tuple_literal_type(tokens: &[Token], depth: &[i32], at: usize, open: usize, e
     if start < end {
         items.push((start, end));
     }
-    // `()` and `(x)` are not tuples; `(x,)` is
+    // `()` is the empty tuple; `(x)` is a group, not a tuple; `(x,)` is a tuple
+    if items.is_empty() && start == end {
+        return Some("tuple<>".to_string());
+    }
     if items.is_empty() || (items.len() == 1 && !trailing) {
         return None;
     }
@@ -1170,11 +1262,7 @@ fn tuple_literal_type(tokens: &[Token], depth: &[i32], at: usize, open: usize, e
         }
         types.push(expr_type(tokens, depth, at, e - 1, decls)?);
     }
-    Some(if types.len() == 1 {
-        format!("({},)", types[0])
-    } else {
-        format!("({})", types.join(", "))
-    })
+    Some(format!("tuple<{}>", types.join(", ")))
 }
 
 /// the type of the expression whose LAST token is `end`. literals, calls, indexes and
@@ -1186,7 +1274,18 @@ fn expr_type(tokens: &[Token], depth: &[i32], at: usize, end: usize, decls: &Dec
         // `t.0`, `p.1.0`: a position of the tuple before the dot
         T::Int(n) if end >= 2 && kind(tokens, end - 1) == Some(&T::Dot) => {
             let base = expr_type(tokens, depth, at, end - 2, decls)?;
-            tuple_items(&base)?.into_iter().nth(usize::try_from(*n).ok()?)
+            let index = usize::try_from(*n).ok()?;
+            // a variadic tuple: only its fixed positions (before the first variadic element) have a type
+            if let Some(parts) = variadic_parts(&base) {
+                return parts.get(index).filter(|(_, r)| *r == 0).map(|(item, _)| item.clone());
+            }
+            tuple_items(&base)?.into_iter().nth(index)
+        }
+        // `t.-k`: a position counted from the end, typed only when the pattern fixes it
+        T::Int(n) if end >= 3 && kind(tokens, end - 1) == Some(&T::Minus) && kind(tokens, end - 2) == Some(&T::Dot) => {
+            let base = expr_type(tokens, depth, at, end - 3, decls)?;
+            let k = usize::try_from(*n).ok()?;
+            from_end_text(&variadic_parts(&base)?, k)
         }
         T::Int(_) => Some("int".to_string()),
         T::Float(_) => Some("float".to_string()),
@@ -1794,6 +1893,54 @@ mod tuple_member_tests {
             .filter(|m| m.name.chars().all(|c| c.is_ascii_digit()) && !m.name.is_empty())
             .map(|m| (m.name.clone(), m.detail.clone()))
             .collect()
+    }
+
+    #[test]
+    fn a_variadic_tuple_offers_its_fixed_prefix_and_the_exact_positions_from_the_end() {
+        // the prefix is fixed: t.0. the last element repeats, so no position counted from the end is exact
+        let (t, at, d) = setup("let t: tuple<string, int..> = (\"h\", 4)\nt.\n", 1, 2);
+        let names: Vec<String> = after_dot(&t, at, &["t".into()], &d).into_iter().map(|m| m.name).collect();
+        assert!(names.contains(&"0".to_string()), "the fixed prefix is offered: {:?}", names);
+        assert!(!names.iter().any(|n| n.starts_with('-')), "no exact position from the end: {:?}", names);
+        // the last element is fixed: t.-1 is its type
+        let (t, at, d) = setup("let u: tuple<int.., string> = (1, \"z\")\nu.\n", 1, 2);
+        let ms = after_dot(&t, at, &["u".into()], &d);
+        let minus_one = ms.iter().find(|m| m.name == "-1").expect("t.-1 is exact");
+        assert_eq!(minus_one.detail, "-1: string");
+        assert!(!ms.iter().any(|m| m.name == "0"), "no fixed prefix here: the first element is variadic");
+    }
+
+    #[test]
+    fn an_exact_position_from_the_end_resolves_in_an_expression() {
+        // u.-1 is a string, so its members are offered
+        let (t, at, d) = setup("let u: tuple<int.., string> = (1, \"z\")\nu.-1.\n", 1, 5);
+        let ms = after_dot_expr(&t, at, &d);
+        assert!(ms.iter().any(|m| m.name == "len"), "the string's members: {:?}", ms.iter().map(|m| &m.name).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_position_from_the_end_that_is_not_exact_has_no_type() {
+        // w.-1 is an int or a string: no single type, so nothing is offered
+        let (t, at, d) = setup("let w: tuple<int.., string..> = (1, \"z\")\nw.-1.\n", 1, 5);
+        assert!(after_dot_expr(&t, at, &d).is_empty());
+    }
+
+    #[test]
+    fn the_declared_tuple_form_offers_its_positions() {
+        let (t, at, d) = setup("let t: tuple<int, string> = (1, \"a\")\nt.\n", 1, 2);
+        let ms = after_dot(&t, at, &["t".into()], &d);
+        assert_eq!(
+            positions(&ms),
+            vec![("0".to_string(), "0: int".to_string()), ("1".to_string(), "1: string".to_string())]
+        );
+    }
+
+    #[test]
+    fn tuple_angle_forms_read_their_items() {
+        assert_eq!(tuple_items("tuple<>"), Some(Vec::new()));
+        assert_eq!(tuple_items("tuple<int>"), Some(vec!["int".to_string()]));
+        assert_eq!(tuple_items("tuple<int, string>"), Some(vec!["int".to_string(), "string".to_string()]));
+        assert_eq!(tuple_items("tuple<int"), None);
     }
 
     #[test]

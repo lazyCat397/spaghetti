@@ -1,0 +1,2 @@
+let f: tuple<int, int> = (1, 2)
+let g: tuple<string> = f

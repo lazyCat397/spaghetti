@@ -1,0 +1,2 @@
+let a: tuple<int.., string> = (1, "z")
+print(a.1)

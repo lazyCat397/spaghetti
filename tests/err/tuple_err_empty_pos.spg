@@ -1,0 +1,2 @@
+let e: tuple<> = ()
+print(e.0)

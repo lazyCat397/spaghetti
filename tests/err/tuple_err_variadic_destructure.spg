@@ -1,0 +1,2 @@
+let b: tuple<int.., string..> = (1, "x")
+let (x, y) = b

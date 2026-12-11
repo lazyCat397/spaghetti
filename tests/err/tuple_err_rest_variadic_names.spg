@@ -1,0 +1,2 @@
+let t: tuple<int, string..> = (1, "a")
+let (a, b, more..) = t

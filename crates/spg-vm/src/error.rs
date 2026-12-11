@@ -26,6 +26,13 @@ pub enum RuntimeError {
     ReadOnly,
     /// the same, for a tuple: a tuple has no `.copy()`, so its message says how to make a changeable copy
     ReadOnlyTuple,
+    /// a tuple at run time does not fit the variadic type it was assigned to: `pattern` is that type, `found`
+    /// the kinds of its items as written by the checker's names (`int, string`)
+    TuplePatternMismatch { pattern: String, found: String },
+    /// `t.-k` on a tuple with fewer than k items: `len` is its length
+    TupleItemMissing { k: usize, len: usize },
+    /// `rest..` from position `start` on a tuple with fewer items: `len` is its length (the checker prevents it)
+    TupleSliceShort { start: usize, len: usize },
     /// the text of a value (for `print` or a string conversion) would be longer than `limit` bytes: the text is
     /// not cut short, the operation stops with this error
     OutputTooLarge { limit: usize },
@@ -131,6 +138,24 @@ impl fmt::Display for RuntimeError {
             }
             RuntimeError::ReadOnly => write!(f, "cannot modify a const value (it is read-only); use .copy() to change a copy"),
             RuntimeError::ReadOnlyTuple => write!(f, "cannot modify a const tuple (it is read-only)"),
+            RuntimeError::TupleSliceShort { start, len } => write!(
+                f,
+                "a tuple with {} items has no rest from position {}",
+                len, start
+            ),
+            RuntimeError::TupleItemMissing { k, len } if *len == 0 => {
+                write!(f, "an empty tuple has no position -{}: it has no items", k)
+            }
+            RuntimeError::TupleItemMissing { k, len } => write!(
+                f,
+                "a tuple with {} items has no position -{}: its positions from the end are -1 to -{}",
+                len, k, len
+            ),
+            RuntimeError::TuplePatternMismatch { pattern, found } => write!(
+                f,
+                "a tuple of ({}) does not fit {}: its items are not in the order and kinds that {} accepts",
+                found, pattern, pattern
+            ),
             RuntimeError::OutputTooLarge { limit } => write!(
                 f,
                 "the text of this value is larger than {} MiB, the limit of one print, one string conversion or one JSON text; use a smaller part of it",

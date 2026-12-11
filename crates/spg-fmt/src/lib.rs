@@ -355,7 +355,7 @@ fn remember_generic_structs(src: &str) {
 
 /// true for the names that open a type argument list: the built-in generic types and the file's generic structs
 fn opens_generic(name: &str) -> bool {
-    matches!(name, "array" | "map" | "task") || GENERIC_STRUCTS.with(|g| g.borrow().contains(name))
+    matches!(name, "array" | "map" | "task" | "tuple") || GENERIC_STRUCTS.with(|g| g.borrow().contains(name))
 }
 
 pub fn format_source(src: &str) -> String {
@@ -446,6 +446,11 @@ pub fn format_source(src: &str) -> String {
     }
     if !at_line_start {
         out.push('\n');
+    }
+    // a file with Windows line endings keeps them: the formatter writes its lines with `\n`, and the
+    // file's own `\r\n` style is put back, so a CRLF file that is already formatted is not reported as changed
+    if src.contains("\r\n") {
+        out = out.replace('\n', "\r\n");
     }
     out
 }

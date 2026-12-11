@@ -62,6 +62,8 @@ pub enum Ty {
     /// `(int, string)`: a tuple. fixed length; each position has its own type. read and
     /// written by position (`t.0`), never by `[]`
     Tuple(Vec<Ty>),
+    /// `tuple<int.., string..>`: a variadic tuple type, each element with how many items it takes
+    TupleVar(Vec<(Ty, crate::variadic::Repeat)>),
 }
 
 impl Ty {
@@ -83,6 +85,11 @@ impl Ty {
             Ty::Union(members) => match found {
                 Ty::Union(found_members) => found_members.iter().all(|f| members.iter().any(|m| m.accepts(f))),
                 other => members.iter().any(|m| m.accepts(other)),
+            },
+            // a fixed tuple fits a variadic one when its item types are a sequence the pattern accepts
+            Ty::TupleVar(elems) => match found {
+                Ty::Tuple(items) => crate::variadic::accepts(&crate::variadic::elements_of(elems), items),
+                _ => false,
             },
             _ => false,
         }
@@ -152,6 +159,7 @@ impl PartialEq for Ty {
             (Ty::Task(a), Ty::Task(b)) => a == b,
             (Ty::NoneLit, Ty::NoneLit) => true,
             (Ty::Tuple(a), Ty::Tuple(b)) => a == b,
+            (Ty::TupleVar(a), Ty::TupleVar(b)) => a == b,
             (Ty::Map(k1, v1), Ty::Map(k2, v2)) => {
                 self.is_empty_map() || other.is_empty_map() || (k1 == k2 && v1 == v2)
             }
@@ -197,10 +205,28 @@ impl std::fmt::Display for Ty {
             }
             Ty::Task(inner) => write!(f, "task<{}>", inner),
             Ty::NoneLit => write!(f, "none"),
-            Ty::Tuple(items) if items.len() == 1 => write!(f, "({},)", items[0]),
+            // the type is written the way it is declared: tuple<int, string>, tuple<int>, tuple<>
             Ty::Tuple(items) => {
                 let list: Vec<String> = items.iter().map(|t| t.to_string()).collect();
-                write!(f, "({})", list.join(", "))
+                write!(f, "tuple<{}>", list.join(", "))
+            }
+            // `tuple<int.., string..>`: a union element is parenthesized, `(int | string)..`
+            Ty::TupleVar(elems) => {
+                let parts: Vec<String> = elems
+                    .iter()
+                    .map(|(t, r)| {
+                        let base = match t {
+                            Ty::Union(_) => format!("({})", t),
+                            _ => t.to_string(),
+                        };
+                        match r {
+                            crate::variadic::Repeat::Once => base,
+                            crate::variadic::Repeat::ZeroOrMore => format!("{}..", base),
+                            crate::variadic::Repeat::OneOrMore => format!("{}+", base),
+                        }
+                    })
+                    .collect();
+                write!(f, "tuple<{}>", parts.join(", "))
             }
             Ty::Function { params, ret } => {
                 let list: Vec<String> = params.iter().map(|p| p.to_string()).collect();
@@ -254,6 +280,13 @@ pub enum TypedExpr {
     IntLit(i64),
     /// `(a, b)`: a tuple value, its items in order
     Tuple { items: Vec<TypedExpr>, ty: Ty },
+    /// a value whose static type does not prove it fits the variadic `ty`: checked when the program runs
+    /// (see variadic::runtime_pattern for `codes`)
+    CheckPattern { value: Box<TypedExpr>, ty: Ty, codes: String },
+    /// `t.-k` on a variadic tuple: the item `k` positions from its end. the run time checks it has that many items
+    TupleFromEnd { value: Box<TypedExpr>, k: usize, ty: Ty },
+    /// `let (first, rest..) = t`: the tuple of the positions of `value` from `start` on
+    Slice { value: Box<TypedExpr>, start: usize, ty: Ty },
     /// an int literal the checker has already range-checked for a sized type (`i8`). runs as an int
     SizedIntLit { value: i64, ty: Ty },
     FloatLit(f64),
@@ -412,6 +445,9 @@ impl TypedExpr {
             TypedExpr::BoolLit(_) => &Ty::Bool,
             TypedExpr::ArrayLit { ty, .. } => ty,
             TypedExpr::Tuple { ty, .. } => ty,
+            TypedExpr::CheckPattern { ty, .. } => ty,
+            TypedExpr::TupleFromEnd { ty, .. } => ty,
+            TypedExpr::Slice { ty, .. } => ty,
             TypedExpr::MapLit { ty, .. } => ty,
             TypedExpr::Ident { ty, .. } => ty,
             TypedExpr::Binary { ty, .. } => ty,
@@ -453,6 +489,9 @@ pub enum TypedStmt {
     /// is an array, `index` is Int, and `value`'s type matches the
     /// array's element type. yes, again.
     IndexAssign { array: TypedExpr, index: TypedExpr, value: TypedExpr },
+
+    /// `t.-k = value` on a variadic tuple whose position k from the end has an exact type (see exact_from_end)
+    TupleSetFromEnd { target: TypedExpr, k: usize, value: TypedExpr },
 
     /// `arr[index] OP= value`. the checker already confirmed
     /// `elem_type OP value_type` typechecks and gives back

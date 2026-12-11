@@ -699,6 +699,21 @@ fn runtime_diagnostic(e: &spg_vm::RuntimeError, frame: &spg_vm::TraceFrame) -> O
             Some(format!("index {} is outside 0..{}", index, len)),
             vec![format!("use an index between 0 and {}", len - 1)],
         ),
+        RuntimeError::TupleSliceShort { .. } => (
+            "E0235",
+            Some("a rest name needs the tuple to have at least as many items as the names before it".to_string()),
+            vec!["check the number of items in the tuple".to_string()],
+        ),
+        RuntimeError::TupleItemMissing { .. } => (
+            "E0235",
+            Some("a position counted from the end needs at least as many items as its distance from the end".to_string()),
+            vec!["check that the tuple has enough items, or count from the start with a fixed position".to_string()],
+        ),
+        RuntimeError::TuplePatternMismatch { .. } => (
+            "E0231",
+            Some("a tuple checked against a variadic type has items in an order or of a kind that type does not accept".to_string()),
+            vec!["check the value's items against the variadic type, or change the type it is assigned to".to_string()],
+        ),
         RuntimeError::ReadOnlyTuple => (
             "E0300",
             Some("a tuple is a const value, and a const tuple cannot change".to_string()),

@@ -40,6 +40,16 @@ pub enum OpCode {
     // ---- constants / literals (the boring part) ----
     /// push constants[idx]. nothing clever.
     Const(usize),
+    /// the value on the stack is a tuple that must fit a variadic pattern: the constant is `display\u{1}codes`
+    /// (see spg_parser::variadic::encode). the value stays on the stack when it fits, else a run-time error
+    CheckPattern(usize),
+    /// the item `k` positions from the end of the tuple on the stack (`t.-k`): its position is len - k. a
+    /// tuple shorter than k has no such item: a run-time error
+    TupleFromEnd(usize),
+    /// the tuple on the stack, from its position `start` on, as a new tuple (`let (a, rest..) = t`)
+    TupleSlice(usize),
+    /// the tuple below the value on the stack: its position k from the end becomes the value (`t.-k = v`)
+    TupleSetFromEnd(usize),
     PushVoid,
 
     // ---- locals (where the real work lives) ----

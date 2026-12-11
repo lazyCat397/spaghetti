@@ -1,0 +1,2 @@
+const c: tuple<int.., string> = (1, "z")
+c.-1 = "q"

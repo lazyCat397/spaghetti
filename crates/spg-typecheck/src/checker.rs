@@ -2350,7 +2350,7 @@ impl Checker {
                         VarInfo { ty: ty.clone(), mutable: true, assigned: false, origin: None, narrowed_from: None },
                     );
                 }
-                let Some(typed_value) = self.check_expr_expecting(value, hint.as_ref()) else {
+                let Some(mut typed_value) = self.check_expr_expecting(value, hint.as_ref()) else {
                     // the value's own error is already reported: still declare the name, so the
                     // uses of it later don't add errors of their own
                     if self_fn.is_none() {
@@ -2367,11 +2367,16 @@ impl Checker {
                 let final_ty = if let Some(ann) = type_ann {
                     let declared = resolve_type_expr(ann);
                     if !declared.accepts(&inferred) && !matches!(declared, Ty::Any) {
-                        self.errors.push(TypeError::AnnotationMismatch {
-                            expected: declared.clone(),
-                            found: inferred,
-                            pos: pos.clone(),
-                        });
+                        // what the types cannot prove is checked when the program runs; the rest is an error now
+                        if crate::variadic::fit(&declared, &inferred) == crate::variadic::Fit::Runtime {
+                            typed_value = self.runtime_check(&declared, typed_value, pos);
+                        } else {
+                            self.errors.push(TypeError::AnnotationMismatch {
+                                expected: declared.clone(),
+                                found: inferred,
+                                pos: pos.clone(),
+                            });
+                        }
                     }
                     declared
                 } else {
@@ -3084,7 +3089,7 @@ impl Checker {
                     return self.check_stmt(&Stmt::Assign { name: full, value: value.clone(), pos: pos.clone() });
                 }
                 let hint = self.lookup_var(name).map(|info| info.ty.clone());
-                let typed_value = self.check_expr_expecting(value, hint.as_ref())?;
+                let mut typed_value = self.check_expr_expecting(value, hint.as_ref())?;
                 let found_ty = typed_value.ty().clone();
                 // assigning to a captured variable is allowed: the capture is shared
                 self.register_capture(name);
@@ -3108,13 +3113,18 @@ impl Checker {
                         let expected = info.narrowed_from.clone().unwrap_or_else(|| info.ty.clone());
                         let narrowed = info.narrowed_from.is_some();
                         if !expected.accepts(&found_ty) {
-                            self.errors.push(TypeError::AssignTypeMismatch {
-                                name: name.clone(),
-                                expected,
-                                found: found_ty,
-                                pos: pos.clone(),
-                            });
-                            return None;
+                            // what the types cannot prove is checked when the program runs; the rest is an error now
+                            if crate::variadic::fit(&expected, &found_ty) == crate::variadic::Fit::Runtime {
+                                typed_value = self.runtime_check(&expected, typed_value, pos);
+                            } else {
+                                self.errors.push(TypeError::AssignTypeMismatch {
+                                    name: name.clone(),
+                                    expected,
+                                    found: found_ty,
+                                    pos: pos.clone(),
+                                });
+                                return None;
+                            }
                         }
                         if narrowed {
                             self.unnarrow(name);
@@ -3196,6 +3206,9 @@ impl Checker {
                     return self.check_stmt(&wrapped);
                 }
                 let typed_object = self.check_expr(object)?;
+                if let Ty::TupleVar(elems) = typed_object.ty().clone() {
+                    return self.tuple_var_write(object, typed_object, &elems, field, None, value, pos);
+                }
                 if let Ty::Tuple(items) = typed_object.ty().clone() {
                     return self.tuple_write(object, typed_object, &items, field, None, value, pos);
                 }
@@ -3257,6 +3270,9 @@ impl Checker {
                     return self.check_stmt(&wrapped);
                 }
                 let typed_object = self.check_expr(object)?;
+                if let Ty::TupleVar(elems) = typed_object.ty().clone() {
+                    return self.tuple_var_write(object, typed_object, &elems, field, Some(op), value, pos);
+                }
                 if let Ty::Tuple(items) = typed_object.ty().clone() {
                     return self.tuple_write(object, typed_object, &items, field, Some(op), value, pos);
                 }
@@ -3818,6 +3834,88 @@ impl Checker {
     /// map keys must hash: int, string, bool or an enum. never float, array, struct.
     /// the index of `container[index]`: a literal takes the map's key type (`m[1]` with `map<u8, ...>`)
     /// the position a tuple access names (`t.0`): the field name must be a number below the arity
+    /// `t.N` and `t.-k` on a variadic tuple. `t.N` is fixed only before the first variadic element: after it the
+    /// position depends on the length, so it is refused here. `t.-k` is counted from the end of the whole tuple:
+    /// its type is exact when the last k elements are fixed (or k is 1 and the last element takes at least one
+    /// item), and otherwise the union of the element types. the run time checks the tuple has k items
+    fn tuple_var_read(&mut self, object: TypedExpr, elems: &[(Ty, crate::variadic::Repeat)], field: &str, pos: &p::Pos) -> Option<TypedExpr> {
+        use crate::variadic::Repeat;
+        let object_ty = object.ty().clone();
+        if let Some(rest) = field.strip_prefix('-') {
+            let Ok(k) = rest.parse::<usize>() else {
+                self.errors.push(TypeError::TupleFieldName { field: field.to_string(), ty: object_ty, pos: pos.clone() });
+                return None;
+            };
+            if k == 0 {
+                self.errors.push(TypeError::TupleFieldName { field: field.to_string(), ty: object_ty, pos: pos.clone() });
+                return None;
+            }
+            let exact = exact_from_end(elems, k);
+            let ty = exact.unwrap_or_else(|| union_of(elems.iter().map(|(t, _)| t.clone()).collect()));
+            return Some(TypedExpr::TupleFromEnd { value: Box::new(object), k, ty });
+        }
+        let Ok(index) = field.parse::<usize>() else {
+            self.errors.push(TypeError::TupleFieldName { field: field.to_string(), ty: object_ty, pos: pos.clone() });
+            return None;
+        };
+        let prefix = elems.iter().take_while(|(_, r)| *r == Repeat::Once).count();
+        if index < prefix {
+            return Some(TypedExpr::Index {
+                pos: None,
+                array: Box::new(object),
+                index: Box::new(TypedExpr::IntLit(index as i64)),
+                ty: elems[index].0.clone(),
+            });
+        }
+        self.errors.push(TypeError::TupleVarPosition { index, ty: object_ty, pos: pos.clone() });
+        None
+    }
+
+    /// `t.N = v` and `t.-k = v` on a variadic tuple. a fixed position before the first variadic element is written as
+    /// in a fixed tuple. a position counted from the end is written only where its type is exact (see
+    /// exact_from_end), with `=`: then the value keeps the tuple's pattern. anything else is refused (E0236)
+    fn tuple_var_write(
+        &mut self,
+        place: &Expr,
+        object: TypedExpr,
+        elems: &[(Ty, crate::variadic::Repeat)],
+        field: &str,
+        op: Option<&BinaryOp>,
+        value: &Expr,
+        pos: &p::Pos,
+    ) -> Option<TypedStmt> {
+        use crate::variadic::Repeat;
+        let object_ty = object.ty().clone();
+        let prefix: Vec<Ty> = elems.iter().take_while(|(_, r)| *r == Repeat::Once).map(|(t, _)| t.clone()).collect();
+        if let Ok(index) = field.parse::<usize>() {
+            if index >= prefix.len() {
+                self.errors.push(TypeError::TupleVarPosition { index, ty: object_ty, pos: pos.clone() });
+                return None;
+            }
+            return self.tuple_write(place, object, &prefix, field, op, value, pos);
+        }
+        if let Some(k) = field.strip_prefix('-').and_then(|r| r.parse::<usize>().ok()).filter(|k| *k > 0) {
+            if let (Some(exact), None) = (exact_from_end(elems, k), op) {
+                if !is_simple_place(place) {
+                    self.errors.push(TypeError::TupleNotPlace { pos: pos.clone() });
+                    return None;
+                }
+                let typed_value = self.check_expr_expecting(value, Some(&exact))?;
+                if !exact.accepts(typed_value.ty()) {
+                    self.errors.push(TypeError::AnnotationMismatch {
+                        expected: exact,
+                        found: typed_value.ty().clone(),
+                        pos: pos.clone(),
+                    });
+                    return None;
+                }
+                return Some(TypedStmt::TupleSetFromEnd { target: object, k, value: typed_value });
+            }
+        }
+        self.errors.push(TypeError::TupleVarWrite { ty: object_ty, pos: pos.clone() });
+        None
+    }
+
     fn tuple_position(&mut self, object: &Ty, items: &[Ty], field: &str, pos: &p::Pos) -> Option<usize> {
         let Ok(index) = field.parse::<usize>() else {
             self.errors.push(TypeError::TupleFieldName { field: field.to_string(), ty: object.clone(), pos: pos.clone() });
@@ -3889,6 +3987,18 @@ impl Checker {
                     op: op.clone(),
                     value: typed_value,
                 })
+            }
+        }
+    }
+
+    /// a value the types cannot prove fits the variadic `expected`: it is checked when the program runs. when the
+    /// element types cannot be checked at run time, the error is reported here and the value is kept as it is
+    fn runtime_check(&mut self, expected: &Ty, value: TypedExpr, pos: &p::Pos) -> TypedExpr {
+        match crate::variadic::runtime_pattern(expected) {
+            Some(codes) => TypedExpr::CheckPattern { value: Box::new(value), ty: expected.clone(), codes },
+            None => {
+                self.errors.push(TypeError::VariadicNoRuntime { ty: expected.clone(), pos: pos.clone() });
+                value
             }
         }
     }
@@ -4540,7 +4650,7 @@ impl Checker {
             }
             Expr::Field { object, field, pos: fpos } => {
                 let typed_object = self.check_expr(object)?;
-                if matches!(typed_object.ty(), Ty::Tuple(_)) {
+                if matches!(typed_object.ty(), Ty::Tuple(_) | Ty::TupleVar(_)) {
                     self.errors.push(TypeError::IncDecTarget { pos: pos.clone() });
                     return None;
                 }
@@ -4732,10 +4842,34 @@ impl Checker {
 
             // one name of `let (a, b) = v`: position `index` of the hidden value. a tuple must have
             // exactly `arity` positions; an array is indexed as it always was
-            Expr::Element { object, index, arity, pos } => {
+            Expr::Element { object, index, arity, open, pos } => {
                 let typed_object = self.check_expr(object)?;
+                // a variadic tuple: the names before a rest name must be fixed positions (before its first variadic element)
+                if let Ty::TupleVar(elems) = typed_object.ty().clone() {
+                    if !*open {
+                        self.errors.push(TypeError::TupleVarDestructure { ty: typed_object.ty().clone(), pos: pos.clone() });
+                        return None;
+                    }
+                    let prefix = elems.iter().take_while(|(_, r)| *r == crate::variadic::Repeat::Once).count();
+                    if *index >= prefix {
+                        self.errors.push(TypeError::TupleVarPosition {
+                            index: *index,
+                            ty: typed_object.ty().clone(),
+                            pos: pos.clone(),
+                        });
+                        return None;
+                    }
+                    return Some(TypedExpr::Index {
+                        pos: None,
+                        array: Box::new(typed_object),
+                        index: Box::new(TypedExpr::IntLit(*index as i64)),
+                        ty: elems[*index].0.clone(),
+                    });
+                }
                 if let Ty::Tuple(items) = typed_object.ty().clone() {
-                    if items.len() != *arity {
+                    // with a rest name, at least the names before it must be there
+                    let fits = if *open { items.len() >= *arity } else { items.len() == *arity };
+                    if !fits {
                         // one name per Element: the mismatch is reported once, at the first of them
                         let reported = self.errors.iter().any(|e| {
                             matches!(e, TypeError::TupleArity { pos: p, .. } if p.line == pos.line && p.col == pos.col)
@@ -4767,6 +4901,47 @@ impl Checker {
                 })
             }
 
+            // `rest..` in `let (first, rest..) = t`: the positions from `start` on. the type keeps the pattern of the
+            // rest: a variadic tuple's rest is variadic, and only a fixed prefix can be cut off (see Element)
+            Expr::Slice { object, start, pos } => {
+                let typed_object = self.check_expr(object)?;
+                let rest = match typed_object.ty().clone() {
+                    Ty::Tuple(items) => {
+                        if *start > items.len() {
+                            self.errors.push(TypeError::TupleArity {
+                                expected: items.len(),
+                                found: *start,
+                                ty: typed_object.ty().clone(),
+                                pos: pos.clone(),
+                            });
+                            return None;
+                        }
+                        Ty::Tuple(items[*start..].to_vec())
+                    }
+                    Ty::TupleVar(elems) => {
+                        let prefix = elems.iter().take_while(|(_, r)| *r == crate::variadic::Repeat::Once).count();
+                        if *start > prefix {
+                            self.errors.push(TypeError::TupleVarPosition {
+                                index: *start,
+                                ty: typed_object.ty().clone(),
+                                pos: pos.clone(),
+                            });
+                            return None;
+                        }
+                        let tail = elems[*start..].to_vec();
+                        if tail.iter().all(|(_, r)| *r == crate::variadic::Repeat::Once) {
+                            Ty::Tuple(tail.into_iter().map(|(t, _)| t).collect())
+                        } else {
+                            Ty::TupleVar(tail)
+                        }
+                    }
+                    other => {
+                        self.errors.push(TypeError::TupleRestNotTuple { ty: other, pos: pos.clone() });
+                        return None;
+                    }
+                };
+                Some(TypedExpr::Slice { value: Box::new(typed_object), start: *start, ty: rest })
+            }
             Expr::ArrayLit(items, lit_pos) => {
                 let mut typed_items = Vec::new();
                 let mut elem_ty = Ty::Void;
@@ -5377,6 +5552,10 @@ impl Checker {
                     }
                 }
                 let typed_object = self.check_expr(object)?;
+                // `t.N` and `t.-k` on a variadic tuple (see tuple_var_read)
+                if let Ty::TupleVar(elems) = typed_object.ty().clone() {
+                    return self.tuple_var_read(typed_object, &elems, field, pos);
+                }
                 // `t.0`: a tuple position, read like an array element
                 if let Ty::Tuple(items) = typed_object.ty().clone() {
                     let index = self.tuple_position(typed_object.ty(), &items, field, pos)?;
@@ -5892,6 +6071,19 @@ pub fn resolve_type_expr(t: &TypeExpr) -> Ty {
         TypeExpr::Array(inner) => Ty::Array(Box::new(resolve_type_expr(inner))),
         TypeExpr::Map(k, v) => Ty::Map(Box::new(resolve_type_expr(k)), Box::new(resolve_type_expr(v))),
         TypeExpr::Tuple(items) => Ty::Tuple(items.iter().map(resolve_type_expr).collect()),
+        TypeExpr::TupleVar(items) => Ty::TupleVar(
+            items
+                .iter()
+                .map(|e| {
+                    let repeat = match e.repeat {
+                        spg_parser::ast::VarRepeat::Once => crate::variadic::Repeat::Once,
+                        spg_parser::ast::VarRepeat::ZeroOrMore => crate::variadic::Repeat::ZeroOrMore,
+                        spg_parser::ast::VarRepeat::OneOrMore => crate::variadic::Repeat::OneOrMore,
+                    };
+                    (resolve_type_expr(&e.ty), repeat)
+                })
+                .collect(),
+        ),
         TypeExpr::Generic(base, args) => {
             let arg_tys: Vec<Ty> = args.iter().map(resolve_type_expr).collect();
             let instance = instance_name(base, &arg_tys);
@@ -6695,4 +6887,44 @@ fn builtin_arg_hint(name: &str, index: usize, earlier: &[TypedExpr]) -> Option<T
         },
         _ => None,
     }
+}
+
+/// the type of a value that may be any of `types`: one type as itself, several as a union (no repeats)
+fn union_of(types: Vec<Ty>) -> Ty {
+    let mut members: Vec<Ty> = Vec::new();
+    for t in types {
+        let parts = match t {
+            Ty::Union(inner) => inner,
+            other => vec![other],
+        };
+        for p in parts {
+            if !members.contains(&p) {
+                members.push(p);
+            }
+        }
+    }
+    if members.len() == 1 {
+        members.remove(0)
+    } else {
+        Ty::Union(members)
+    }
+}
+
+/// the exact type of the position `k` from the end of a variadic tuple, when the pattern fixes it: the last `k`
+/// elements are fixed, or k is 1 and the last element takes at least one item. None otherwise (the type is then a
+/// union, and a write there cannot be checked without the length)
+fn exact_from_end(elems: &[(Ty, crate::variadic::Repeat)], k: usize) -> Option<Ty> {
+    use crate::variadic::Repeat;
+    let n = elems.len();
+    if k == 0 || k > n {
+        return None;
+    }
+    let fixed_tail = elems.iter().rev().take_while(|(_, r)| *r == Repeat::Once).count();
+    if k <= fixed_tail {
+        return Some(elems[n - k].0.clone());
+    }
+    if k == 1 && matches!(elems[n - 1].1, Repeat::Once | Repeat::OneOrMore) {
+        return Some(elems[n - 1].0.clone());
+    }
+    None
 }

@@ -1,0 +1,3 @@
+let t: tuple<int, string..> = (1, "p")
+let (first, more..) = t
+let bad: tuple<int..> = more

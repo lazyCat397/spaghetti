@@ -1,0 +1,12 @@
+let (a, rest..) = (1, "x", true)
+print(a)
+print(rest)
+let t: tuple<int, string..> = (1, "p", "q")
+let (first, more..) = t
+print(first)
+print(more)
+let keep: tuple<string..> = more
+print(keep)
+let (x, nothing..) = (5,)
+print(x)
+print(nothing)

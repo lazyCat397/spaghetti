@@ -56,8 +56,6 @@ Your first program can be as simple as:
 print("Hello, Spaghetti!")
 ```
 
-or you can also just install Spaghetti for Linux or Windows in the releases page, where everything already comes packed onto a single file.
-
 ## Examples
 
 The [`examples/`](examples/) directory contains small programs, numbered so you can explore them in order. Some good starting points:

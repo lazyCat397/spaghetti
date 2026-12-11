@@ -5,7 +5,7 @@ example. For a full walkthrough of every feature, see `examples/`.
 
 ## Tuples
 
-A tuple is a fixed group of values with a type for each position, such as `(int, string)`. Before, a pair of values needed a struct with named fields, or two variables. Now a tuple holds them, and each position is read with a dot. See [Tuples](about/tuples.md).
+A tuple is a fixed group of values with a type for each position, such as `tuple<int, string>`. Before, a pair of values needed a struct with named fields, or two variables. Now a tuple holds them, and each position is read with a dot. See [Tuples](about/tuples.md).
 
 Before, a pair needed a struct:
 
@@ -22,7 +22,7 @@ print(p.first)     // 1
 Now a tuple does the same job:
 
 ```typescript
-let p: (int, string) = (1, "a")
+let p: tuple<int, string> = (1, "a")
 print(p.0)         // 1
 ```
 
@@ -31,7 +31,7 @@ Read a position with `t.0`, `t.1`, and so on. The position is a number written i
 Destructuring works with tuples too, the same way it works with arrays:
 
 ```typescript
-let pair: (int, string) = (1, "a")
+let pair: tuple<int, string> = (1, "a")
 let (number, text) = pair
 print(number)      // 1
 print(text)        // a
@@ -40,16 +40,16 @@ print(text)        // a
 A `let` tuple changes by position, with `=` or a compound operator. A `const` tuple cannot change. A tuple that a call or a literal gives cannot change either, so store it in a `let` first:
 
 ```typescript
-let pair: (int, string) = (1, "a")
+let pair: tuple<int, string> = (1, "a")
 pair.0 = 7
 pair.0 += 1
 print(pair)        // (8, a)
 
-const fixed: (int, int) = (1, 2)
+const fixed: tuple<int, int> = (1, 2)
 print(fixed)       // (1, 2)
 ```
 
-A tuple with one value keeps its comma: `(5,)` is a tuple, and `(5)` is just the number. The limits are listed on the [tuples page](about/tuples.md#limits), with the rules for JIT and JSON.
+A tuple with one value is `tuple<int>` as a type and keeps its comma as a value: `(5,)` is a tuple, and `(5)` is just the number. A tuple with no values is `tuple<>` and `()`. The limits are listed on the [tuples page](about/tuples.md#limits), with the rules for JIT and JSON.
 
 ## Recursive types
 

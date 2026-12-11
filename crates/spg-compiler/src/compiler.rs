@@ -1106,6 +1106,11 @@ impl<'a> FunctionCompiler<'a> {
                 self.chunk.emit(OpCode::Pop);
             }
 
+            TypedStmt::TupleSetFromEnd { target, k, value } => {
+                self.compile_expr(target)?;
+                self.compile_expr(value)?;
+                self.chunk.emit(OpCode::TupleSetFromEnd(*k));
+            }
             TypedStmt::IndexAssign { array, index, value } => {
                 // push order matches OpCode::IndexSet's expected pop
                 // order (array, then index, then value). don't swap them.
@@ -1136,6 +1141,11 @@ impl<'a> FunctionCompiler<'a> {
                     // `t.N op= v`: the position's type. the checker only lets a literal position through
                     Ty::Tuple(items) => match index {
                         TypedExpr::IntLit(n) => items.get(*n as usize).cloned().unwrap_or(Ty::Void),
+                        _ => Ty::Void,
+                    },
+                    // a variadic tuple's fixed position (the checker only lets those through as a literal)
+                    Ty::TupleVar(elems) => match index {
+                        TypedExpr::IntLit(n) => elems.get(*n as usize).map(|(t, _)| t.clone()).unwrap_or(Ty::Void),
                         _ => Ty::Void,
                     },
                     other => {
@@ -1673,6 +1683,23 @@ impl<'a> FunctionCompiler<'a> {
             }
 
             // `(a, b)`: the items in order, then the tuple is built from them
+            // a value checked against a variadic type when the program runs: its value, then the check
+            TypedExpr::CheckPattern { value, ty, codes } => {
+                self.compile_expr(value)?;
+                let text = format!("{}\u{1}{}", ty, codes);
+                let idx = self.chunk.add_constant(Value::String(std::rc::Rc::new(text)));
+                self.chunk.emit(OpCode::CheckPattern(idx));
+            }
+            // `t.-k` on a variadic tuple: the tuple, then the item from its end (the run time checks the length)
+            // `rest..`: the tuple from `start` on, as a new tuple of those positions
+            TypedExpr::Slice { value, start, .. } => {
+                self.compile_expr(value)?;
+                self.chunk.emit(OpCode::TupleSlice(*start));
+            }
+            TypedExpr::TupleFromEnd { value, k, .. } => {
+                self.compile_expr(value)?;
+                self.chunk.emit(OpCode::TupleFromEnd(*k));
+            }
             TypedExpr::Tuple { items, .. } => {
                 for item in items {
                     self.compile_expr(item)?;

@@ -1,0 +1,1 @@
+let x: tuple<int string> = (1, "a")
