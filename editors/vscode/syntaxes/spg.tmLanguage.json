@@ -370,7 +370,7 @@
       ]
     },
     "builtins": {
-      "match": "(?<![\\p{L}\\p{N}_])(?:print|printError|readLine|len|type)(?![\\p{L}\\p{N}_])(?=\\s*\\()",
+      "match": "(?<![\\p{L}\\p{N}_])(?:print|println|printError|printlnError|readLine|len|type)(?![\\p{L}\\p{N}_])(?=\\s*\\()",
       "name": "support.function.builtin.spg"
     },
     "calls": {
