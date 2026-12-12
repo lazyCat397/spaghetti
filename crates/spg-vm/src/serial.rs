@@ -190,6 +190,10 @@ pub fn json_text_shaped(v: &Value, pretty: bool, shape: &Shape) -> Result<String
                 }
                 // a tuple is a JSON array: JSON has no tuples. its shape is one per position (Shape::Tuple);
                 // an array's shape is its items' (Shape::Array)
+                // a marked tuple: its items as a plain tuple, with the shape its tags give (see MarkedTuple::shape)
+                Value::MarkedTuple(m) => {
+                    stack.push(Job::Value(Value::Tuple(m.items.clone()), level, m.shape()));
+                }
                 Value::Array(items) | Value::Tuple(items) => {
                     let key = Rc::as_ptr(&items) as usize;
                     if open.contains(&key) {

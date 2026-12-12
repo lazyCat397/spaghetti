@@ -214,6 +214,9 @@ pub enum OpCode {
     MakeArray(usize),
     /// pop `count` values, push a new tuple with them, in order (see Value::Tuple)
     MakeTuple(usize),
+    /// like MakeTuple, for a variadic tuple with a u64 or f32 item: the second operand is a constant holding the
+    /// tag of each item (one byte per item, see value::TAG_*). the tuple is a Value::MarkedTuple
+    MakeMarkedTuple(usize, usize),
     /// an empty array literal with a known element type: 0 int, 1 bool, 2 float, 3 string, 255 other.
     /// the same as MakeArray(0), but the native backend (spg-jit) can tell what the array holds
     MakeEmptyArray(u8),

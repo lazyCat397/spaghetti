@@ -647,6 +647,8 @@ impl Checker {
     fn payload_ok(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Int | Ty::Float | Ty::Bool | Ty::String => true,
+            // the sized numbers: a variant field keeps its value's range and its u64 / f32 text (see EnumDecl)
+            Ty::I8 | Ty::I16 | Ty::I32 | Ty::U8 | Ty::U16 | Ty::U32 | Ty::U64 | Ty::F32 => true,
             Ty::Array(inner) => self.payload_ok(inner),
             // stage 2: an optional and a map (keyed by a unit value) are containers too, and an enum
             // can be a field (recursion). the inhabitation check (report_uninhabited) decides whether a
@@ -3058,11 +3060,18 @@ impl Checker {
                         }
                     }
                 }
+                // each field's shape (the text of its u64 / f32 numbers, `p` for a plain one), so printing a
+                // variant reads its fields as their types say, like a struct does
+                let field_shapes: Vec<Vec<String>> = fields
+                    .iter()
+                    .map(|tys| tys.iter().map(|ty| type_shape(ty).unwrap_or_else(|| "p".to_string())).collect())
+                    .collect();
                 Some(TypedStmt::EnumDecl {
                     name: name.clone(),
                     variants: variants.clone(),
                     values: values.clone(),
                     exported: *exported,
+                    field_shapes,
                 })
             }
 
@@ -4361,6 +4370,62 @@ impl Checker {
                     typed_items.push(t);
                 }
                 Some(TypedExpr::Tuple { items: typed_items, ty: target.clone() })
+            }
+            // `let t: tuple<i16..> = (1, 2, 3)`: each item takes the type of the element that takes it. a number
+            // literal can be any type its value (or its float form) fits, so the split is found over the candidate
+            // types of each item, and each literal is checked again with the type of its element
+            (Expr::Tuple(items, _), Ty::TupleVar(elems)) => {
+                // a number literal is typed only once its element is known (its value may not fit `int` at all)
+                let mut typed: Vec<Option<TypedExpr>> = Vec::new();
+                let mut candidates: Vec<Vec<Ty>> = Vec::new();
+                for item in items {
+                    match literal_candidates(item) {
+                        Some(list) => {
+                            typed.push(None);
+                            candidates.push(list);
+                        }
+                        None => {
+                            let t = self.check_expr(item)?;
+                            candidates.push(vec![t.ty().clone()]);
+                            typed.push(Some(t));
+                        }
+                    }
+                }
+                let elements = crate::variadic::elements_of(elems);
+                let split = spg_parser::variadic::split_by(&elements, &candidates, &|accept: &Ty, cands: &Vec<Ty>| {
+                    cands.contains(accept)
+                });
+                match split {
+                    Some(split) => {
+                        let mut out = Vec::new();
+                        for (index, (item, t)) in items.iter().zip(typed.into_iter()).enumerate() {
+                            match t {
+                                Some(t) => out.push(t),
+                                None => {
+                                    let want = elements[split[index]]
+                                        .accepts
+                                        .iter()
+                                        .find(|a| candidates[index].contains(a))
+                                        .cloned()?;
+                                    out.push(self.check_expr_expecting(item, Some(&want))?);
+                                }
+                            }
+                        }
+                        Some(TypedExpr::Tuple { items: out, ty: target.clone() })
+                    }
+                    // no split: the plain tuple, which the variadic rule then refuses or checks at run time
+                    None => {
+                        let mut out = Vec::new();
+                        for (item, t) in items.iter().zip(typed.into_iter()) {
+                            out.push(match t {
+                                Some(t) => t,
+                                None => self.check_expr(item)?,
+                            });
+                        }
+                        let ty = Ty::Tuple(out.iter().map(|t| t.ty().clone()).collect());
+                        Some(TypedExpr::Tuple { items: out, ty })
+                    }
+                }
             }
             (Expr::ArrayLit(items, lit_pos), Ty::Array(elem)) => {
                 let mut typed_items = Vec::new();
@@ -5990,6 +6055,35 @@ fn into_checked_target(name: &str) -> Option<Ty> {
     }
 }
 
+/// the types a number literal can take on its own, for a variadic tuple: an int literal is `int` and each sized
+/// int whose range holds its value; a float literal is `float` and `f32`. None for any other expression
+fn literal_candidates(e: &Expr) -> Option<Vec<Ty>> {
+    if let Some(v) = literal_int(e) {
+        let mut out = vec![Ty::Int];
+        for t in [Ty::I8, Ty::I16, Ty::I32, Ty::U8, Ty::U16, Ty::U32, Ty::U64] {
+            if let Some((lo, hi)) = t.sized_bounds() {
+                if v >= lo && v <= hi {
+                    out.push(t);
+                }
+            }
+        }
+        return Some(out);
+    }
+    match e {
+        Expr::UIntLit(..) => Some(vec![Ty::U64]),
+        _ if is_float_lit(e) => Some(vec![Ty::Float, Ty::F32]),
+        _ => None,
+    }
+}
+
+fn is_float_lit(e: &Expr) -> bool {
+    match e {
+        Expr::FloatLit(..) => true,
+        Expr::Unary { op: UnaryOp::Neg, expr, .. } => matches!(&**expr, Expr::FloatLit(..)),
+        _ => false,
+    }
+}
+
 fn literal_int(e: &Expr) -> Option<i64> {
     match e {
         Expr::IntLit(n, _) => Some(*n),
@@ -6777,6 +6871,35 @@ pub fn type_shape(ty: &Ty) -> Option<String> {
             }
             let text: Vec<String> = parts.into_iter().map(|p| p.unwrap_or_else(|| "p".to_string())).collect();
             Some(format!("t({})", text.join(",")))
+        }
+        // a variadic tuple: every item has one shape when all its elements share it (`e(S)`); otherwise each element
+        // lists its codes, repeat and shape (`v(codes:repeat shape;...)`), and the item's element is found at print time
+        Ty::TupleVar(elems) => {
+            if elems.is_empty() {
+                return None;
+            }
+            let shapes: Vec<String> = elems.iter().map(|(t, _)| type_shape(t).unwrap_or_else(|| "p".to_string())).collect();
+            if shapes.iter().all(|s| s == "p") {
+                return None;
+            }
+            if shapes.iter().all(|s| *s == shapes[0]) {
+                return Some(format!("e({})", shapes[0]));
+            }
+            let mut out = String::from("v(");
+            for ((t, repeat), shape) in elems.iter().zip(&shapes) {
+                let codes = crate::variadic::shape_codes(t)?;
+                out.extend(codes);
+                out.push(':');
+                out.push(match repeat {
+                    spg_parser::variadic::Repeat::Once => 'o',
+                    spg_parser::variadic::Repeat::ZeroOrMore => 'z',
+                    spg_parser::variadic::Repeat::OneOrMore => 'n',
+                });
+                out.push_str(shape);
+                out.push(';');
+            }
+            out.push(')');
+            Some(out)
         }
         Ty::Array(inner) => type_shape(inner).map(|s| format!("a({})", s)),
         Ty::Map(k, v) => match (type_shape(k), type_shape(v)) {

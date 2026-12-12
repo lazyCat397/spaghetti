@@ -12,6 +12,48 @@ use std::rc::Rc;
 /// now. `Arc<Mutex<>>` is the plan once real threads show up. (lol, threads.)
 pub type ArrayRef = Rc<RefCell<Vec<Value>>>;
 
+/// the kind of a tuple item that printing and run-time checks need to tell apart, when the value alone cannot:
+/// a u64 and an int are the same Value (the sign bit), and an f32 is a float
+pub const TAG_PLAIN: u8 = b'-';
+pub const TAG_U64: u8 = b'u';
+pub const TAG_F32: u8 = b'f';
+
+/// a variadic tuple with a u64 or f32 item. `tags[i]` is the kind of item `i` (`TAG_*`). the tags are set when the
+/// tuple is built, from the static types of its items, and never change after: an item keeps its element's type
+/// (the checker only lets a write keep it), so a write keeps the tag too. the items are shared like any tuple's
+#[derive(Debug)]
+pub struct MarkedTuple {
+    pub items: ArrayRef,
+    pub tags: Vec<u8>,
+}
+
+impl MarkedTuple {
+    /// the shape of the tuple's items, read from the tags: a u64 item prints unsigned, an f32 as f32, the rest plain
+    pub fn shape(&self) -> Shape {
+        Shape::Tuple(
+            self.tags
+                .iter()
+                .map(|&t| match t {
+                    TAG_U64 => Shape::U64,
+                    TAG_F32 => Shape::F32,
+                    _ => Shape::Plain,
+                })
+                .collect(),
+        )
+    }
+}
+
+impl Value {
+    /// the shared item storage of an array or a tuple (plain or marked), or None for any other value
+    pub fn storage(&self) -> Option<&ArrayRef> {
+        match self {
+            Value::Array(a) | Value::Tuple(a) => Some(a),
+            Value::MarkedTuple(m) => Some(&m.items),
+            _ => None,
+        }
+    }
+}
+
 /// what a map hashes on. only int, string, bool and enum can be keys
 /// (the typechecker rejects everything else), so building one from any
 /// other `Value` is a compiler bug, and `from_value` returns `None`. blame the compiler.
@@ -121,6 +163,8 @@ pub struct EnumDef {
     pub variants: Vec<String>,
     /// each variant's value (`c.value`), same order as `variants`. nothing fancy.
     pub values: Vec<Value>,
+    /// `field_shapes[variant][field]`: the shape of each field's numbers, so a u64 or f32 field prints as its type says
+    pub field_shapes: Vec<Vec<Shape>>,
 }
 
 thread_local! {
@@ -225,6 +269,9 @@ pub enum Value {
     /// `(a, b)`: a tuple. its own variant so it prints as `(a, b)` and reads as a tuple. the
     /// same storage as an array (a shared, mutable list), and the checker keeps it to positions
     Tuple(ArrayRef),
+    /// a tuple of a variadic type that holds a u64 or an f32 item: its items and each item's kind (see
+    /// `MarkedTuple`). a plain tuple stays `Tuple` and pays nothing for this
+    MarkedTuple(Rc<MarkedTuple>),
     Map(MapRef),
     Struct(StructRef),
     /// `(enum index, variant index)`. see `EnumDef`. 8 bytes, so `Value` doesn't
@@ -280,7 +327,7 @@ impl Value {
             Value::Bool(_) => "bool",
             Value::String(_) => "string",
             Value::Array(_) => "array",
-            Value::Tuple(_) => "tuple",
+            Value::Tuple(_) | Value::MarkedTuple(_) => "tuple",
             Value::Map(_) => "map",
             Value::Struct(_) => "struct",
             Value::Enum(..) | Value::Data(_) => "enum",
@@ -302,7 +349,7 @@ impl Value {
             Value::Bool(_) => 2,
             Value::String(_) => 3,
             Value::Array(_) => 4,
-            Value::Tuple(_) => 4,
+            Value::Tuple(_) | Value::MarkedTuple(_) => 4,
             Value::Map(_) => 5,
             Value::Func(_) => 6,
             Value::Task(_) => 7,
@@ -380,7 +427,7 @@ impl Value {
 /// one is a container, which needs the work list. kinds that have no equality (functions, tasks, cells) are
 /// never equal, as they always were
 fn scalar_equal(a: &Value, b: &Value) -> Option<bool> {
-    let container = |v: &Value| matches!(v, Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_));
+    let container = |v: &Value| matches!(v, Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_));
     if container(a) || container(b) {
         return None;
     }
@@ -398,7 +445,8 @@ fn scalar_equal(a: &Value, b: &Value) -> Option<bool> {
 /// the identity of a pair of containers of the same kind (their two allocations), for the set of pairs seen
 fn pair_key(a: &Value, b: &Value) -> Option<(usize, usize)> {
     match (a, b) {
-        (Value::Array(x), Value::Array(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
+        (Value::Array(_), Value::Array(_)) | (Value::Tuple(_) | Value::MarkedTuple(_), Value::Tuple(_) | Value::MarkedTuple(_)) => {
+            let (x, y) = (a.storage()?, b.storage()?);
             Some((Rc::as_ptr(x) as usize, Rc::as_ptr(y) as usize))
         }
         (Value::Map(x), Value::Map(y)) => Some((Rc::as_ptr(x) as usize, Rc::as_ptr(y) as usize)),
@@ -413,8 +461,9 @@ fn pair_key(a: &Value, b: &Value) -> Option<(usize, usize)> {
 fn compare_containers(a: &Value, b: &Value, pending: &mut Vec<(Value, Value)>) -> bool {
     match (a, b) {
         // a tuple compares by position, like an array (same kind of storage; its type is checked statically)
-        (Value::Array(x), Value::Array(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
-            let (x, y) = (x.borrow(), y.borrow());
+        (Value::Array(_), Value::Array(_)) | (Value::Tuple(_) | Value::MarkedTuple(_), Value::Tuple(_) | Value::MarkedTuple(_)) => {
+            // a marked tuple compares by its items, like a plain one: the types are checked statically
+            let (x, y) = (a.storage().expect("an array or a tuple has storage").borrow(), b.storage().expect("an array or a tuple has storage").borrow());
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| compare_part(p, q, pending))
         }
         (Value::Map(x), Value::Map(y)) => {
@@ -477,6 +526,19 @@ pub enum Shape {
     Map(Box<Shape>, Box<Shape>),
     /// a tuple: one shape per position, in order (`t(u,p)` for `(u64, int)`)
     Tuple(Vec<Shape>),
+    /// a variadic tuple whose elements all have this shape: every item has it (`e(f)`)
+    Each(Box<Shape>),
+    /// a variadic tuple whose elements differ: the element that takes each item gives its shape, found when the
+    /// tuple is printed (`v(...)`, see `SplitElem`)
+    Split(Vec<SplitElem>),
+}
+
+/// one element of a `Shape::Split`: the codes of the types it accepts, how many items it takes, and its shape
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplitElem {
+    pub codes: Vec<char>,
+    pub repeat: spg_parser::variadic::Repeat,
+    pub shape: Shape,
 }
 
 /// the shape of a value that has none: every position or item without its own
@@ -530,6 +592,41 @@ fn parse_shape(chars: &mut std::iter::Peekable<std::str::Chars>) -> Shape {
             let v = parse_shape(chars);
             chars.next(); // )
             Shape::Map(Box::new(k), Box::new(v))
+        }
+        // `e(S)`: every item of a variadic tuple has the shape S
+        Some('e') => {
+            chars.next(); // (
+            let inner = parse_shape(chars);
+            chars.next(); // )
+            Shape::Each(Box::new(inner))
+        }
+        // `v(codes:repeat shape;...)`: the elements of a variadic tuple, each closed by `;`
+        Some('v') => {
+            chars.next(); // (
+            let mut elems = Vec::new();
+            while let Some(&c) = chars.peek() {
+                if c == ')' {
+                    break;
+                }
+                let mut codes = Vec::new();
+                while let Some(&c) = chars.peek() {
+                    chars.next();
+                    if c == ':' {
+                        break;
+                    }
+                    codes.push(c);
+                }
+                let repeat = match chars.next() {
+                    Some('z') => spg_parser::variadic::Repeat::ZeroOrMore,
+                    Some('n') => spg_parser::variadic::Repeat::OneOrMore,
+                    _ => spg_parser::variadic::Repeat::Once,
+                };
+                let shape = parse_shape(chars);
+                chars.next(); // ;
+                elems.push(SplitElem { codes, repeat, shape });
+            }
+            chars.next(); // )
+            Shape::Split(elems)
         }
         // an optional is its value (or none): its shape is the value's
         Some('o') => {
@@ -706,11 +803,12 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
                     if next > 0 {
                         out.push_str(", ");
                     }
-                    if write_scalar(out, &value, &Shape::Plain, float) {
+                    let shape = variant_field_shape(&d, next);
+                    if write_scalar(out, &value, &shape, float) {
                         stack.push(Piece::Variant(d, next + 1));
                     } else {
                         stack.push(Piece::Variant(d.clone(), next + 1));
-                        stack.push(Piece::Value(value, Shape::Plain));
+                        stack.push(Piece::Value(value, shape));
                     }
                 }
                 None => out.push(')'),
@@ -735,14 +833,23 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
                         stack.push(Piece::Items(items, 0, inner, false));
                     }
                 }
+                // a marked tuple prints as a plain one, with the shape its tags give: the tags are exact, so they
+                // replace the static shape (a u64 in a variadic tuple is known only from its tag)
+                Value::MarkedTuple(m) => {
+                    let shape = m.shape();
+                    stack.push(Piece::Value(Value::Tuple(m.items.clone()), shape));
+                }
                 Value::Tuple(items) => {
                     let key = Rc::as_ptr(&items) as usize;
                     if open.contains(&key) {
                         out.push_str("...");
                     } else {
-                        // the tuple's own shape (one entry per position); anything else reads as plain
+                        // the tuple's own shape (one entry per position); anything else reads as plain. a variadic
+                        // tuple's shape turns into one entry per item here, where the items are known
                         let inner = match &shape {
                             Shape::Tuple(_) => shape.clone(),
+                            Shape::Each(s) => Shape::Tuple(vec![(**s).clone(); items.borrow().len()]),
+                            Shape::Split(elems) => Shape::Tuple(split_item_shapes(&items.borrow(), elems)),
                             _ => Shape::Plain,
                         };
                         out.push('(');
@@ -822,9 +929,51 @@ pub fn render_into(out: &mut String, v: &Value, float: fn(f64) -> String, shape:
     Ok(())
 }
 
+/// the shape of each item of a variadic tuple whose elements differ: the element that takes the item gives it its
+/// shape. a u64 is an int at run time, so every int may be a u64 here too (the split then follows the static types
+/// only as far as the codes tell them apart: the values are never changed, only which shape each prints with)
+fn split_item_shapes(items: &[Value], elems: &[SplitElem]) -> Vec<Shape> {
+    let elements: Vec<spg_parser::variadic::Element<char>> = elems
+        .iter()
+        .map(|e| spg_parser::variadic::Element { accepts: e.codes.clone(), repeat: e.repeat })
+        .collect();
+    let codes: Vec<Vec<char>> = items.iter().map(shape_item_codes).collect();
+    match spg_parser::variadic::split_by(&elements, &codes, &|a: &char, c: &Vec<char>| c.contains(a)) {
+        Some(split) => split.iter().map(|&k| elems[k].shape.clone()).collect(),
+        None => vec![Shape::Plain; items.len()],
+    }
+}
+
+/// the codes an item can take when a variadic tuple's shape is split (see `split_item_shapes`)
+fn shape_item_codes(v: &Value) -> Vec<char> {
+    match v {
+        Value::Int(n) => {
+            let mut codes = spg_parser::variadic::item_codes(Some(*n), None);
+            codes.push('u');
+            codes
+        }
+        Value::Float(x) => spg_parser::variadic::item_codes(None, Some(*x)),
+        Value::Bool(_) => vec!['b'],
+        Value::String(_) => vec!['s'],
+        _ => vec!['?'],
+    }
+}
+
+/// the shape of field `index` of a variant with fields (see `EnumDef::field_shapes`); plain when unknown
+fn variant_field_shape(d: &EnumData, index: usize) -> Shape {
+    ENUM_DEFS.with(|defs| {
+        defs.borrow()
+            .get(d.def as usize)
+            .and_then(|e| e.field_shapes.get(d.variant as usize))
+            .and_then(|fields| fields.get(index))
+            .cloned()
+            .unwrap_or(Shape::Plain)
+    })
+}
+
 /// a value that is an array, a map, a struct or a variant with fields (a cell is not: it holds one of those)
 fn is_container(v: &Value) -> bool {
-    matches!(v, Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) | Value::Cell(_))
+    matches!(v, Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) | Value::Cell(_))
 }
 
 /// writes a value that is not a container, and returns true; returns false (writing nothing) for a container or
@@ -857,7 +1006,7 @@ fn write_scalar(out: &mut String, v: &Value, shape: &Shape, float: fn(f64) -> St
                 }
             }
         }),
-        Value::Cell(_) | Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => return false,
+        Value::Cell(_) | Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => return false,
     }
     true
 }
@@ -901,3 +1050,6 @@ pub fn format_float(n: f64) -> String {
     }
     format!("{}", n)
 }
+
+// the size of a Value is the cost of every register, stack slot and array item: a new variant must not grow it
+const _: () = assert!(std::mem::size_of::<Value>() == 16);

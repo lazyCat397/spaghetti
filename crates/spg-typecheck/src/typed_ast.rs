@@ -573,7 +573,8 @@ pub enum TypedStmt {
     StructDecl { name: String, fields: Vec<Param>, exported: bool },
 
     /// `variants` in declaration order. a variant's position is its identity
-    EnumDecl { name: String, variants: Vec<String>, values: Vec<spg_parser::ast::EnumValue>, exported: bool },
+    /// `field_shapes[variant][field]`: the shape text of each field (see `type_shape`), `p` for a plain one
+    EnumDecl { name: String, variants: Vec<String>, values: Vec<spg_parser::ast::EnumValue>, exported: bool, field_shapes: Vec<Vec<String>> },
 
     Use { names: Vec<String>, from: String },
 

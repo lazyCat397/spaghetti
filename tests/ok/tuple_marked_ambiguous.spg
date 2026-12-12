@@ -1,0 +1,7 @@
+let a: tuple<int.., u64..> = (-1, 18446744073709551615)
+print(a)
+let b: tuple<int.., u64..> = (-1, -1, 18446744073709551615)
+print(b)
+// a function's tuple and a negative int in a mixed tuple keep their kinds too
+fn mk() -> tuple<int.., u64> { return (1, -1, 18446744073709551615) }
+print(mk())

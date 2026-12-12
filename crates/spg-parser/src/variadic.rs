@@ -65,10 +65,15 @@ impl<'a, T: PartialEq + Clone> Positions<'a, T> {
         (s..self.elems.len()).all(|k| nullable(&self.elems[k]))
     }
 
-    /// the states reached from `s` by taking `item`
-    fn next(&self, s: usize, item: &T) -> Vec<usize> {
+    /// the states reached from `s` by taking `item`, where `matches` says whether an accepted type takes it
+    fn next_by<I>(&self, s: usize, item: &I, matches: &dyn Fn(&T, &I) -> bool) -> Vec<usize> {
         let qs = if s == 0 { self.firsts() } else { self.follows(s - 1) };
-        qs.into_iter().filter(|&q| self.elems[q].accepts.contains(item)).map(|q| q + 1).collect()
+        qs.into_iter().filter(|&q| self.elems[q].accepts.iter().any(|a| matches(a, item))).map(|q| q + 1).collect()
+    }
+
+    /// the states reached from `s` by taking `item`, for item types compared by equality
+    fn next(&self, s: usize, item: &T) -> Vec<usize> {
+        self.next_by(s, item, &|a, i| a == i)
     }
 
     /// every item type some element accepts, each once
@@ -112,14 +117,15 @@ pub fn is_ambiguous<T: PartialEq + Clone>(elems: &[Element<T>]) -> bool {
     false
 }
 
-/// whether a sequence of item types is one the variadic tuple type `elems` accepts
-pub fn accepts<T: PartialEq + Clone>(elems: &[Element<T>], items: &[T]) -> bool {
+/// whether a sequence of items is one the variadic tuple type `elems` accepts. an item is accepted by an
+/// element when `matches(accepted, item)`: the checker uses it when one item can be more than one type
+pub fn accepts_by<T: PartialEq + Clone, I>(elems: &[Element<T>], items: &[I], matches: &dyn Fn(&T, &I) -> bool) -> bool {
     let auto = Positions { elems };
     let mut current = vec![0usize];
     for item in items {
         let mut next = Vec::new();
         for s in &current {
-            for t in auto.next(*s, item) {
+            for t in auto.next_by(*s, item, matches) {
                 if !next.contains(&t) {
                     next.push(t);
                 }
@@ -131,6 +137,77 @@ pub fn accepts<T: PartialEq + Clone>(elems: &[Element<T>], items: &[T]) -> bool 
         current = next;
     }
     current.iter().any(|&s| auto.is_final(s))
+}
+
+/// whether a sequence of item types is one the variadic tuple type `elems` accepts
+pub fn accepts<T: PartialEq + Clone>(elems: &[Element<T>], items: &[T]) -> bool {
+    accepts_by(elems, items, &|a, i| a == i)
+}
+
+/// the element that takes each item, for a sequence the type accepts (`matches` as in `accepts_by`). None when
+/// no split exists. the split is found by a forward pass that keeps, per state, the step that reached it, then a
+/// walk back from an accepting state, so it is one fixed split of the items
+pub fn split_by<T: PartialEq + Clone, I>(elems: &[Element<T>], items: &[I], matches: &dyn Fn(&T, &I) -> bool) -> Option<Vec<usize>> {
+    use std::collections::BTreeMap;
+    let auto = Positions { elems };
+    // layers[i] maps each state after i items to (the state before, the element that took item i - 1)
+    let mut layers: Vec<BTreeMap<usize, (usize, usize)>> = Vec::with_capacity(items.len());
+    let mut current: Vec<usize> = vec![0];
+    for item in items {
+        let mut layer = BTreeMap::new();
+        for &s in &current {
+            for t in auto.next_by(s, item, matches) {
+                layer.entry(t).or_insert((s, t - 1));
+            }
+        }
+        if layer.is_empty() {
+            return None;
+        }
+        current = layer.keys().copied().collect();
+        layers.push(layer);
+    }
+    let end = current.into_iter().find(|&s| auto.is_final(s))?;
+    let mut split = vec![0usize; items.len()];
+    let mut state = end;
+    for i in (0..items.len()).rev() {
+        let (prev, elem) = layers[i][&state];
+        split[i] = elem;
+        state = prev;
+    }
+    Some(split)
+}
+
+/// the sized int types a run-time check can tell by range: their kind code and their bounds (see `item_codes`)
+const SIZED_INTS: [(char, i64, i64); 6] = [
+    ('1', i8::MIN as i64, i8::MAX as i64),
+    ('2', i16::MIN as i64, i16::MAX as i64),
+    ('3', i32::MIN as i64, i32::MAX as i64),
+    ('4', 0, u8::MAX as i64),
+    ('5', 0, u16::MAX as i64),
+    ('6', 0, u32::MAX as i64),
+];
+
+/// the kind codes an item takes at run time, when the static types cannot say more. a Value::Int is every
+/// int type whose range holds it: `i` (int) and each sized int that fits (`1` i8 .. `6` u32). a Value::Float is
+/// `f` (float), and `7` (f32) when the float is one an f32 holds exactly. an item matches an element when one
+/// of its codes is one the element accepts, so an int 5 is both an int and an i8
+pub fn item_codes(int: Option<i64>, float: Option<f64>) -> Vec<char> {
+    let mut codes = Vec::new();
+    if let Some(n) = int {
+        codes.push('i');
+        for (code, lo, hi) in SIZED_INTS {
+            if n >= lo && n <= hi {
+                codes.push(code);
+            }
+        }
+    }
+    if let Some(x) = float {
+        codes.push('f');
+        if x.is_nan() || (x as f32) as f64 == x {
+            codes.push('7');
+        }
+    }
+    codes
 }
 
 /// the text of a pattern of kinds, for a check at run time: one element per `,`, each as its accepted kind codes
@@ -259,5 +336,24 @@ mod tests {
         let mixed = [el(&["int", "string"], Repeat::ZeroOrMore)];
         assert!(accepts(&mixed, &["string", "int", "string"]));
         assert!(!accepts(&mixed, &["bool"]));
+    }
+
+    #[test]
+    fn split_gives_the_element_of_each_item() {
+        // tuple<int.., i16.., string>: the first items are ints (by their range), then i16s, then one string
+        let elems = vec![
+            el(&["int"], Repeat::ZeroOrMore),
+            el(&["i16"], Repeat::ZeroOrMore),
+            el(&["string"], Repeat::Once),
+        ];
+        let items = vec![vec!["int", "i16"], vec!["i16"], vec!["string"]];
+        let matches = |a: &&str, cands: &Vec<&str>| cands.contains(a);
+        assert_eq!(split_by(&elems, &items, &matches), Some(vec![0, 1, 2]));
+        // an item that no element takes: no split
+        let bad = vec![vec!["string"], vec!["int"]];
+        assert_eq!(split_by(&elems, &bad, &matches), None);
+        // accepts_by agrees with split_by on the same items
+        assert!(accepts_by(&elems, &items, &matches));
+        assert!(!accepts_by(&elems, &bad, &matches));
     }
 }

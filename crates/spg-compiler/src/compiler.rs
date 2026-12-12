@@ -156,11 +156,15 @@ fn compile_body(
     let mut enum_defs: Vec<std::rc::Rc<spg_vm::value::EnumDef>> = Vec::new();
     let mut enum_name_to_index: HashMap<String, u32> = HashMap::new();
     for stmt in &program.stmts {
-        if let TypedStmt::EnumDecl { name, variants, values, .. } = stmt {
+        if let TypedStmt::EnumDecl { name, variants, values, field_shapes, .. } = stmt {
             enum_name_to_index.insert(name.clone(), enum_defs.len() as u32);
             enum_defs.push(std::rc::Rc::new(spg_vm::value::EnumDef {
                 name: spg_parser::ast::display_name(name).to_string(),
                 variants: variants.clone(),
+                field_shapes: field_shapes
+                    .iter()
+                    .map(|fields| fields.iter().map(|s| spg_vm::value::Shape::parse(s)).collect())
+                    .collect(),
                 values: values
                     .iter()
                     .map(|v| match v {
@@ -1700,11 +1704,36 @@ impl<'a> FunctionCompiler<'a> {
                 self.compile_expr(value)?;
                 self.chunk.emit(OpCode::TupleFromEnd(*k));
             }
-            TypedExpr::Tuple { items, .. } => {
+            TypedExpr::Tuple { items, ty } => {
                 for item in items {
                     self.compile_expr(item)?;
                 }
-                self.chunk.emit(OpCode::MakeTuple(items.len()));
+                // a variadic tuple keeps the kind of each item that a value cannot tell apart (u64, f32): see
+                // MakeMarkedTuple. the other tuples, and a variadic one with only plain items, pay nothing
+                let tags = match ty {
+                    Ty::TupleVar(_) => {
+                        let tags: Vec<u8> = items
+                            .iter()
+                            .map(|t| match t.ty() {
+                                Ty::U64 => spg_vm::value::TAG_U64,
+                                Ty::F32 => spg_vm::value::TAG_F32,
+                                _ => spg_vm::value::TAG_PLAIN,
+                            })
+                            .collect();
+                        tags.iter().any(|&t| t != spg_vm::value::TAG_PLAIN).then_some(tags)
+                    }
+                    _ => None,
+                };
+                match tags {
+                    Some(tags) => {
+                        let text = String::from_utf8(tags).expect("tags are ASCII");
+                        let idx = self.chunk.add_constant(Value::String(std::rc::Rc::new(text)));
+                        self.chunk.emit(OpCode::MakeMarkedTuple(items.len(), idx));
+                    }
+                    None => {
+                        self.chunk.emit(OpCode::MakeTuple(items.len()));
+                    }
+                }
             }
 
             TypedExpr::Ident { name, ty } => match self.resolve_var(name) {
@@ -2262,8 +2291,9 @@ fn binary_opcode(op: &BinaryOp, left_ty: &Ty) -> OpCode {
         (GtEq, Float) => OpCode::GtEqFloat,
 
         // arrays, maps and structs compare by CONTENT (deep), not by identity
-        (Eq, Array(_) | Tuple(_) | Map(..) | Named(_)) => OpCode::EqValue,
-        (NotEq, Array(_) | Tuple(_) | Map(..) | Named(_)) => OpCode::NotEqValue,
+        // a variadic tuple compares by content too: its items are compared in order, tags aside
+        (Eq, Array(_) | Tuple(_) | TupleVar(_) | Map(..) | Named(_)) => OpCode::EqValue,
+        (NotEq, Array(_) | Tuple(_) | TupleVar(_) | Map(..) | Named(_)) => OpCode::NotEqValue,
 
         (op, ty) => panic!("compiler bug: binary {:?} on {:?} passed typecheck but has no opcode", op, ty),
     }

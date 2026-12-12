@@ -36,16 +36,18 @@ pub(crate) fn get_dup_locals(locals: &[Value], stack: &mut Vec<Value>, arr: usiz
     let index = local_int(locals, i)?;
     // the same kind goes back on the stack: a tuple stays a tuple (it prints as one)
     let (array, elem, is_tuple) = match &locals[arr] {
-        Value::Array(a) | Value::Tuple(a) => {
+        v @ (Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_)) => {
+            let a = v.storage().expect("an array or a tuple has storage");
             let items = a.borrow();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));
             }
-            (a.clone(), items[index as usize].clone(), matches!(&locals[arr], Value::Tuple(_)))
+            (a.clone(), items[index as usize].clone(), !matches!(v, Value::Array(_)))
         }
         other => return Err(not_array(other)),
     };
-    stack.push(if is_tuple { Value::Tuple(array) } else { Value::Array(array) });
+    // a tuple goes back as the same value, so a marked tuple keeps its tags
+    stack.push(if is_tuple { locals[arr].clone() } else { Value::Array(array) });
     stack.push(Value::Int(index));
     stack.push(elem);
     Ok(())
@@ -56,9 +58,9 @@ pub(crate) fn get_dup_locals(locals: &[Value], stack: &mut Vec<Value>, arr: usiz
 pub(crate) fn add_const_locals(locals: &[Value], arr: usize, idx: usize, k: i64) -> Result<(), RuntimeError> {
     let index = local_int(locals, idx)?;
     match &locals[arr] {
-        Value::Array(a) | Value::Tuple(a) => {
+        v @ (Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_)) => {
             crate::frozen::check_container_value(&locals[arr])?;
-            let mut items = a.borrow_mut();
+            let mut items = v.storage().expect("an array or a tuple has storage").borrow_mut();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));
             }
@@ -82,9 +84,9 @@ macro_rules! op_locals {
             let v = $local(locals, x)?;
             let index = local_int(locals, idx)?;
             match &locals[arr] {
-                Value::Array(a) | Value::Tuple(a) => {
+                container @ (Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_)) => {
                     crate::frozen::check_container_value(&locals[arr])?;
-                    let mut items = a.borrow_mut();
+                    let mut items = container.storage().expect("an array or a tuple has storage").borrow_mut();
                     if index < 0 || index as usize >= items.len() {
                         return Err(out_of_bounds(index, items.len()));
                     }
@@ -123,9 +125,9 @@ fn store(locals: &[Value], arr: usize, idx: usize, value: Value) -> Result<(), R
     // same order as `IndexSet`: index type, then array type, then bounds. don't reorder it.
     let index = local_int(locals, idx)?;
     match &locals[arr] {
-        Value::Array(a) | Value::Tuple(a) => {
+        v @ (Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_)) => {
             crate::frozen::check_container_value(&locals[arr])?;
-            let mut items = a.borrow_mut();
+            let mut items = v.storage().expect("an array or a tuple has storage").borrow_mut();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));
             }
@@ -143,12 +145,9 @@ pub(crate) fn set_local_local(locals: &[Value], stack: &mut Vec<Value>, idx: usi
     let index = local_int(locals, idx)?;
     let value = locals[v].clone();
     match stack.pop() {
-        Some(target @ (Value::Array(_) | Value::Tuple(_))) => {
+        Some(target @ (Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_))) => {
             crate::frozen::check_container_value(&target)?;
-            let array = match target {
-                Value::Array(a) | Value::Tuple(a) => a,
-                _ => unreachable!("matched above"),
-            };
+            let array = target.storage().expect("matched above").clone();
             let mut items = array.borrow_mut();
             if index < 0 || index as usize >= items.len() {
                 return Err(out_of_bounds(index, items.len()));

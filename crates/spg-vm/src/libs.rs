@@ -80,6 +80,7 @@ fn to_lib(value: Value, depth: usize) -> LibValue {
         Value::Array(items) | Value::Tuple(items) => {
             LibValue::Array(items.borrow().iter().cloned().map(|v| to_lib(v, depth + 1)).collect())
         }
+        Value::MarkedTuple(m) => LibValue::Array(m.items.borrow().iter().cloned().map(|v| to_lib(v, depth + 1)).collect()),
         Value::Map(map) => LibValue::Map(
             map.borrow().entries().iter().map(|(k, v)| (to_lib(k.clone(), depth + 1), to_lib(v.clone(), depth + 1))).collect(),
         ),

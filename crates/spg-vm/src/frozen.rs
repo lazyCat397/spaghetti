@@ -122,6 +122,8 @@ pub fn check_container_value(v: &Value) -> Result<(), RuntimeError> {
     match v {
         Value::Tuple(a) => guard(Rc::as_ptr(a) as *const () as usize).map_err(|_| RuntimeError::ReadOnlyTuple),
         Value::Array(a) => check_array(a),
+        // a marked tuple is guarded by its items, which are the same storage as a plain tuple's
+        Value::MarkedTuple(m) => guard(Rc::as_ptr(&m.items) as *const () as usize).map_err(|_| RuntimeError::ReadOnlyTuple),
         _ => Ok(()),
     }
 }
@@ -177,7 +179,7 @@ impl Copier {
     /// whole, anything else is copied as it is
     fn copy(&mut self, v: &Value) -> Value {
         match v {
-            Value::Array(_) | Value::Tuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => self.handle(v),
+            Value::Array(_) | Value::Tuple(_) | Value::MarkedTuple(_) | Value::Map(_) | Value::Struct(_) | Value::Data(_) => self.handle(v),
             // scalars, functions and cells are copied as they are
             other => other.clone(),
         }
@@ -186,15 +188,23 @@ impl Copier {
     fn handle(&mut self, v: &Value) -> Value {
         match v {
             Value::Data(d) => self.data(d),
-            // a tuple is copied like an array, into a tuple (its own kind, so it prints as one)
-            Value::Tuple(a) => {
+            // a tuple is copied like an array, into a tuple (its own kind, so it prints as one). a marked tuple's
+            // copy keeps its tags
+            Value::Tuple(_) | Value::MarkedTuple(_) => {
+                let a = v.storage().expect("a tuple has storage");
                 let key = addr(a);
                 if let Some(done) = self.memo.get(&key) {
                     return done.clone();
                 }
                 let new: ArrayRef = Rc::new(RefCell::new(Vec::new()));
                 self.register(addr(&new), Entry::Arr(Rc::downgrade(&new)));
-                let out = Value::Tuple(new);
+                let out = match v {
+                    Value::MarkedTuple(m) => Value::MarkedTuple(Rc::new(crate::value::MarkedTuple {
+                        items: new,
+                        tags: m.tags.clone(),
+                    })),
+                    _ => Value::Tuple(new),
+                };
                 self.memo.insert(key, out.clone());
                 self.todo.push((v.clone(), out.clone()));
                 out
@@ -285,9 +295,9 @@ impl Copier {
     fn fill_all(&mut self) {
         while let Some((src, dst)) = self.todo.pop() {
             match (&src, &dst) {
-                (Value::Array(a), Value::Array(new)) | (Value::Tuple(a), Value::Tuple(new)) => {
-                    let items: Vec<Value> = a.borrow().iter().map(|x| self.copy(x)).collect();
-                    *new.borrow_mut() = items;
+                (Value::Array(_), Value::Array(_)) | (Value::Tuple(_) | Value::MarkedTuple(_), Value::Tuple(_) | Value::MarkedTuple(_)) => {
+                    let items: Vec<Value> = src.storage().expect("a tuple has storage").borrow().iter().map(|x| self.copy(x)).collect();
+                    *dst.storage().expect("a tuple has storage").borrow_mut() = items;
                 }
                 (Value::Map(m), Value::Map(new)) => {
                     // the keys are kept as they are (a map key is a scalar or a unit enum value)

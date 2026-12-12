@@ -1,0 +1,3 @@
+fn mk() -> tuple<int, int> { return (1, 2) }
+let t: tuple<u64..> = mk()
+print(t)

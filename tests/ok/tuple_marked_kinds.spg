@@ -1,0 +1,30 @@
+// variadic tuples keep the kind of their u64 and f32 items (the tags), so they print as their types say
+let m: tuple<int.., u64> = (1, 2, 18446744073709551615)
+print(m)
+let f: tuple<f32..> = (0.1, 0.5)
+print(f)
+let mixed: tuple<int.., f32> = (1, 2, 0.1)
+print(mixed)
+let only: tuple<u64..> = (18446744073709551615, 1)
+print(only.-2)
+// a copy keeps the tags of its items
+let copy = m
+print(copy)
+// a slice keeps them too
+let rest: tuple<u64..> = (18446744073709551615, 7)
+print(rest)
+// a write keeps the element type, so it keeps the tag
+m.-1 = 18446744073709551614
+print(m)
+// a plain tuple is untouched by all of this
+let p: tuple<int, int> = (1, 2)
+print(p)
+// the rest of a destructuring is a slice: it keeps the tags of the items it has
+let big: tuple<int, u64, f32> = (1, 18446744073709551615, 0.1)
+let (first, more..) = big
+print(more)
+print(first)
+// a const copy and json keep the kind too
+const k: tuple<int.., u64> = (3, 18446744073709551615)
+print(k)
+print(@json.stringify(m))

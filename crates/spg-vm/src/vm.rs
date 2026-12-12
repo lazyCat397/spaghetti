@@ -587,8 +587,9 @@ impl<'p> Vm<'p> {
                 // the same check as any write into a tuple: a const tuple cannot change
                 crate::frozen::check_container_value(&target)?;
                 match &target {
-                    Value::Tuple(items) => {
-                        let mut items = items.borrow_mut();
+                    v @ (Value::Tuple(_) | Value::MarkedTuple(_)) => {
+                        // a write keeps the item's type, so a marked tuple keeps its tags (see MarkedTuple)
+                        let mut items = v.storage().expect("a tuple has storage").borrow_mut();
                         let len = items.len();
                         if len < k {
                             return Err(RuntimeError::TupleItemMissing { k, len });
@@ -603,15 +604,25 @@ impl<'p> Vm<'p> {
             OpCode::TupleSlice(start) => {
                 let value = frame.pop()?;
                 match &value {
-                    Value::Tuple(items) => {
+                    v @ (Value::Tuple(_) | Value::MarkedTuple(_)) => {
                         let rest: Vec<Value> = {
-                            let items = items.borrow();
+                            let items = v.storage().expect("a tuple has storage").borrow();
                             if items.len() < start {
                                 return Err(RuntimeError::TupleSliceShort { start, len: items.len() });
                             }
                             items[start..].to_vec()
                         };
-                        frame.push(Value::Tuple(Rc::new(std::cell::RefCell::new(rest))));
+                        // the rest keeps the tags of its items: a marked tuple stays marked where a tag is not plain
+                        let slice = match v {
+                            Value::MarkedTuple(m) if m.tags[start..].iter().any(|&t| t != crate::value::TAG_PLAIN) => {
+                                Value::MarkedTuple(Rc::new(crate::value::MarkedTuple {
+                                    items: Rc::new(std::cell::RefCell::new(rest)),
+                                    tags: m.tags[start..].to_vec(),
+                                }))
+                            }
+                            _ => Value::Tuple(Rc::new(std::cell::RefCell::new(rest))),
+                        };
+                        frame.push(slice);
                     }
                     other => {
                         return Err(RuntimeError::TypeMismatch { expected: "tuple", found: other.type_name() });
@@ -621,8 +632,8 @@ impl<'p> Vm<'p> {
             OpCode::TupleFromEnd(k) => {
                 let value = frame.pop()?;
                 match &value {
-                    Value::Tuple(items) => {
-                        let items = items.borrow();
+                    v @ (Value::Tuple(_) | Value::MarkedTuple(_)) => {
+                        let items = v.storage().expect("a tuple has storage").borrow();
                         let len = items.len();
                         if len < k {
                             return Err(RuntimeError::TupleItemMissing { k, len });
@@ -646,12 +657,19 @@ impl<'p> Vm<'p> {
                     None => (text.clone(), String::new()),
                 };
                 let value = frame.pop()?;
-                let kinds: Vec<char> = match &value {
-                    Value::Tuple(items) => items.borrow().iter().map(kind_code).collect(),
+                // each item's codes: every kind it can be (an int 5 is an int and an i8). `kinds` is the first
+                // code of each, for the message
+                let items: Vec<Vec<char>> = match &value {
+                    Value::Tuple(items) => items.borrow().iter().map(item_codes).collect(),
+                    Value::MarkedTuple(m) => {
+                        let items = m.items.borrow();
+                        items.iter().zip(m.tags.iter()).map(|(v, &tag)| tagged_item_codes(v, tag)).collect()
+                    }
                     _ => Vec::new(),
                 };
+                let kinds: Vec<char> = items.iter().map(|c| c.first().copied().unwrap_or('?')).collect();
                 let fits = match spg_parser::variadic::decode(&codes) {
-                    Some(elems) => spg_parser::variadic::accepts(&elems, &kinds),
+                    Some(elems) => spg_parser::variadic::accepts_by(&elems, &items, &|a, codes: &Vec<char>| codes.contains(a)),
                     None => false,
                 };
                 if !fits {
@@ -861,6 +879,19 @@ impl<'p> Vm<'p> {
                 }
                 items.reverse(); // popped in reverse push order, as MakeArray
                 frame.push(Value::Tuple(Rc::new(std::cell::RefCell::new(items))));
+            }
+            OpCode::MakeMarkedTuple(count, tags) => {
+                let mut items = Vec::with_capacity(count);
+                for _ in 0..count {
+                    items.push(frame.pop()?);
+                }
+                items.reverse(); // popped in reverse push order, as MakeTuple
+                let tags: Vec<u8> = match &frame.chunk.constants[tags] {
+                    Value::String(s) => s.bytes().collect(),
+                    _ => vec![crate::value::TAG_PLAIN; count],
+                };
+                let marked = crate::value::MarkedTuple { items: Rc::new(std::cell::RefCell::new(items)), tags };
+                frame.push(Value::MarkedTuple(Rc::new(marked)));
             }
             OpCode::MakeEmptyArray(_) => {
                 frame.push(Value::Array(Rc::new(std::cell::RefCell::new(Vec::new()))));
@@ -1650,21 +1681,31 @@ fn key_text(key: &Value) -> String {
     }
 }
 
-/// the kind code of an item, as the variadic check reads it: `i` int, `f` float, `b` bool, `s` string
-fn kind_code(v: &Value) -> char {
+/// the codes of an item of a marked tuple: its tag decides when the value cannot (a u64 is only a u64, an f32 only
+/// an f32; a plain item is what its value says)
+fn tagged_item_codes(v: &Value, tag: u8) -> Vec<char> {
+    match tag {
+        crate::value::TAG_U64 => vec!['u'],
+        crate::value::TAG_F32 => vec!['7'],
+        _ => item_codes(v),
+    }
+}
+
+/// every kind code a tuple item can take at run time (see spg_parser::variadic::item_codes)
+fn item_codes(v: &Value) -> Vec<char> {
     match v {
-        Value::Int(_) => 'i',
-        Value::Float(_) => 'f',
-        Value::Bool(_) => 'b',
-        Value::String(_) => 's',
-        _ => '?',
+        Value::Int(n) => spg_parser::variadic::item_codes(Some(*n), None),
+        Value::Float(x) => spg_parser::variadic::item_codes(None, Some(*x)),
+        Value::Bool(_) => vec!['b'],
+        Value::String(_) => vec!['s'],
+        _ => vec!['?'],
     }
 }
 
 fn kind_name(c: char) -> &'static str {
     match c {
-        'i' => "int",
-        'f' => "float",
+        'i' | '1' | '2' | '3' | '4' | '5' | '6' => "int",
+        'f' | '7' => "float",
         'b' => "bool",
         's' => "string",
         _ => "value",
@@ -1676,6 +1717,17 @@ fn expect_array(v: Value) -> Result<crate::value::ArrayRef, RuntimeError> {
         Value::Array(a) => Ok(a),
         // a tuple is read and written by position, the same way (the checker only lets a literal position through)
         Value::Tuple(a) => Ok(a),
+        other => expect_marked_array(other),
+    }
+}
+
+/// the storage of a marked tuple, or the mismatch error. kept out of `expect_array`, which every array and tuple
+/// access calls: the marked case is rare, so it stays off that path
+#[cold]
+#[inline(never)]
+fn expect_marked_array(v: Value) -> Result<crate::value::ArrayRef, RuntimeError> {
+    match v {
+        Value::MarkedTuple(m) => Ok(m.items.clone()),
         other => Err(RuntimeError::TypeMismatch { expected: "array", found: other.type_name() }),
     }
 }
