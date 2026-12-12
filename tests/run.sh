@@ -962,6 +962,15 @@ if cmp -s "$fdir/x.spg" fmt/tuples.out.spg && [ "$first" = "$(cat fmt/tuples.out
     fail=$((fail+1)); tick; say "FAIL fmt/tuples (layout or not idempotent)"; diff fmt/tuples.out.spg "$fdir/x.spg" | head -20; fi
 rm -rf "$fdir"
 
+# spg fmt: a line that ends with a binary operator (or `=`) continues one level deeper, not stacked; inside
+# brackets the bracket's level is kept. the output is the same on a second run and passes --check
+xdir=$(mktemp -d)
+cp fmt/indent.in.spg "$xdir/x.spg"
+spgrun fmt "$xdir/x.spg" >/dev/null 2>&1
+if cmp -s "$xdir/x.spg" fmt/indent.out.spg && spgrun fmt "$xdir/x.spg" >/dev/null 2>&1 && cmp -s "$xdir/x.spg" fmt/indent.out.spg && spgrun fmt --check "$xdir/x.spg" >/dev/null 2>&1; then pass=$((pass+1)); tick; else
+    fail=$((fail+1)); tick; say "FAIL fmt/indent (layout or not idempotent)"; diff fmt/indent.out.spg "$xdir/x.spg" | head -20; fi
+rm -rf "$xdir"
+
 # spg fmt: a unary - ! or ~ that opens a line stays unary (`-1` on its own line is not `- 1`), while a binary minus
 # keeps its spaces; the output is the same on a second run (idempotent) and passes --check
 udir=$(mktemp -d)
@@ -1012,6 +1021,10 @@ ok crypto_hmac_named.spg '8b5f48702995c1598c573db1e21866a9b825d4a794d169d7060a03
 ok csv_test_named.spg 'Bo\n2\nname,age\nAna,30\nBo,25\n\nx,y\n1,2\n\ndone\ntest: 2 passed, 0 failed'
 ok net_close_named.spg 'hi\nclosed'
 ok json_typed.spg "spg 3 1.5\ntrue 3.0\n7 fallback 5\n@json.getInt: the value at 'name' is a string, not an integer"
+ok json_u64.spg '18446744073709551615\n42\n7\n7\n18446744073709551615\n42'
+err json_int_too_big.spg 'E0300' 'does not fit an int'
+err json_u64_negative.spg 'E0300' 'not an unsigned whole number'
+err json_u64_fraction.spg 'E0300' 'not an unsigned whole number'
 ok map_set.spg "[ana: 31, bia: 25] 2\ncannot modify a const value (it is read-only); use .copy() to change a copy"
 err map_set_type.spg "@map.set' argument #3 expects int, got string"
 err ps_sem_install.spg "'ps' is an installable library, not a variable: it needs \`attach #ps\`"

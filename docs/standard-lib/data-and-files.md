@@ -228,6 +228,17 @@ print(@json.getInt(text, "host", 3000))      // 3000 (missing: the fallback)
 print(@json.getInt(text, "ratio", 0))        // error: the value at 'ratio' is a number, not an integer
 ```
 
+**Whole numbers out of range.** `getInt` reads an int, so a whole number above `9223372036854775807` (or below `-9223372036854775808`) is an error that names the number, and does not give back the fallback. To read an unsigned whole number up to `18446744073709551615` exactly, use **`@json.getU64(text, path, fallback)`**. Its fallback is a `u64`:
+
+```typescript
+let text = "{\"id\": 18446744073709551615}"
+let zero: u64 = 0
+
+print(@json.getU64(text, "id", zero))    // 18446744073709551615
+```
+
+`getFloat` reads a number as a float, so a whole number too large for the float's precision is rounded, and it is not an error. `9007199254740993` comes back as `9007199254740992.0`. For a whole number that must stay exact, use `getInt` or `getU64`.
+
 **`@json.has(text, path)`** returns `true` if the path exists. Use it before `get` when the key might be missing, because a missing path is an error for `get`:
 
 ```typescript

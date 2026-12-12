@@ -371,6 +371,11 @@ pub fn format_source(src: &str) -> String {
     let mut open_paren: Vec<i64> = Vec::new();
     let mut generic: usize = 0;
     let mut prev: Option<Atom> = None;
+    // the line that was just left ends with a binary operator: the next line is a continuation, one level deeper.
+    // it is set at the line break and read once by the next atom, so consecutive continuation lines stay one level
+    let mut continued = false;
+    // the last code atom is a continuing operator. a comment does not change it: `1 + // why` still continues
+    let mut code_ends_in_operator = false;
     let mut prev_unary = false;
     // the atom before `prev` is `fn`: `prev` is a function's name, so a `<` after it opens type parameters
     let mut fn_name_prev = false;
@@ -384,6 +389,7 @@ pub fn format_source(src: &str) -> String {
                 if !at_line_start {
                     out.push('\n');
                     at_line_start = true;
+                    continued = code_ends_in_operator;
                 }
                 pending_blank = newlines > 1;
             }
@@ -392,9 +398,12 @@ pub fn format_source(src: &str) -> String {
                     started = true;
                 }
                 if at_line_start {
-                    emit_indent(&mut out, brace, paren - open_paren.last().copied().unwrap_or(0), None, pending_blank, &mut started);
+                    let inner = paren - open_paren.last().copied().unwrap_or(0);
+                    let cont = i64::from(continued && inner == 0);
+                    emit_indent(&mut out, brace, inner + cont, None, pending_blank, &mut started);
                     pending_blank = false;
                     at_line_start = false;
+                    continued = false;
                     out.push_str(&text);
                 } else {
                     out.push_str("  ");
@@ -406,9 +415,13 @@ pub fn format_source(src: &str) -> String {
                 // a line break ends a statement, so an operator that opens a line has nothing before it
                 let starts_line = at_line_start;
                 if at_line_start {
-                    emit_indent(&mut out, brace, paren - open_paren.last().copied().unwrap_or(0), Some(&atom.text), pending_blank, &mut started);
+                    let inner = paren - open_paren.last().copied().unwrap_or(0);
+                    // inside a `(` or `[` the bracket already indents the line: the continuation adds nothing there
+                    let cont = i64::from(continued && inner == 0);
+                    emit_indent(&mut out, brace, inner + cont, Some(&atom.text), pending_blank, &mut started);
                     pending_blank = false;
                     at_line_start = false;
+                    continued = false;
                 } else if let Some(p) = &prev {
                     // `fn add<T: Numeric>`: the type parameters hug the name
                     let hug_type_params = fn_name_prev && atom.text == "<";
@@ -440,6 +453,7 @@ pub fn format_source(src: &str) -> String {
                     && matches!(atom.text.as_str(), "-" | "!" | "~")
                     && is_unary_position(if starts_line { None } else { prev.as_ref() });
                 fn_name_prev = atom.class == Class::Ident && prev.as_ref().is_some_and(|p| p.text == "fn");
+                code_ends_in_operator = continues_line(&atom);
                 prev = Some(atom);
             }
         }
@@ -453,6 +467,20 @@ pub fn format_source(src: &str) -> String {
         out = out.replace('\n', "\r\n");
     }
     out
+}
+
+/// an operator that, at the end of a line, means the expression goes on in the next line. `<` and `>` are not
+/// here: they also close a type's brackets (`map<string, int>`), so a line ending in one is not a continuation
+fn continues_line(atom: &Atom) -> bool {
+    match atom.class {
+        Class::Punct => matches!(
+            atom.text.as_str(),
+            "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "&" | "|" | "^" | "<<" | ">>"
+                | "|>" | "??" | "=" | "+=" | "-=" | "*=" | "/=" | "%="
+        ),
+        Class::Keyword => matches!(atom.text.as_str(), "and" | "or"),
+        _ => false,
+    }
 }
 
 /// starts a line: the blank line first (if the source had one), then the indent.

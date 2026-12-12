@@ -19,6 +19,19 @@ spg fmt --min hello.spg    // format in the compact layout (see below)
 
 `check` reports the same source errors that a run would report, so it is a quick way to test a file without running it. `fmt` rewrites the file with the standard layout.
 
+### Continuation lines
+
+A line that ends with a binary operator, or with `=`, continues in the next line, one level deeper than the statement. The continuation lines do not stack, so a chain of operators keeps one level:
+
+```typescript
+let a = 1 +
+    2 +
+    3
+print(a)   // 6
+```
+
+Inside `()`, `[]` and `{}`, the bracket already indents its lines, and the operator adds nothing more. A line that starts with an operator is not a continuation: the language reads it as a new statement, and the formatter leaves it where it is.
+
 ### Compact layouts
 
 `spg fmt --min` writes the file in a compact layout: no indentation, no blank lines, no spaces that are not needed, and a `;` where a line used to end. The comments stay. `spg fmt --min-nc` does the same and removes the comments too. Before writing, the formatter checks that the tokens, the comments and the parsed program are the same as before. The standard `spg fmt` layout does not change: running it on a compact file expands it again.

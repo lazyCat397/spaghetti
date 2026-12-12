@@ -2,7 +2,9 @@
 //! bookkeeping, diagnostics publishing and completion. the whole circus.
 
 use std::collections::HashMap;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, BufReader, Write};
+use std::sync::mpsc::{self, TryRecvError};
+use std::thread;
 use std::path::PathBuf;
 
 use crate::diag::{self, Diag};
@@ -12,25 +14,55 @@ use crate::uri;
 /// speaks LSP over the process's stdin/stdout. returns the exit code the
 /// process should use (0 after a clean `shutdown` + `exit`).
 pub fn run_stdio() -> i32 {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    run(stdin.lock(), stdout.lock())
+    // BufReader<Stdin> is Send, so the reader thread can own it (StdinLock is not)
+    run(BufReader::new(io::stdin()), io::stdout().lock())
 }
 
-pub fn run<R: BufRead, W: Write>(mut input: R, out: W) -> i32 {
-    let mut server = Server::new(out);
-    loop {
-        match read_message(&mut input) {
-            Ok(Some(text)) => match Json::parse(&text) {
-                Ok(msg) => {
-                    if let Some(code) = server.handle(&msg) {
-                        return code;
+/// the loop. a reader thread takes messages off the pipe as they arrive, so the server knows when the
+/// editor has nothing more queued. analysis (`refresh_all`) runs only then: a burst of keystrokes costs
+/// one analysis, not one per key, and the diagnostics are always for the latest text.
+pub fn run<R: BufRead + Send + 'static, W: Write>(input: R, out: W) -> i32 {
+    // `Some(text)` is a message; `None` is the end of the stream
+    let (tx, rx) = mpsc::channel::<Option<String>>();
+    thread::spawn(move || {
+        let mut input = input;
+        loop {
+            match read_message(&mut input) {
+                Ok(Some(text)) => {
+                    if tx.send(Some(text)).is_err() {
+                        return;
                     }
                 }
-                Err(e) => server.send_error(Json::Null, -32700, &format!("parse error: {}", e)),
-            },
+                Ok(None) | Err(_) => {
+                    let _ = tx.send(None);
+                    return;
+                }
+            }
+        }
+    });
+    let mut server = Server::new(out);
+    loop {
+        let next = match rx.try_recv() {
+            Ok(next) => next,
+            Err(TryRecvError::Empty) => {
+                // the editor has caught up: analyse the latest text once, then wait for more
+                server.flush_dirty();
+                rx.recv().unwrap_or(None)
+            }
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let Some(text) = next else {
             // stream closed. clean only if the client asked for shutdown first
-            Ok(None) | Err(_) => return if server.shutdown { 0 } else { 1 },
+            server.flush_dirty();
+            return if server.shutdown { 0 } else { 1 };
+        };
+        match Json::parse(&text) {
+            Ok(msg) => {
+                if let Some(code) = server.handle(&msg) {
+                    return code;
+                }
+            }
+            Err(e) => server.send_error(Json::Null, -32700, &format!("parse error: {}", e)),
         }
     }
 }
@@ -170,9 +202,14 @@ fn native_function_markdown(function: &spg_modules::native::NativeFunction) -> S
 
 struct Server<W: Write> {
     out: W,
+    /// an edit arrived that has not been analysed yet (see `flush_dirty`)
+    dirty: bool,
     docs: HashMap<String, Doc>,
     /// unsaved text by canonical path, handed to the module resolver
     overlay: HashMap<PathBuf, String>,
+    /// text of the module files read from disk, with the modification time they were read at. completion
+    /// asks for the same modules on every keystroke (`alias.`, `cmp.`), so they are read once per change
+    disk_cache: std::cell::RefCell<HashMap<PathBuf, (std::time::SystemTime, String)>>,
     /// the project folder (from `rootUri`): its .spg files are part of the program's names
     root: Option<PathBuf>,
     shutdown: bool,
@@ -191,7 +228,15 @@ const DIRECTIVE_DOCS: &[(&str, &str, &str)] = &[
 
 impl<W: Write> Server<W> {
     fn new(out: W) -> Self {
-        Server { out, docs: HashMap::new(), overlay: HashMap::new(), root: None, shutdown: false }
+        Server {
+            out,
+            dirty: false,
+            docs: HashMap::new(),
+            overlay: HashMap::new(),
+            disk_cache: std::cell::RefCell::new(HashMap::new()),
+            root: None,
+            shutdown: false,
+        }
     }
 
     // ---------- output (the writing part) ----------
@@ -232,6 +277,12 @@ impl<W: Write> Server<W> {
         let method = msg.get("method")?.as_str()?.to_string();
         let id = msg.get("id").cloned();
         let params = msg.get("params").cloned().unwrap_or(Json::Null);
+        // typing only marks the document dirty. any other notification (open, save, close, ...) and
+        // `shutdown` need the diagnostics up to date first. reads (completion, hover) use the current text
+        let is_notification = id.is_none();
+        if self.dirty && method != "textDocument/didChange" && (is_notification || method == "shutdown") {
+            self.flush_dirty();
+        }
 
         match method.as_str() {
             "initialize" => {
@@ -317,8 +368,10 @@ impl<W: Write> Server<W> {
                     .and_then(|c| c.get("text"))
                     .and_then(Json::as_str);
                 if let (Some(uri), Some(text)) = (uri, text) {
+                    // no analysis here: the document is marked dirty, and `run` analyses the latest text
+                    // when the queue is empty (or before the next notification that needs diagnostics)
                     self.set_doc(uri.to_string(), text.to_string(), version);
-                    self.refresh_all();
+                    self.dirty = true;
                 }
             }
             "textDocument/didSave" => self.refresh_all(),
@@ -547,10 +600,18 @@ impl<W: Write> Server<W> {
     /// re-analyses every open document. one file's edit can break (or fix)
     /// another that imports it. domino effect.
     fn refresh_all(&mut self) {
+        self.dirty = false;
         let mut uris: Vec<String> = self.docs.keys().cloned().collect();
         uris.sort();
         for u in uris {
             self.publish(&u);
+        }
+    }
+
+    /// analyses once if any edit is waiting. called when the editor has nothing more queued
+    fn flush_dirty(&mut self) {
+        if self.dirty {
+            self.refresh_all();
         }
     }
 
@@ -780,6 +841,38 @@ impl<W: Write> Server<W> {
         items
     }
 
+    /// where a type is expected, only type names are offered: the builtins, the structs and enums and
+    /// aliases of this document, and after `alias.` the types that file exports. `None` anywhere else
+    fn type_completion(&self, uri: &str, pos: Option<(usize, usize)>) -> Option<Vec<Json>> {
+        let before = self.line_before_cursor(uri, pos)?;
+        let word_free = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if let Some(head) = word_free.strip_suffix('.') {
+            let ns: String = head.chars().rev().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<Vec<_>>().into_iter().rev().collect();
+            let slot = &head[..head.len() - ns.len()];
+            if ns.is_empty() || !is_type_slot(slot) || self.alias_clause(uri, &ns).is_none() {
+                return None;
+            }
+            // `let t: g.`: the types the aliased file makes public, nothing else
+            return Some(
+                self.alias_members(uri, &ns)
+                    .into_iter()
+                    .filter(|m| matches!(m.get("kind").and_then(Json::as_f64), Some(k) if k == 7.0 || k == 13.0))
+                    .collect(),
+            );
+        }
+        if !is_type_slot(word_free) {
+            return None;
+        }
+        let mut items: Vec<Json> = TYPE_NAMES
+            .iter()
+            .map(|t| with_sort(Json::obj(vec![("label", Json::str(t)), ("kind", Json::int(25))]), SORT_TYPE))
+            .collect();
+        if let Some((tokens, _)) = self.lex_doc(uri) {
+            items.extend(declared_type_items(&tokens).into_iter().map(|j| with_sort(j, SORT_OWN)));
+        }
+        Some(items)
+    }
+
     /// the `as alias` clause of this document named `alias`, if it has one
     fn alias_clause(&self, uri: &str, alias: &str) -> Option<crate::navigate::AliasClause> {
         let (tokens, _) = self.lex_doc(uri)?;
@@ -969,13 +1062,14 @@ impl<W: Write> Server<W> {
         if let Some(items) = self.std_lib_completion(uri, pos) {
             return items;
         }
+        if let Some(items) = self.type_completion(uri, pos) {
+            return items;
+        }
         const KEYWORDS: &[&str] = &[
             "let", "const", "fn", "return", "if", "else", "while", "do", "for", "in", "step", "try", "catch", "throw", "break",
-            "continue", "when", "elif", "guard", "use", "public", "from", "attach", "struct", "enum", "namespace", "true", "false", "none", "then", "and", "or", "not",
+            "continue", "when", "elif", "guard", "use", "public", "from", "attach", "as", "type", "struct", "enum", "namespace", "true", "false", "none", "then", "and", "or", "not",
         ];
-        const TYPES: &[&str] = &[
-            "int", "i64", "i8", "i16", "i32", "u8", "u16", "u32", "u64", "float", "f64", "f32", "bool", "string", "void", "array", "map", "task",
-        ];
+        const TYPES: &[&str] = TYPE_NAMES;
         let edit_range = self.namespace_edit_range(uri, pos);
 
         let item = |label: &str, kind: i64, detail: Option<String>, doc: Option<&str>| {
@@ -1790,7 +1884,21 @@ impl<W: Write> Server<W> {
             .values()
             .find(|d| d.path.as_ref() == Some(&canonical))
             .map(|d| d.text.clone())
-            .or_else(|| std::fs::read_to_string(&canonical).ok())
+            .or_else(|| self.read_cached(&canonical))
+    }
+
+    /// the text of a file on disk, read again only when its modification time changed
+    fn read_cached(&self, path: &std::path::Path) -> Option<String> {
+        let mtime = std::fs::metadata(path).ok()?.modified().ok()?;
+        let mut cache = self.disk_cache.borrow_mut();
+        if let Some((seen, text)) = cache.get(path) {
+            if *seen == mtime {
+                return Some(text.clone());
+            }
+        }
+        let text = std::fs::read_to_string(path).ok()?;
+        cache.insert(path.to_path_buf(), (mtime, text.clone()));
+        Some(text)
     }
 
     /// the dotted names right before a `.` being completed: `p.` -> [p],
@@ -2035,6 +2143,63 @@ fn with_namespace_insert(item: Json, name: &str) -> Json {
         }
         other => other,
     }
+}
+
+/// the builtin type names, in the order the completion offers them after a `:`
+const TYPE_NAMES: &[&str] = &[
+    "int", "i64", "i8", "i16", "i32", "u8", "u16", "u32", "u64", "float", "f64", "f32", "bool", "string", "void", "array", "map", "task", "tuple",
+];
+
+/// true when a type name is what belongs at the cursor, judged from the text before the word being typed:
+/// after `->`, after `array<` / `map<` / `task<`, after the `:` of a `let`, `const`, `public`, `fn` line or a
+/// parameter, and right of `=` in `type Name =`. a map literal's `:` or a comparison's `<` are not type slots
+fn is_type_slot(before: &str) -> bool {
+    let t = before.trim_end();
+    if ["->", "array<", "map<", "task<"].iter().any(|k| t.ends_with(*k)) {
+        return true;
+    }
+    if t.ends_with('=') && !["==", "!=", "<=", ">="].iter().any(|k| t.ends_with(*k)) {
+        return t.trim_start().starts_with("type ");
+    }
+    if t.ends_with(':') && !t.ends_with("::") {
+        // `let m = {"a": ` is a map literal's value: the `{` opened on this line after a `=`
+        if let Some(open) = t.rfind('{') {
+            if !t[open..].contains('}') && t[..open].trim_end().ends_with('=') {
+                return false;
+            }
+        }
+        let line = t.trim_start();
+        return ["let ", "const ", "public ", "fn "].iter().any(|k| line.starts_with(k)) || line.contains("fn ");
+    }
+    false
+}
+
+/// the type names a document declares: its structs, enums and `type Name = ...` aliases
+fn declared_type_items(tokens: &[spg_lexer::Token]) -> Vec<Json> {
+    use spg_lexer::TokenKind as T;
+    use crate::navigate::{declarations, Kind};
+    let mut out = Vec::new();
+    for d in declarations(tokens) {
+        if d.owner.is_some() {
+            continue;
+        }
+        let kind = match d.kind {
+            Kind::Struct => 22,
+            Kind::Enum => 13,
+            _ => continue,
+        };
+        out.push(Json::obj(vec![("label", Json::Str(d.name.clone())), ("kind", Json::int(kind)), ("detail", Json::Str(format!("type {}", d.name)))]));
+    }
+    for w in tokens.windows(3) {
+        if let [a, b, c] = w {
+            if let (T::Ident(kw), T::Ident(name), T::Eq) = (&a.kind, &b.kind, &c.kind) {
+                if kw == "type" {
+                    out.push(Json::obj(vec![("label", Json::Str(name.clone())), ("kind", Json::int(25)), ("detail", Json::Str(format!("type {} = ...", name)))]));
+                }
+            }
+        }
+    }
+    out
 }
 
 const SORT_OWN: &str = "0";
@@ -2768,6 +2933,70 @@ mod tests {
             .map(|m| m.get("params").unwrap().get("diagnostics").unwrap().as_array().unwrap().len())
             .collect();
         assert_eq!(pubs, vec![1, 0, 0], "error, then fixed, then cleared on close");
+    }
+
+    #[test]
+    fn a_burst_of_keystrokes_is_analysed_once_for_the_latest_text() {
+        let (_f, uri) = tmp_file("burst", "let x: int = 1\n");
+        let open = note("textDocument/didOpen", Json::obj(vec![(
+            "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str("let x: int = 1\n")), ("version", Json::int(1))]))]));
+        // four keystrokes, each one a full-text change, all waiting in the queue at once
+        let change = |version: i64, text: &str| note("textDocument/didChange", Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("version", Json::int(version))])),
+            ("contentChanges", Json::Arr(vec![Json::obj(vec![("text", Json::str(text))])])),
+        ]));
+        let msgs = vec![
+            open,
+            change(2, "let x: int = \"a\"\n"),
+            change(3, "let x: int = \"ab\"\n"),
+            change(4, "let x: int = \"abc\"\n"),
+            change(5, "let x: int = 2\n"),
+            note("exit", Json::Null),
+        ];
+        let (_, out) = session(msgs);
+        let versions: Vec<i64> = out.iter()
+            .filter(|m| m.get("method").and_then(Json::as_str) == Some("textDocument/publishDiagnostics"))
+            .map(|m| m.get("params").unwrap().get("version").unwrap().as_f64().unwrap() as i64)
+            .collect();
+        // the open is analysed on its own; the four keystrokes cost one analysis, for version 5
+        assert_eq!(versions, vec![1, 5], "one publish per burst, always for the latest version");
+    }
+
+    #[test]
+    fn type_and_as_are_offered_as_keywords() {
+        let labels = labels_of(&complete_at("compl_kw_type", "let a = 1\n\n", 1, 0));
+        assert!(labels.iter().any(|l| l == "type"), "missing type in {:?}", labels);
+        assert!(labels.iter().any(|l| l == "as"), "missing as in {:?}", labels);
+    }
+
+    #[test]
+    fn a_type_slot_offers_type_names_and_not_functions() {
+        let text = "struct Point {}\nfn helper() {}\nlet p: \n";
+        let labels = labels_of(&complete_after_colon_typed("compl_type_slot", text, 2, 7));
+        assert!(labels.iter().any(|l| l == "int"), "builtin missing in {:?}", labels);
+        assert!(labels.iter().any(|l| l == "Point"), "struct missing in {:?}", labels);
+        assert!(!labels.iter().any(|l| l == "helper"), "a function is not a type: {:?}", labels);
+    }
+
+    #[test]
+    fn a_type_alias_is_offered_where_a_type_is_expected() {
+        let text = "type Id = int\nlet x: \n";
+        let labels = labels_of(&complete_after_colon_typed("compl_alias_slot", text, 1, 7));
+        assert!(labels.iter().any(|l| l == "Id"), "alias missing in {:?}", labels);
+    }
+
+    #[test]
+    fn type_slot_rules_are_exact() {
+        assert!(is_type_slot("let x: "));
+        assert!(is_type_slot("public fn f(a: "));
+        assert!(is_type_slot("fn f() -> "));
+        assert!(is_type_slot("let a: array<"));
+        assert!(is_type_slot("type Id = "));
+        // not types: a map literal's value, a comparison, an equality, a plain expression
+        assert!(!is_type_slot("let m = {\"a\": "));
+        assert!(!is_type_slot("let c = a < "));
+        assert!(!is_type_slot("let c = a == "));
+        assert!(!is_type_slot("let c = 1 + "));
     }
 
     #[test]
@@ -3666,6 +3895,8 @@ mod tests {
 fn keyword_doc(word: &str) -> Option<&'static str> {
     Some(match word {
         "let" => "declares a variable",
+        "type" => "`type Name = <type>` gives a type a new name in this file: `type Id = int` then `let x: Id = 1`",
+        "as" => "gives a file an alias: `attach \"x.spg\" as g`, then `g.name`. with `use (a, b) from \"x\" as g`, only those names",
         "const" => "declares a constant, fixed for the whole program",
         "fn" => "declares a function. `fn Type.name()` declares an associated function of a struct or enum",
         "return" => "leaves the function with a value",

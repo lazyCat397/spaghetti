@@ -28,6 +28,7 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "keys", sig: "(text: string, path: string) -> array<string>", doc: "the keys of the object at a path", call: keys_call },
         NativeFn { name: "getString", sig: "(text: string, path: string, fallback: string) -> string", doc: "the text at the path, or the fallback if the path is not there or holds null", call: get_string_call },
         NativeFn { name: "getInt", sig: "(text: string, path: string, fallback: int) -> int", doc: "the whole number at the path, or the fallback", call: get_int_call },
+        NativeFn { name: "getU64", sig: "(text: string, path: string, fallback: u64) -> u64", doc: "the unsigned whole number at the path (up to 18446744073709551615), or the fallback", call: get_u64_call },
         NativeFn { name: "getFloat", sig: "(text: string, path: string, fallback: float) -> float", doc: "the number at the path (a whole number counts too), or the fallback", call: get_float_call },
         NativeFn { name: "getBool", sig: "(text: string, path: string, fallback: bool) -> bool", doc: "the true or false at the path, or the fallback", call: get_bool_call },
         NativeFn { name: "valid", sig: "(text: string) -> bool", doc: "true if the text is valid JSON", call: valid_call },
@@ -86,11 +87,56 @@ fn get_string_call(_: &CallCtx, a: Vec<LibValue>) -> Out {
 }
 
 fn get_int_call(_: &CallCtx, a: Vec<LibValue>) -> Out {
-    let found = typed("@json.getInt", &a, "an integer", |j| match j {
-        Json::Number(n) => n.parse::<i64>().ok().map(LibValue::Int),
-        _ => None,
-    })?;
-    Ok(found.unwrap_or_else(|| fallback(&a, LibValue::Int(0))))
+    let function = "@json.getInt";
+    let path = text(&a, 1);
+    let found = find(text(&a, 0), path).map_err(|m| LibError::new(function, m))?;
+    match found {
+        None | Some(Json::Null) => Ok(fallback(&a, LibValue::Int(0))),
+        Some(Json::Number(n)) => match n.parse::<i64>() {
+            Ok(v) => Ok(LibValue::Int(v)),
+            // a whole number too big (or too small) for an int is not a fallback case: say so, and where it can go
+            Err(_) if is_whole_number(&n) => Err(LibError::new(
+                function,
+                format!(
+                    "the number at '{}' is {}, which does not fit an int: @json.getU64 reads an unsigned whole number up to 18446744073709551615",
+                    path, n
+                ),
+            )),
+            Err(_) => Err(LibError::new(function, format!("the value at '{}' is a number, not an integer", path))),
+        },
+        Some(v) => Err(LibError::new(
+            function,
+            format!("the value at '{}' is {}, not an integer", path, article(type_name(&v))),
+        )),
+    }
+}
+
+/// `@json.getU64`: an unsigned whole number, read exactly (a u64 is stored as its bits, so 18446744073709551615
+/// is -1 inside the VM, the same as any u64). a negative or fractional number is an error, not a fallback
+fn get_u64_call(_: &CallCtx, a: Vec<LibValue>) -> Out {
+    let function = "@json.getU64";
+    let path = text(&a, 1);
+    let found = find(text(&a, 0), path).map_err(|m| LibError::new(function, m))?;
+    match found {
+        None | Some(Json::Null) => Ok(fallback(&a, LibValue::Int(0))),
+        Some(Json::Number(n)) => match n.parse::<u64>() {
+            Ok(v) => Ok(LibValue::Int(v as i64)),
+            Err(_) => Err(LibError::new(
+                function,
+                format!("the number at '{}' is {}, which is not an unsigned whole number up to 18446744073709551615", path, n),
+            )),
+        },
+        Some(v) => Err(LibError::new(
+            function,
+            format!("the value at '{}' is {}, not an unsigned integer", path, article(type_name(&v))),
+        )),
+    }
+}
+
+/// a number written as digits, with an optional minus: no point, no exponent
+fn is_whole_number(n: &str) -> bool {
+    let digits = n.strip_prefix('-').unwrap_or(n);
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn get_float_call(_: &CallCtx, a: Vec<LibValue>) -> Out {
@@ -965,6 +1011,32 @@ mod tests {
 
     fn typed_args(text: &str, path: &str, fallback: LibValue) -> Vec<LibValue> {
         vec![s(text), s(path), fallback]
+    }
+
+    #[test]
+    fn get_u64_reads_the_whole_range_exactly() {
+        let big = r#"{"n": 18446744073709551615, "k": 42, "neg": -1, "frac": 2.5, "z": null}"#;
+        // the bits of u64::MAX, as the VM stores a u64
+        assert_eq!(call(get_u64_call, typed_args(big, "n", LibValue::Int(0))).unwrap(), LibValue::Int(-1));
+        assert_eq!(call(get_u64_call, typed_args(big, "k", LibValue::Int(0))).unwrap(), LibValue::Int(42));
+        assert_eq!(call(get_u64_call, typed_args(big, "missing", LibValue::Int(7))).unwrap(), LibValue::Int(7));
+        assert_eq!(call(get_u64_call, typed_args(big, "z", LibValue::Int(7))).unwrap(), LibValue::Int(7));
+        // negative and fractional numbers are errors, never a fallback
+        let err = call(get_u64_call, typed_args(big, "neg", LibValue::Int(0))).unwrap_err();
+        assert!(err.reason.contains("not an unsigned whole number"), "{}", err.reason);
+        let err = call(get_u64_call, typed_args(big, "frac", LibValue::Int(0))).unwrap_err();
+        assert!(err.reason.contains("not an unsigned whole number"), "{}", err.reason);
+    }
+
+    #[test]
+    fn get_int_names_the_number_that_does_not_fit() {
+        let big = r#"{"n": 18446744073709551615, "m": 1.5}"#;
+        let err = call(get_int_call, typed_args(big, "n", LibValue::Int(0))).unwrap_err();
+        assert!(err.reason.contains("does not fit an int"), "{}", err.reason);
+        assert!(err.reason.contains("@json.getU64"), "{}", err.reason);
+        // a fractional number is still just not an integer
+        let err = call(get_int_call, typed_args(big, "m", LibValue::Int(0))).unwrap_err();
+        assert!(err.reason.contains("a number, not an integer"), "{}", err.reason);
     }
 
     #[test]

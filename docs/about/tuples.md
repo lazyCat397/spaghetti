@@ -262,6 +262,12 @@ These parts are not supported yet:
 - **Methods.** A tuple has no `.len()` or `.copy()`.
 - **Map keys.** A tuple cannot be a key, as in `map<tuple<int, int>, string>`.
 - **Enum fields.** A variant field cannot be a tuple yet.
+- **Variadic values as parameters and return values.** A variadic tuple passed to a parameter, or returned from a
+  function, must be provable from its type alone: a value that could not fit is refused at compile time (`E0004`
+  for an argument, `E0006` for a return). Store the value in a `let` with the variadic type first, and the check
+  runs at run time there.
+- **Variadic types of different shapes.** Whether `tuple<int.., string..>` fits `tuple<int+, string>` is checked when
+  the program runs, at `let` and at assignment, not when it is compiled. A value that does not fit stops with `E0231`.
 
 The JIT does not compile a function or a loop that reads or writes a tuple. Such code runs in the VM, and the result is the same with `--no-jit`. `--jit-report` lists it as `not native`.
 

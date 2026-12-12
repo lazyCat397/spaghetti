@@ -1,0 +1,48 @@
+let a = 1 +
+    2
+let b = f(1,
+    2)
+let c = [1,
+    2,
+    3]
+let d = (1 +
+    2) * 3
+let e = call(alpha,
+    beta, gamma(
+        delta))
+let p = {
+    x: 1,
+    y: 2
+}
+if (a > 0 &&
+    b > 0) {
+    print(a)
+}
+let g = a
++ 2
+let h = f(
+    1,
+    2)
+let a = 1 +
+    2 +
+    3
+print(a)
+fn total(a: int) -> int {
+    let s = a +
+        1
+    return s
+}
+let v = run(fn() {
+    let w = 3 *
+        4
+    print(w)
+})
+let blank = 1 +
+
+    2
+let note = 1 +  // why
+    2
+let eq =
+    5
+let t: map<string, int> = ["a": 1]
+let after = 2

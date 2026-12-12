@@ -1,0 +1,2 @@
+let zero: u64 = 0
+print(@json.getU64("{\"n\": 2.5}", "n", zero))

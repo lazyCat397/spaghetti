@@ -268,7 +268,7 @@
       ]
     },
     "types": {
-      "match": "(?<![\\p{L}\\p{N}_])(?:int|i64|i8|i16|i32|u8|u16|u32|u64|float|f64|f32|bool|string|void|array)(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?:map|task)(?![\\p{L}\\p{N}_])(?=\\s*<)",
+      "match": "(?<![\\p{L}\\p{N}_])(?:int|i64|i8|i16|i32|u8|u16|u32|u64|float|f64|f32|bool|string|void|array)(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?:map|task|tuple)(?![\\p{L}\\p{N}_])(?=\\s*<)",
       "name": "support.type.primitive.spg"
     },
     "constants": {

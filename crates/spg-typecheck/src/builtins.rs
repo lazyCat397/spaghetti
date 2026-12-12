@@ -348,12 +348,21 @@ fn matching_close(text: &str, open: usize) -> Option<usize> {
 fn parse_ty(text: &str) -> Ty {
     let t = text.trim();
     match t {
-        "int" => Ty::Int,
-        "float" => Ty::Float,
+        "int" | "i64" => Ty::Int,
+        "float" | "f64" => Ty::Float,
         "bool" => Ty::Bool,
         "string" => Ty::String,
         "void" => Ty::Void,
         "any" => Ty::Any,
+        // the sized ints and f32, as the checker reads them in a declaration (`let x: u64`)
+        "i8" => Ty::I8,
+        "i16" => Ty::I16,
+        "i32" => Ty::I32,
+        "u8" => Ty::U8,
+        "u16" => Ty::U16,
+        "u32" => Ty::U32,
+        "u64" => Ty::U64,
+        "f32" => Ty::F32,
         _ => {
             if let Some(rest) = t.strip_prefix("fn") {
                 // `function(a, b) -> ret`: a function value, as a parameter of a library function
