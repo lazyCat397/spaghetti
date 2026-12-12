@@ -28,7 +28,7 @@ Download the file for your system from the releases page:
 
 Spaghetti goes to your user folder, `%USERPROFILE%\Spaghetti` (for example, `C:\Users\<you>\Spaghetti`). No administrator permission is needed. The `stdlib` and `examples` folders are installed next to `spg.exe`.
 
-After installing, open VSCode, open a `.spg` file, and press **Ctrl+F5** to run it.
+After installing, open VSCode, open a `.spg` file, and press **Ctrl+F5** to run it, OR use the little run button on the top right corner of the editor.
 
 To uninstall, open the Spaghetti folder and run `unins000.exe`. You can also remove Spaghetti from **Settings → Apps**.
 
@@ -104,7 +104,7 @@ two
 ```typescript
 print("loading")
 print("...")
-println(" done")
+print(" done")
 ```
 
 ```
