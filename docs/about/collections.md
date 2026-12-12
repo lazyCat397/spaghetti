@@ -8,14 +8,14 @@ Write the items between brackets. All items must have the same type:
 
 ```typescript
 let nums: array<int> = [3, 1, 2]
-print(nums)   // [3, 1, 2]
+println(nums)   // [3, 1, 2]
 ```
 
 The type is `array<T>`, where `T` is the type of the items. You can nest arrays:
 
 ```typescript
 let grid: array<array<int>> = [[1, 2], [3, 4]]
-print(grid[1][0])   // 3
+println(grid[1][0])   // 3
 ```
 
 An empty array needs its type written out:
@@ -32,25 +32,25 @@ Indexes start at `0`:
 
 ```typescript
 let nums: array<int> = [3, 1, 2]
-print(nums[0])   // 3
+println(nums[0])   // 3
 
 nums[1] = 10     // replace an item
 nums[2] += 5     // compound assignment works too
-print(nums)      // [3, 10, 7]
+println(nums)      // [3, 10, 7]
 ```
 
 Reading an index that does not exist is a runtime error:
 
 ```typescript
 let a: array<int> = [1, 2]
-print(a[5])
+println(a[5])
 // runtime error: index out of bounds: 5 (array has 2 element(s))
 ```
 
 Index values must be `int`:
 
 ```typescript
-print(a["0"])
+println(a["0"])
 // array index must be int, found string
 ```
 
@@ -60,7 +60,7 @@ print(a["0"])
 
 ```typescript
 let (first, second) = [10, 20, 30]
-print(first + second)   // 30
+println(first + second)   // 30
 ```
 
 If the array is shorter than the names, the program stops with an index error at
@@ -77,7 +77,7 @@ for (n in [1, 2, 3]) {
     total += n
 }
 
-print(total)   // 6
+println(total)   // 6
 ```
 
 When you also need the position, write two names. The first is the index, the second is the item:
@@ -86,7 +86,7 @@ When you also need the position, write two names. The first is the index, the se
 let names = ["ana", "bia", "caio"]
 
 for (i, name in names) {
-    print("${i}: ${name}")
+    println("${i}: ${name}")
 }
 // 0: ana
 // 1: bia
@@ -105,16 +105,16 @@ Adding and removing:
 let nums: array<int> = [3, 10, 7]
 
 nums.push(7)                // add to the end
-print(nums.pop(), nums)     // 7 [3, 10, 7]
+println(nums.pop(), nums)     // 7 [3, 10, 7]
 
 @array.insert(nums, 1, 99)  // insert at index 1
-print(nums)                 // [3, 99, 10, 7]
+println(nums)                 // [3, 99, 10, 7]
 
 @array.remove(nums, 0)      // remove the item at index 0
-print(nums)                 // [99, 10, 7]
+println(nums)                 // [99, 10, 7]
 
 @array.clear(nums)          // empty the array
-print(nums)                 // []
+println(nums)                 // []
 ```
 
 `pop` on an empty array is a runtime error:
@@ -130,10 +130,10 @@ Searching and measuring:
 ```typescript
 let nums: array<int> = [3, 10, 7]
 
-print(nums.len())                   // 3
-print(@array.contains(nums, 10))    // true
-print(nums.indexOf(3))              // 0
-print(@array.slice(nums, 0, 2))     // [3, 10]
+println(nums.len())                   // 3
+println(@array.contains(nums, 10))    // true
+println(nums.indexOf(3))              // 0
+println(@array.slice(nums, 0, 2))     // [3, 10]
 ```
 
 Getting the first and the last item. Both give an optional, so the result is `none` for an empty array:
@@ -142,9 +142,9 @@ Getting the first and the last item. Both give an optional, so the result is `no
 let nums: array<int> = [3, 10, 7]
 let empty: array<int> = []
 
-print(@array.first(nums))     // 3
-print(@array.last(nums))      // 7
-print(@array.first(empty))    // none
+println(@array.first(nums))     // 3
+println(@array.last(nums))      // 7
+println(@array.first(empty))    // none
 ```
 
 Ordering and combining:
@@ -152,13 +152,13 @@ Ordering and combining:
 ```typescript
 let nums: array<int> = [3, 1, 2]
 @array.sort(nums)
-print(nums)                                  // [1, 2, 3]
+println(nums)                                  // [1, 2, 3]
 
 let back: array<int> = [1, 2, 3]
-print(back.reverse())                        // [3, 2, 1]
-print(@array.concat([1, 2], [3]))            // [1, 2, 3]
-print(@array.sum([1, 2, 3]))                 // 6
-print(@array.join(["a", "b", "c"], ", "))    // a, b, c
+println(back.reverse())                        // [3, 2, 1]
+println(@array.concat([1, 2], [3]))            // [1, 2, 3]
+println(@array.sum([1, 2, 3]))                 // 6
+println(@array.join(["a", "b", "c"], ", "))    // a, b, c
 ```
 
 `sort` and `reverse` change the array in place, and they also return it. `concat` returns a new array and does not change its inputs.
@@ -166,9 +166,9 @@ print(@array.join(["a", "b", "c"], ", "))    // a, b, c
 Building arrays:
 
 ```typescript
-print(@array.range(1, 4))        // [1, 2, 3]
-print(@array.range(0, 10, 3))    // [0, 3, 6, 9]
-print(@array.fill(3, "x"))       // [x, x, x]
+println(@array.range(1, 4))        // [1, 2, 3]
+println(@array.range(0, 10, 3))    // [0, 3, 6, 9]
+println(@array.fill(3, "x"))       // [x, x, x]
 ```
 
 `range` ends before the stop value. `range(0, 10, 3)` stops before `10`, and the third argument is the step.
@@ -192,7 +192,7 @@ let total = @array.reduce(scores, fn(acc: int, x: int) -> int {
     return acc + x
 }, 0)
 
-print(doubled, big, total)
+println(doubled, big, total)
 // [20, 40, 60] [20, 30] 60
 ```
 
@@ -211,7 +211,7 @@ let a: array<int> = [1, 2]
 let b = a
 
 b[0] = 99
-print(a[0])   // 99
+println(a[0])   // 99
 ```
 
 To make an independent copy, use `.copy()`:
@@ -225,8 +225,8 @@ let copy = a.copy()
 Two arrays are equal when their items are equal, in the same order:
 
 ```typescript
-print([1, 2] == [1, 2])   // true
-print([1, 2] == [1])      // false
+println([1, 2] == [1, 2])   // true
+println([1, 2] == [1])      // false
 ```
 
 ### Membership
@@ -236,8 +236,8 @@ print([1, 2] == [1])      // false
 ```typescript
 let names = ["ana", "bia"]
 
-print("bia" in names)   // true
-print("bob" in names)   // false
+println("bia" in names)   // true
+println("bob" in names)   // false
 ```
 
 ### Type errors
@@ -260,7 +260,7 @@ a.push("x")
 Passing the wrong array type:
 
 ```typescript
-print(@array.sum(["a"]))
+println(@array.sum(["a"]))
 // '@array.sum' argument #1 expects array<int>, got array<string>
 ```
 
@@ -271,15 +271,15 @@ A map pairs keys with values. The type is `map<K, V>`:
 ```typescript
 let ages: map<string, int> = ["ana": 30, "bia": 25]
 
-print(ages)          // [ana: 30, bia: 25]
-print(ages["ana"])   // 30
+println(ages)          // [ana: 30, bia: 25]
+println(ages["ana"])   // 30
 ```
 
 An empty map is written `[:]`, and it needs its type:
 
 ```typescript
 let empty: map<int, string> = [:]
-print(empty)   // [:]
+println(empty)   // [:]
 ```
 
 Writing `[:]` without a type is an error:
@@ -307,7 +307,7 @@ let groups: map<string, array<int>> = [
 ]
 
 groups["odd"].push(5)
-print(groups)   // [odd: [1, 3, 5], even: [2]]
+println(groups)   // [odd: [1, 3, 5], even: [2]]
 ```
 
 ### Writing and reading
@@ -319,7 +319,7 @@ let ages: map<string, int> = ["ana": 30]
 
 ages["bia"] = 25   // insert
 ages["ana"] = 31   // replace
-print(ages)        // [ana: 31, bia: 25]
+println(ages)        // [ana: 31, bia: 25]
 ```
 
 Compound assignment works on existing keys:
@@ -332,7 +332,7 @@ Reading a key that does not exist is a runtime error. Check with `@map.has` firs
 
 ```typescript
 let m: map<string, int> = ["a": 1]
-print(m["zz"])
+println(m["zz"])
 // runtime error: key not found in map: "zz" (use @map.has(m, k) or @map.get(m, k, fallback))
 ```
 
@@ -349,14 +349,14 @@ for (w in ["a", "b", "a"]) {
     }
 }
 
-print(counts)   // [a: 2, b: 1]
+println(counts)   // [a: 2, b: 1]
 ```
 
 Duplicate keys in a literal are allowed. The last one wins:
 
 ```typescript
 let m: map<string, int> = ["a": 1, "a": 2]
-print(m)   // [a: 2]
+println(m)   // [a: 2]
 ```
 
 ### Methods
@@ -366,11 +366,11 @@ Map functions live in the `@map` namespace. As with arrays, they can also be cal
 ```typescript
 let ages: map<string, int> = ["ana": 31, "bia": 26]
 
-print(@map.has(ages, "bia"), @map.has(ages, "zz"))   // true false
-print(@map.get(ages, "zz", 0))                       // 0
-print(ages.len(), ages.has("ana"))                   // 2 true
-print(@map.keys(ages))                               // [ana, bia]
-print(@map.values(ages))                             // [31, 26]
+println(@map.has(ages, "bia"), @map.has(ages, "zz"))   // true false
+println(@map.get(ages, "zz", 0))                       // 0
+println(ages.len(), ages.has("ana"))                   // 2 true
+println(@map.keys(ages))                               // [ana, bia]
+println(@map.values(ages))                             // [31, 26]
 ```
 
 `set` adds a key, or replaces its value if the key is already there. It does the same as `m[key] = value`, and you can use whichever reads better:
@@ -380,20 +380,20 @@ let ages: map<string, int> = ["ana": 30]
 
 @map.set(ages, "bia", 25)     // adds bia
 @map.set(ages, "ana", 31)     // replaces ana
-print(ages)                   // [ana: 31, bia: 25]
+println(ages)                   // [ana: 31, bia: 25]
 ```
 
 `remove` returns `true` if the key was there, and `false` if it was not:
 
 ```typescript
 let m: map<string, int> = ["a": 1]
-print(@map.remove(m, "a"), @map.remove(m, "a"))   // true false
+println(@map.remove(m, "a"), @map.remove(m, "a"))   // true false
 ```
 
 Find the keys that have a given value with `keysOf`. It returns an array, empty if nothing matches:
 
 ```typescript
-print(@map.keysOf(ages, 31))   // [ana]
+println(@map.keysOf(ages, 31))   // [ana]
 ```
 
 Filter and transform a map with functions that receive the key and the value:
@@ -409,8 +409,8 @@ let doubled = @map.map(prices, fn(k: string, v: int) -> int {
     return v * 2
 })
 
-print(cheap)     // [bread: 5]
-print(doubled)   // [bread: 10, milk: 16]
+println(cheap)     // [bread: 5]
+println(doubled)   // [bread: 10, milk: 16]
 ```
 
 `filter` keeps the pairs for which the function returns `true`. `map` keeps the keys and replaces each value with the result of the function.
@@ -423,7 +423,7 @@ Use two names to get the key and the value together. Keys come in insertion orde
 let ages: map<string, int> = ["ana": 31, "bia": 25]
 
 for (name, age in ages) {
-    print("${name} is ${age}")
+    println("${name} is ${age}")
 }
 // ana is 31
 // bia is 25
@@ -433,7 +433,7 @@ You can also loop over the keys or the values alone:
 
 ```typescript
 for (k in @map.keys(counts)) {
-    print(k, counts[k])
+    println(k, counts[k])
 }
 // a 2
 // b 1
@@ -452,7 +452,7 @@ let a: map<int, int> = [1: 10]
 let b = a
 
 b[1] = 99
-print(a[1])   // 99
+println(a[1])   // 99
 ```
 
 ### Type errors
@@ -467,7 +467,7 @@ let m: map<string, int> = ["a": "x"]
 Using `len` on a map. Use `@map.len` or the method instead:
 
 ```typescript
-print(len(m))
+println(len(m))
 // 'len' argument #1 expects string, got map<string, int>
 ```
 
@@ -475,7 +475,7 @@ print(len(m))
 
 ```typescript
 for (k in m) {
-    print(k)
+    println(k)
 }
 // type map<string, int> is not iterable
 ```

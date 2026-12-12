@@ -8,4 +8,4 @@ let b = Node { value: 1, items: [] }
 b.items.push(b)
 let c = Node { value: 2, items: [] }
 c.items.push(c)
-print(a == b, a == c)
+println(a == b, a == c)

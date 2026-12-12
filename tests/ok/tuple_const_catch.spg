@@ -2,6 +2,6 @@ const c: (int, int) = (1, 2)
 try {
     c.0 = 5
 } catch (e) {
-    print(e)
+    println(e)
 }
-print(c)
+println(c)

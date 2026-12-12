@@ -20,8 +20,8 @@ let b = Box { value: 1 };
 try {
     b.value = 9
 } catch (e) {
-    print("refused: ${e}")
+    println("refused: ${e}")
 }
-print("value: ${b.value}")
+println("value: ${b.value}")
 b.value = 3
-print("value: ${b.value}")
+println("value: ${b.value}")

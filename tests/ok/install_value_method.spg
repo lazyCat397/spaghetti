@@ -1,3 +1,3 @@
 // a value-type method declared with `public` in an loaded module works here
 attach "../lib/value_method_export.spg"
-print("[1, 2, 3]".nice())
+println("[1, 2, 3]".nice())

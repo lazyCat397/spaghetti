@@ -38,7 +38,7 @@ fn build(n: int) -> Tree {
 }
 
 let t = Tree.Node(Tree.Leaf, Tree.Node(Tree.Leaf, Tree.Leaf))
-print(count(t), depth(t))
-print(t)
-print(count(build(4)), depth(build(4)))
-print(t == Tree.Node(Tree.Leaf, Tree.Node(Tree.Leaf, Tree.Leaf)), t == Tree.Leaf)
+println(count(t), depth(t))
+println(t)
+println(count(build(4)), depth(build(4)))
+println(t == Tree.Node(Tree.Leaf, Tree.Node(Tree.Leaf, Tree.Leaf)), t == Tree.Leaf)

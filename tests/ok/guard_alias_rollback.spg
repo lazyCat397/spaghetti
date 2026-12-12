@@ -13,16 +13,16 @@ struct Box {
 }
 
 let b = Box {a: 1, tags: ["x"]}
-print(b.a)
-print(len(b.tags))
+println(b.a)
+println(len(b.tags))
 b.a = 60
-print(b.a)
-print(len(b.tags))
+println(b.a)
+println(len(b.tags))
 try {
     b.a = 70
 } catch (e) {
-    print("refused: " + e)
+    println("refused: " + e)
 }
-print(b.a)
-print(len(b.tags))
-print(b.tags)
+println(b.a)
+println(len(b.tags))
+println(b.tags)

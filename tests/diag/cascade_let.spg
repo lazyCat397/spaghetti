@@ -1,14 +1,14 @@
 let xs = [1, 2, 3]
 let n = xs["a"]
-print(n)
-print(n + "s")
-print(n.foo)
+println(n)
+println(n + "s")
+println(n.foo)
 let m = n + 1
-print(m)
+println(m)
 for (v in n) {
-    print(v)
+    println(v)
 }
 fn take(a: int) -> int {
     return a
 }
-print(take(n))
+println(take(n))

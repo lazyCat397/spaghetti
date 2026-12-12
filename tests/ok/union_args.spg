@@ -70,7 +70,7 @@ for (i in 0..150) {
     total += both_caller(f, i)
     total += both(f, true)
 }
-print(total)
+println(total)
 let r = rec(3, 7)
-print(type(r))
-print(@into.string(rec(4, f)))
+println(type(r))
+println(@into.string(rec(4, f)))

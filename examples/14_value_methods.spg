@@ -14,9 +14,9 @@ string::methods.add(fn repeated(times: int) -> string {
     return @str.repeat(me, times)
 })
 
-print("hello".shout())  // hello!
-print(21.double())  // 42
-print("ab".repeated(3))  // ababab
+println("hello".shout())  // hello!
+println(21.double())  // 42
+println("ab".repeated(3))  // ababab
 
 // `type::methods` lists the methods of the type: the built-in ones, then yours
-print(int::methods)
+println(int::methods)

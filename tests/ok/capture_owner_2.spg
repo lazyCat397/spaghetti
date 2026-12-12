@@ -92,4 +92,4 @@ for (i in 0..60) {
     total += apply_n("s", 4)
     total += plain2(i)
 }
-print(total)
+println(total)

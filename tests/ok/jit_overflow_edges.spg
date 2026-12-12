@@ -18,6 +18,6 @@ while (c < 60) {
     t += sub_edge(c) + edge(0)
     c += 1
 }
-print(t)
-print(sub_edge(7))
-print(sub_edge(9))
+println(t)
+println(sub_edge(7))
+println(sub_edge(9))

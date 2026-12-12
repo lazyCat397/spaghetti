@@ -11,7 +11,7 @@ let a = 1_000_000
 let b = 0xFF
 let c = 0b1010
 let d = 2.5e3
-print(a, b, c)
+println(a, b, c)
 ```
 
 The output is:
@@ -32,7 +32,7 @@ This is a type error. `3` is an `int`, `2.5` is a `float`, and Spaghetti will no
 
 ```typescript
 let total = @into.float(3) + 2.5
-print(total)
+println(total)
 ```
 
 The output is:
@@ -46,9 +46,9 @@ The rule is simple, and it saves you from a whole class of bugs. If two values h
 Each type also has useful constants, written with `::`. They are read-only:
 
 ```typescript
-print(int::max)
-print(int::bits)
-print(float::nan)
+println(int::max)
+println(int::bits)
+println(float::nan)
 ```
 
 The output is:
@@ -68,7 +68,7 @@ NaN
 ```typescript
 let level: u8 = 250
 level += 10
-print(level)
+println(level)
 ```
 
 The output is:
@@ -95,10 +95,10 @@ Integers have the bitwise operators `&` (and), `|` (or), `^` (xor) and the unary
 
 ```typescript
 let flags: u8 = 0b1010_0000
-print(flags & 0xF0)   // 160
-print(~flags)         // 95
-print(flags >> 4)     // 10
-print(flags << 1)     // 64
+println(flags & 0xF0)   // 160
+println(~flags)         // 95
+println(flags >> 4)     // 10
+println(flags << 1)     // 64
 ```
 
 `~` flips every bit inside the width of the type, so `~flags` is 95 and not a negative number. A shift count outside the width is taken modulo the width, so `1 << 8` on a `u8` is `1`. With `#> strict` that count is an error instead. The full table of precedence and the rules for each type are in `docs/about/operators.md`.
@@ -111,8 +111,8 @@ A `string` is text in double quotes. Inside double quotes, `${}` inserts the val
 
 ```typescript
 let name = "Ana"
-print("Hello, ${name}!")
-print('Hello, ${name}!')
+println("Hello, ${name}!")
+println('Hello, ${name}!')
 ```
 
 The output is:
@@ -130,8 +130,8 @@ An array holds several values of the same type, in order. Write the values in sq
 
 ```typescript
 let fruits = ["apple", "pear", "fig"]
-print(fruits[0])
-print(fruits[2])
+println(fruits[0])
+println(fruits[2])
 ```
 
 The output is:
@@ -151,15 +151,15 @@ Sometimes a value can legitimately be an `int` or a `string`. You write that wit
 let v: int | string = 7
 
 when (type(v)) {
-    "int" { print("a number: ${v}") }
-    "string" { print("text: ${v}") }
+    "int" { println("a number: ${v}") }
+    "string" { println("text: ${v}") }
 }
 
 v = "hi"
 
 when (type(v)) {
-    "int" { print("a number: ${v}") }
-    "string" { print("text: ${v}") }
+    "int" { println("a number: ${v}") }
+    "string" { println("text: ${v}") }
 }
 ```
 
@@ -184,17 +184,17 @@ When a value might be missing, write the type with `?`. An optional `int?` is ei
 let age: int? = 30
 
 if (age == none) {
-    print("unknown")
+    println("unknown")
 } else {
-    print("age", age)
+    println("age", age)
 }
 
 age = none
 
 if (age == none) {
-    print("unknown")
+    println("unknown")
 } else {
-    print("age", age)
+    println("age", age)
 }
 ```
 
@@ -229,12 +229,12 @@ let v: float | bool = true
 when (type(v)) {
     "bool" {
         if (v) {
-            print("yes")
+            println("yes")
         } else {
-            print("no")
+            println("no")
         }
     }
-    "float" { print("number ${v}") }
+    "float" { println("number ${v}") }
 }
 
 v = 2.5
@@ -242,12 +242,12 @@ v = 2.5
 when (type(v)) {
     "bool" {
         if (v) {
-            print("yes")
+            println("yes")
         } else {
-            print("no")
+            println("no")
         }
     }
-    "float" { print("number ${v}") }
+    "float" { println("number ${v}") }
 }
 ```
 

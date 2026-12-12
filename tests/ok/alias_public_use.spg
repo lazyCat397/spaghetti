@@ -2,4 +2,4 @@
 use (Coord, Point) from "../lib/types_geo.spg"
 
 let c: Coord = Point { x: 1, y: 1 }
-print(type(c))
+println(type(c))

@@ -5,7 +5,7 @@ fn leaf(n: int) {
     leaf(n - 1)
 }
 fn mid(n: int) {
-    print("mid")
+    println("mid")
     leaf(n)
 }
 fn top() {

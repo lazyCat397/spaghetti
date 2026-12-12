@@ -9,7 +9,7 @@ fn make() -> task<Holder> {
 let h = Holder { pending: make() }
 try {
     let v = h.pending.wait()
-    print("got a value")
+    println("got a value")
 } catch (e) {
-    print("caught: ${e}")
+    println("caught: ${e}")
 }

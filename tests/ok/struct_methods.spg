@@ -19,11 +19,11 @@ struct Point {
     }
 }
 let p = Point { x: 3, y: 4 }
-print(p.sum())
+println(p.sum())
 p.scale(2)
-print(p.describe())
-print(p.dist2(Point { x: 0, y: 0 }))
-print(Point { x: 1, y: 1 }.sum())
+println(p.describe())
+println(p.dist2(Point { x: 0, y: 0 }))
+println(Point { x: 1, y: 1 }.sum())
 
 struct Counter {
     n: int
@@ -63,29 +63,29 @@ struct Box {
 }
 let c = Counter { n: 0 }
 c.inc().inc().inc()
-print(c.n)
+println(c.n)
 c.twice()
-print(c.n)
-print(c.fact(5))
-print(c.isBig())
-print(c.label())
+println(c.n)
+println(c.fact(5))
+println(c.isBig())
+println(c.label())
 let alias = c
 alias.inc()
-print(c.n)
+println(c.n)
 let b = Box { c: c, items: [Counter { n: 10 }, Counter { n: 20 }] }
-print(b.total())
+println(b.total())
 b.items[0].inc()
-print(b.items[0].n)
-print(b.c.fact(3) + b.items[1].fact(4))
+println(b.items[0].n)
+println(b.c.fact(3) + b.items[1].fact(4))
 for (i in 0..3) {
     b.c.inc()
 }
-print(c.n)
+println(c.n)
 fn useIt(k: Counter) -> int {
     k.inc()
     return k.n
 }
-print(useIt(c))
+println(useIt(c))
 
 // the receiver is evaluated exactly once, before the arguments
 let made = 0
@@ -93,12 +93,12 @@ fn newCounter() -> Counter {
     made += 1
     return Counter { n: 100 }
 }
-print(newCounter().inc().n)
-print(made)
+println(newCounter().inc().n)
+println(made)
 
 // `me` is an ordinary name outside methods
 let me = 5
-print(me + 1)
+println(me + 1)
 
 // a method may be declared before the struct's other members and before use
 struct Late {
@@ -106,11 +106,11 @@ struct Late {
         return "hi"
     }
 }
-print(Late {}.hello())
+println(Late {}.hello())
 
 // a method named like a global function / a variable does not clash
 fn sum() -> int {
     return -1
 }
-print(sum())
-print(p.sum())
+println(sum())
+println(p.sum())

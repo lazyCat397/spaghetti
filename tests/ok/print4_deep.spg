@@ -11,4 +11,4 @@ while (i < 20000) {
     cur = nn
     i += 1
 }
-print(len(@into.string(root)))
+println(len(@into.string(root)))

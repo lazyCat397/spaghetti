@@ -1,1 +1,1 @@
-print(@into.i8(300));
+println(@into.i8(300));

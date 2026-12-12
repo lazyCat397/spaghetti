@@ -15,23 +15,23 @@ fn run() -> int {
     s.f += y
     s.f -= z
     s.f *= y
-    print(s.a)
-    print(s.b)
-    print(s.f)
+    println(s.a)
+    println(s.b)
+    println(s.f)
     s.b = v
     s.a = 7
     s.f = y
-    print(s.a)
-    print(s.b)
-    print(s.f)
+    println(s.a)
+    println(s.b)
+    println(s.f)
     let u = s
     u.a += 1
     u.b *= k
-    print(s.a)
-    print(s.b)
-    print(t.a)
-    print(t.b)
-    print(t.f)
+    println(s.a)
+    println(s.b)
+    println(t.a)
+    println(t.b)
+    println(t.f)
     return s.a + s.b
 }
-print(run())
+println(run())

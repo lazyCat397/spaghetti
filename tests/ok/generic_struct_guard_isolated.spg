@@ -14,17 +14,17 @@ let a = Counter { total: 1 }
 let b = Counter { total: 1.5 }
 a.add(2)
 b.add(-1.0)
-print(a.total)
-print(b.total)
+println(a.total)
+println(b.total)
 try {
     b.add(-100.0)
 } catch (e) {
-    print(e)
+    println(e)
 }
 try {
     a.add(-100)
 } catch (e) {
-    print(e)
+    println(e)
 }
-print(a.total)
-print(b.total)
+println(a.total)
+println(b.total)

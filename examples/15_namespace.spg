@@ -19,9 +19,9 @@ public namespace som {
    }
 }
 
-print(som.add(1, 2));     // 3
-print(som.double(5));     // 10
-print("calls: ${som.count()}");   // calls: 3
+println(som.add(1, 2));     // 3
+println(som.double(5));     // 10
+println("calls: ${som.count()}");   // calls: 3
 
 // reading a static is fine; writing it from outside is not
 // som.calls = 0;         // error: namespace 'som' is read-only from outside

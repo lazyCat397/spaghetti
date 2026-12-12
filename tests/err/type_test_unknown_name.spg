@@ -1,4 +1,4 @@
 let x = 5;
 if (type(x) == "strnig") {
-    print("never");
+    println("never");
 }

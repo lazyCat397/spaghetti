@@ -23,7 +23,7 @@ Each `@file` call reads or writes a whole file at once. There are no streams and
 @file.write("notes.txt", "first line\nsecond line\n")
 @file.append("notes.txt", "third line\n")
 
-print(@file.read("notes.txt"))
+println(@file.read("notes.txt"))
 // first line
 // second line
 // third line
@@ -32,7 +32,7 @@ print(@file.read("notes.txt"))
 **`@file.readLines(path)`** returns the content as an `array<string>`, one item per line. It accepts both `\n` and `\r\n` line endings, and it leaves out the empty line that comes after the last line break. It is the reading half of `writeLines`.
 
 ```typescript
-print(@file.readLines("notes.txt"))   // [first line, second line, third line]
+println(@file.readLines("notes.txt"))   // [first line, second line, third line]
 ```
 
 `read` only works on text. A file with bytes that are not valid UTF-8 is an error. Use `readBytes` for those files, as shown below.
@@ -44,10 +44,10 @@ print(@file.readLines("notes.txt"))   // [first line, second line, third line]
 **`@file.isDir(path)`** returns `true` if the path is a folder.
 
 ```typescript
-print(@file.exists("notes.txt"))   // true
-print(@file.exists("nope.txt"))    // false
-print(@file.isDir("."))            // true
-print(@file.isDir("notes.txt"))    // false
+println(@file.exists("notes.txt"))   // true
+println(@file.exists("nope.txt"))    // false
+println(@file.isDir("."))            // true
+println(@file.isDir("notes.txt"))    // false
 ```
 
 **`@file.list(folder)`** returns the names of the items in a folder, sorted. The names do not include the folder path.
@@ -57,13 +57,13 @@ print(@file.isDir("notes.txt"))    // false
 @file.write("data/b.txt", "B")
 @file.write("data/a.txt", "A")
 
-print(@file.list("data"))   // [a.txt, b.txt]
+println(@file.list("data"))   // [a.txt, b.txt]
 ```
 
 **`@file.join(a, b)`** joins two parts of a path with the separator of the current system:
 
 ```typescript
-print(@file.join("data", "a.txt"))
+println(@file.join("data", "a.txt"))
 // data/a.txt on Linux and macOS, data\a.txt on Windows
 ```
 
@@ -76,8 +76,8 @@ print(@file.join("data", "a.txt"))
 **`@file.modifiedDate(path)`** returns the last change as text in UTC, in the same format as `@time.now()`, for example `2026-10-08T22:27:52Z`.
 
 ```typescript
-print(@file.size("notes.txt"))             // 30
-print(@file.modified("notes.txt") > 0)     // true
+println(@file.size("notes.txt"))             // 30
+println(@file.modified("notes.txt") > 0)     // true
 ```
 
 Some systems do not record when a file was created, so Spaghetti does not offer a creation date.
@@ -88,7 +88,7 @@ Some systems do not record when a file was created, so Spaghetti does not offer 
 
 ```typescript
 @file.mkdir("data/deep/inside")
-print(@file.isDir("data/deep/inside"))   // true
+println(@file.isDir("data/deep/inside"))   // true
 ```
 
 **`@file.copy(from, to)`** copies a file. It does not copy folders. With names, the parameters are `source` and `target`, because `from` is a keyword: `@file.copy(source: "a.txt", target: "b.txt")`.
@@ -99,7 +99,7 @@ print(@file.isDir("data/deep/inside"))   // true
 @file.copy("data/a.txt", "data/c.txt")
 @file.rename("data/c.txt", "data/d.txt")
 
-print(@file.list("data"))   // [a.txt, b.txt, d.txt, deep]
+println(@file.list("data"))   // [a.txt, b.txt, d.txt, deep]
 ```
 
 ### Deleting
@@ -124,7 +124,7 @@ Deleting comes in two forms, so you choose when a whole folder can disappear.
 
 ```typescript
 @file.writeBytes("bytes.bin", [72, 105, 0, 255])
-print(@file.readBytes("bytes.bin"))   // [72, 105, 0, 255]
+println(@file.readBytes("bytes.bin"))   // [72, 105, 0, 255]
 ```
 
 ### Errors
@@ -132,7 +132,7 @@ print(@file.readBytes("bytes.bin"))   // [72, 105, 0, 255]
 Errors in `@file` are runtime errors. They stop the program unless you catch them. The message says the function, the path and the reason:
 
 ```typescript
-print(@file.read("missing.txt"))
+println(@file.read("missing.txt"))
 // runtime error: @file.read("missing.txt"): no such file or directory
 ```
 
@@ -140,9 +140,9 @@ Catching a missing file:
 
 ```typescript
 try {
-    print(@file.read("missing.txt"))
+    println(@file.read("missing.txt"))
 } catch (e) {
-    print("caught: " + e)
+    println("caught: " + e)
 }
 // caught: @file.read("missing.txt"): no such file or directory
 ```
@@ -157,7 +157,7 @@ Deleting a folder that still has items:
 Asking for the size of a folder:
 
 ```typescript
-print(@file.size("data"))
+println(@file.size("data"))
 // runtime error: @file.size("data"): is a directory
 ```
 
@@ -172,7 +172,7 @@ Reading a file that is not text:
 
 ```typescript
 @file.writeBytes("hi.bin", [255, 254])
-print(@file.read("hi.bin"))
+println(@file.read("hi.bin"))
 // runtime error: @file.read("hi.bin"): not valid UTF-8 text
 ```
 
@@ -196,9 +196,9 @@ A path is a list of names separated by dots. A number in the path picks an item 
 ```typescript
 let text = "{\"owner\": {\"id\": 7}, \"tags\": [\"a\", \"b\"]}"
 
-print(@json.get(text, "owner.id"))   // 7
-print(@json.get(text, "tags.1"))     // b
-print(@json.get(text, ""))           // {"owner":{"id":7},"tags":["a","b"]}
+println(@json.get(text, "owner.id"))   // 7
+println(@json.get(text, "tags.1"))     // b
+println(@json.get(text, ""))           // {"owner":{"id":7},"tags":["a","b"]}
 ```
 
 If a key or name in the path has a dot in it, escape the dot with a backslash: `\.`. Use `\\` for a backslash.
@@ -210,10 +210,10 @@ If a key or name in the path has a dot in it, escape the dot with a backslash: `
 ```typescript
 let text = "{\"name\": \"spg\", \"size\": 42, \"ok\": true, \"tags\": [\"a\", \"b\"]}"
 
-print(@json.get(text, "name"))   // spg
-print(@json.get(text, "size"))   // 42
-print(@json.get(text, "ok"))     // true
-print(@json.get(text, "tags"))   // ["a","b"]
+println(@json.get(text, "name"))   // spg
+println(@json.get(text, "size"))   // 42
+println(@json.get(text, "ok"))     // true
+println(@json.get(text, "tags"))   // ["a","b"]
 ```
 
 **`@json.getString(text, path, fallback)`**, **`@json.getInt(text, path, fallback)`**, **`@json.getFloat(text, path, fallback)`** and **`@json.getBool(text, path, fallback)`** return the value at the path as the kind you ask for. They are the typed version of `get`, and they work the same way as the `toml` and `json5` libraries. A missing path, or `null`, gives back the fallback. A value of another kind is an error, so a wrong type is never hidden by the fallback. `getInt` only accepts whole numbers, and `getFloat` accepts whole numbers too.
@@ -221,11 +221,11 @@ print(@json.get(text, "tags"))   // ["a","b"]
 ```typescript
 let text = "{\"port\": 8080, \"ratio\": 1.50, \"debug\": true}"
 
-print(@json.getInt(text, "port", 3000))      // 8080
-print(@json.getFloat(text, "ratio", 1.0))    // 1.5
-print(@json.getBool(text, "debug", false))   // true
-print(@json.getInt(text, "host", 3000))      // 3000 (missing: the fallback)
-print(@json.getInt(text, "ratio", 0))        // error: the value at 'ratio' is a number, not an integer
+println(@json.getInt(text, "port", 3000))      // 8080
+println(@json.getFloat(text, "ratio", 1.0))    // 1.5
+println(@json.getBool(text, "debug", false))   // true
+println(@json.getInt(text, "host", 3000))      // 3000 (missing: the fallback)
+println(@json.getInt(text, "ratio", 0))        // error: the value at 'ratio' is a number, not an integer
 ```
 
 **Whole numbers out of range.** `getInt` reads an int, so a whole number above `9223372036854775807` (or below `-9223372036854775808`) is an error that names the number, and does not give back the fallback. To read an unsigned whole number up to `18446744073709551615` exactly, use **`@json.getU64(text, path, fallback)`**. Its fallback is a `u64`:
@@ -234,7 +234,7 @@ print(@json.getInt(text, "ratio", 0))        // error: the value at 'ratio' is a
 let text = "{\"id\": 18446744073709551615}"
 let zero: u64 = 0
 
-print(@json.getU64(text, "id", zero))    // 18446744073709551615
+println(@json.getU64(text, "id", zero))    // 18446744073709551615
 ```
 
 `getFloat` reads a number as a float, so a whole number too large for the float's precision is rounded, and it is not an error. `9007199254740993` comes back as `9007199254740992.0`. For a whole number that must stay exact, use `getInt` or `getU64`.
@@ -242,15 +242,15 @@ print(@json.getU64(text, "id", zero))    // 18446744073709551615
 **`@json.has(text, path)`** returns `true` if the path exists. Use it before `get` when the key might be missing, because a missing path is an error for `get`:
 
 ```typescript
-print(@json.has(text, "name"))   // true
-print(@json.has(text, "zz"))     // false
+println(@json.has(text, "name"))   // true
+println(@json.has(text, "zz"))     // false
 ```
 
 **`@json.type(text, path)`** returns the kind of value at the path. The names are `string`, `number`, `bool`, `null`, `array` and `object`:
 
 ```typescript
-print(@json.type(text, "size"))   // number
-print(@json.type(text, "tags"))   // array
+println(@json.type(text, "size"))   // number
+println(@json.type(text, "tags"))   // array
 ```
 
 **`@json.len(text, path)`** returns the number of items in an array or the number of keys in an object. Any other value is an error.
@@ -258,14 +258,14 @@ print(@json.type(text, "tags"))   // array
 **`@json.keys(text, path)`** returns the keys of an object as an `array<string>`, in the order they appear in the text:
 
 ```typescript
-print(@json.keys(text, ""))   // [name, size, ok, tags]
+println(@json.keys(text, ""))   // [name, size, ok, tags]
 ```
 
 **`@json.valid(text)`** returns `true` if the text is valid JSON:
 
 ```typescript
-print(@json.valid("[1, 2]"))   // true
-print(@json.valid("[1,]"))     // false
+println(@json.valid("[1, 2]"))   // true
+println(@json.valid("[1,]"))     // false
 ```
 
 ### Writing
@@ -275,17 +275,17 @@ print(@json.valid("[1,]"))     // false
 ```typescript
 let text = "{\"name\": \"spg\", \"owner\": {\"id\": 7}}"
 
-print(@json.set(text, "name", "new"))
+println(@json.set(text, "name", "new"))
 // {"name":"new","owner":{"id":7}}
 
-print(@json.set(text, "owner.role", "admin"))
+println(@json.set(text, "owner.role", "admin"))
 // {"name":"spg","owner":{"id":7,"role":"admin"}}
 ```
 
 Setting an index equal to the length of an array adds an item to the end:
 
 ```typescript
-print(@json.set("[1, 2]", "2", 9))   // [1,2,9]
+println(@json.set("[1, 2]", "2", 9))   // [1,2,9]
 ```
 
 `set` keeps the layout of the original text when it can. A text written on one line stays on one line. A text written over several lines keeps the same indentation. Objects or arrays that were on one line become several lines when you add to them.
@@ -300,14 +300,14 @@ struct Cfg {
 }
 
 let c = Cfg { host: "localhost", port: 8080, debug: false }
-print(@json.stringify(c))
+println(@json.stringify(c))
 // {"host":"localhost","port":8080,"debug":false}
 
 enum Mode { Fast, Slow }
-print(@json.stringify(Mode.Slow))   // "Slow"
+println(@json.stringify(Mode.Slow))   // "Slow"
 
 let m: map<string, int> = ["a": 1]
-print(@json.stringify(m))           // {"a":1}
+println(@json.stringify(m))           // {"a":1}
 ```
 
 Floats keep their decimal point: `@json.stringify(1.0)` gives `1.0`.
@@ -315,7 +315,7 @@ Floats keep their decimal point: `@json.stringify(1.0)` gives `1.0`.
 **`@json.pretty(value)`** works like `stringify`, but puts each item on its own line with indentation:
 
 ```typescript
-print(@json.pretty([[1, 2], [3]]))
+println(@json.pretty([[1, 2], [3]]))
 // [
 //   [
 //     1,
@@ -330,13 +330,13 @@ print(@json.pretty([[1, 2], [3]]))
 `pretty` takes a value. If you give it a text, it returns that text as a JSON string, with quotes and escapes. It does not reformat the JSON inside the text:
 
 ```typescript
-print(@json.pretty("{\"a\": 1}"))   // "{\"a\": 1}"
+println(@json.pretty("{\"a\": 1}"))   // "{\"a\": 1}"
 ```
 
 Values that have no JSON form are errors. These are `NaN`, infinity, and `void`:
 
 ```typescript
-print(@json.stringify(0.0 / 0.0))
+println(@json.stringify(0.0 / 0.0))
 // runtime error: @json.stringify: NaN has no JSON form (JSON has no NaN or infinity)
 ```
 
@@ -345,35 +345,35 @@ print(@json.stringify(0.0 / 0.0))
 Errors in `@json` are runtime errors, and you can catch them with `try`. A missing path is an error for `get`, and the message says where the search stopped:
 
 ```typescript
-print(@json.get("{\"a\": 1}", "b"))
+println(@json.get("{\"a\": 1}", "b"))
 // runtime error: @json.get: path not found: 'b' (the root object has no key 'b')
 ```
 
 Invalid JSON gives the line and column:
 
 ```typescript
-print(@json.get("{oops", "a"))
+println(@json.get("{oops", "a"))
 // runtime error: @json.get: invalid JSON: expected a string key (line 1, column 2)
 ```
 
 `len` only counts arrays and objects:
 
 ```typescript
-print(@json.len("5", ""))
+println(@json.len("5", ""))
 // runtime error: @json.len: '' is a number: len only measures arrays and objects
 ```
 
 `set` can only create the last step of a path:
 
 ```typescript
-print(@json.set("{\"a\": 1}", "b.c", 1))
+println(@json.set("{\"a\": 1}", "b.c", 1))
 // runtime error: @json.set: path not found: 'b' (set only creates the LAST step of a path; the object has no key 'b')
 ```
 
 Index out of range in `set`:
 
 ```typescript
-print(@json.set("[1, 2]", "5", 9))
+println(@json.set("[1, 2]", "5", 9))
 // runtime error: @json.set: path not found: '5' (index 5 is out of range: the root array has 2 item(s))
 ```
 

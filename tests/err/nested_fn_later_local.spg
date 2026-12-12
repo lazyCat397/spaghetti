@@ -3,4 +3,4 @@ fn bad() -> int {
     let later = 5
     return uses()
 }
-print(bad())
+println(bad())

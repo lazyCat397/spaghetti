@@ -1,1 +1,1 @@
-print(@file.read("this/does/not/exist.txt"))
+println(@file.read("this/does/not/exist.txt"))

@@ -11,7 +11,7 @@ It reads the source and turns it into a tree that represents the program's struc
 You can see the bytecode for a program with `--dump-bytecode`. For a program that prints one line, it is short:
 
 ```typescript
-print("Hello, Spaghetti!")
+println("Hello, Spaghetti!")
 ```
 
 Running it with the flag prints this, before the output:
@@ -44,7 +44,7 @@ let total = 0
 for (i in 0...30000000) {
     total += i % 7
 }
-print(total)
+println(total)
 ```
 
 Two runs of the same program give these times. The first uses the JIT, which is the default. The second uses `--no-jit`, which forces everything into the virtual machine:

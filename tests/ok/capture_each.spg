@@ -75,11 +75,11 @@ fn lookalike(n: int) -> int {
     }
     return total
 }
-print(counter())
-print(plain(3))
-print(param_y(7))
-print(shared())
-print(nested_lambdas())
-print(with_nested(5))
-print(shadow(5))
-print(lookalike(4))
+println(counter())
+println(plain(3))
+println(param_y(7))
+println(shared())
+println(nested_lambdas())
+println(with_nested(5))
+println(shadow(5))
+println(lookalike(4))

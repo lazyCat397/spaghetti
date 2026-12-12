@@ -6,9 +6,9 @@ fn divide(a: int, b: int) -> int {
 
 // try runs code that may fail; catch receives the message
 try {
-    print(divide(10, 2))
-    print(divide(1, 0))
-    print("this line never runs")
+    println(divide(10, 2))
+    println(divide(1, 0))
+    println("this line never runs")
 } catch (e) {
-    print("error:", e)
+    println("error:", e)
 }

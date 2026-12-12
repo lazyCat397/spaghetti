@@ -1,2 +1,2 @@
 enum Color { Vermelho, Verde }
-print(Color.nada())
+println(Color.nada())

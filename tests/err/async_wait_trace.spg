@@ -4,5 +4,5 @@ fn divide(n: int) -> task<int> {
 }
 
 let r = divide(0)
-print("before wait")
-print(r.wait())              // the trace starts from inside the task, and goes up through here
+println("before wait")
+println(r.wait())              // the trace starts from inside the task, and goes up through here

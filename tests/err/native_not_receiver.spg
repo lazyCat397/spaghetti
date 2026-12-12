@@ -1,2 +1,2 @@
 let xs = [1]
-print(xs.range(1, 2))
+println(xs.range(1, 2))

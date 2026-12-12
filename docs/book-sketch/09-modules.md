@@ -31,7 +31,7 @@ To use names from another file, list them in parentheses after `use`, followed b
 ```typescript
 use (add, version) from "mathlib.spg"
 
-print(add(2, 3), version)
+println(add(2, 3), version)
 ```
 
 The output is:
@@ -55,7 +55,7 @@ If you want every public name from a file, use `attach` with the file name:
 ```typescript
 attach "mathlib.spg"
 
-print(add(1, 1), version)
+println(add(1, 1), version)
 ```
 
 The output is:
@@ -75,7 +75,7 @@ Trying to use a private name is an error. In this program, `secret` exists in `m
 ```typescript
 use (add, secret) from "mathlib.spg"
 
-print(add(1, 2))
+println(add(1, 2))
 ```
 
 The program stops with this message:
@@ -92,7 +92,7 @@ A name can also be imported only once. If the same name comes in from two places
 use (add) from "mathlib.spg"
 use (add) from "reexport.spg"
 
-print(add(1, 1))
+println(add(1, 1))
 ```
 
 This stops with `'add' is imported more than once`, and it shows where the first import was. Keep each name in one import, and rename your own functions if they clash with a module's names.
@@ -104,7 +104,7 @@ A module can share names it received from somewhere else. The line `public (add)
 ```typescript
 use (add) from "reexport.spg"
 
-print(add(10, 5))
+println(add(10, 5))
 ```
 
 The output is:
@@ -147,7 +147,7 @@ In another file, you can read `geometry.made`, which is now public, and call `ge
 ```typescript
 use (hello) from "greetings.spg"
 
-print(hello("Ana"))
+println(hello("Ana"))
 ```
 
 The output is `Hello, Ana!`.
@@ -165,7 +165,7 @@ The message says the name exists but is not exported. The fix is to put `public`
 ```typescript
 attach "greetings.spg"
 
-print(hello("Bruno"))
+println(hello("Bruno"))
 ```
 
 The output is `Hello, Bruno!`.

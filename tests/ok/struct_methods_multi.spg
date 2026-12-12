@@ -1,12 +1,12 @@
 use (Vec, makeVec, hiddenTwice) from "../lib/sm_vec.spg"
 use (makeOther) from "../lib/sm_other.spg"
 let v = makeVec(3, 4)
-print(v.len2())
-print(v.add(Vec { x: 1, y: 1 }).len2())
+println(v.len2())
+println(v.add(Vec { x: 1, y: 1 }).len2())
 v.bump()
-print(v.len2())
-print(makeOther().len2())
-print(hiddenTwice(21))
+println(v.len2())
+println(makeOther().len2())
+println(hiddenTwice(21))
 // a struct (and method) declared in the entry file, same method name as the imported ones
 struct Vec2 {
     z: int
@@ -15,4 +15,4 @@ struct Vec2 {
         return me.z
     }
 }
-print(Vec2 { z: 9 }.len2())
+println(Vec2 { z: 9 }.len2())

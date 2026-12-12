@@ -1,2 +1,2 @@
 guard { throw "no" }
-print("x")
+println("x")

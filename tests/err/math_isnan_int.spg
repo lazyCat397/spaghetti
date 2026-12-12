@@ -1,1 +1,1 @@
-print(@math.isNaN(1))
+println(@math.isNaN(1))

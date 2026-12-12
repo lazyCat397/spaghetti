@@ -3,4 +3,4 @@ use (read) from "../lib/reexport_origin.spg"
 inc()
 inc()
 inc()
-print(read())
+println(read())

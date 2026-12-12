@@ -16,14 +16,14 @@ i16::methods.add(fn neg() -> i16 {
     return me
 })
 let a: i8 = 5
-print(a.lol())
+println(a.lol())
 let b: u8 = 100
-print(b.dobro())
+println(b.dobro())
 let u: u64 = 10
-print(u.mais(5))
+println(u.mais(5))
 let f: f32 = 3.0
-print(f.meio())
+println(f.meio())
 let s: i16 = 7
-print(s.neg())
-print(a.lol().lol())
-print(type(a))
+println(s.neg())
+println(a.lol().lol())
+println(type(a))

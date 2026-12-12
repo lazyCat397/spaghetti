@@ -1,1 +1,1 @@
-print(clock())
+println(clock())

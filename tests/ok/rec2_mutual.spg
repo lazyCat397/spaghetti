@@ -27,4 +27,4 @@ let root = Dir { name: "root", entries: [] }
 root.entries.push(Entry.File(10))
 let sub = Dir { name: "sub", entries: [Entry.File(5), Entry.File(7)] }
 root.entries.push(Entry.Folder(sub))
-print(total(Entry.Folder(root)))
+println(total(Entry.Folder(root)))

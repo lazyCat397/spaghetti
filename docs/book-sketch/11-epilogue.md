@@ -11,7 +11,7 @@ Every language has edges, and this chapter is a map of the ones we found while w
 let nxt = n.next
 
 if (nxt != none) {
-    print(nxt.value)
+    println(nxt.value)
 }
 ```
 
@@ -23,10 +23,10 @@ if (nxt != none) {
 
 ```typescript
 let flags: u8 = 0b1010_0000
-print(flags & 0xF0)   // 160
-print(~flags)         // 95
-print(flags >> 4)     // 10
-print(flags << 1)     // 64: the bit that falls off the top is dropped
+println(flags & 0xF0)   // 160
+println(~flags)         // 95
+println(flags >> 4)     // 10
+println(flags << 1)     // 64: the bit that falls off the top is dropped
 ```
 
 ## Partly fixed

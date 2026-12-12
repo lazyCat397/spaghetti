@@ -1,2 +1,2 @@
 let s = 1;
-for (i in 0...5 step s) { print(i) }
+for (i in 0...5 step s) { println(i) }

@@ -2,10 +2,10 @@
 attach #ui
 
 let win = ui.window("aa", 20, 20)
-print(win.antialias)
+println(win.antialias)
 win.antialias = Antialias.MSAA(4)
-print(win.antialias)
+println(win.antialias)
 win.antialias = Antialias.SSAA(2)
-print(win.antialias)
+println(win.antialias)
 win.antialias = Antialias.FXAA
-print(win.antialias)
+println(win.antialias)

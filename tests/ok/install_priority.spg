@@ -2,4 +2,4 @@ use (helper) from "../lib/in_b.spg"
 attach "../lib/in_a.spg"
 attach "../lib/in_b.spg"
 fn onlyA() -> int { return 77 }
-print(helper(), onlyA(), onlyB())
+println(helper(), onlyA(), onlyB())

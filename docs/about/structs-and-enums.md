@@ -17,7 +17,7 @@ Create one with a struct literal. Every field must be given, and each value must
 
 ```typescript
 let p = Point { x: 3, y: 4 }
-print(p.x)   // 3
+println(p.x)   // 3
 ```
 
 Read and write fields with a dot:
@@ -25,7 +25,7 @@ Read and write fields with a dot:
 ```typescript
 p.x = 10
 p.y += 1
-print(p.x, p.y)   // 10 5
+println(p.x, p.y)   // 10 5
 ```
 
 Structs can hold other structs, and you can chain dots as deep as you need:
@@ -42,7 +42,7 @@ let b = Box {
 }
 
 b.point.x = 50
-print(b.point.x)   // 50
+println(b.point.x)   // 50
 ```
 
 A field can also be optional. Use `none` for a missing link, which is how you build a linked list:
@@ -62,7 +62,7 @@ let n = Node { value: 1, next: none }
 
 ```typescript
 let { x, y } = Point { x: 3, y: 4 }
-print(x * y)            // 12
+println(x * y)            // 12
 ```
 
 ### Structs are shared, not copied
@@ -75,11 +75,11 @@ fn move(q: Point) -> void {
 }
 
 move(p)
-print(p.x)   // 110, the function changed the same struct
+println(p.x)   // 110, the function changed the same struct
 
 let copy = p
 copy.y = 0
-print(p.y)   // 0, `copy` is the same struct as `p`
+println(p.y)   // 0, `copy` is the same struct as `p`
 ```
 
 If you need an independent struct, use `.copy()`:
@@ -96,8 +96,8 @@ let other = p.copy()
 let a = Point { x: 1, y: 2 }
 let b = Point { x: 1, y: 2 }
 
-print(a == b)                       // true
-print(a == Point { x: 9, y: 2 })    // false
+println(a == b)                       // true
+println(a == Point { x: 9, y: 2 })    // false
 ```
 
 ### Printing a struct
@@ -105,7 +105,7 @@ print(a == Point { x: 9, y: 2 })    // false
 `print` shows the struct name and its fields:
 
 ```typescript
-print(p)   // Point { x: 110, y: 0 }
+println(p)   // Point { x: 110, y: 0 }
 ```
 
 ## Visibility across files
@@ -130,9 +130,9 @@ public struct Person {
 use (Person) from "./models.spg"
 
 let john = Person { name: "John" }
-print(john.name)       // public: fine
-print(john.greet())    // public: fine
-print(john.age)        // error: 'age' is a field of Person declared in another file, and it is not public
+println(john.name)       // public: fine
+println(john.greet())    // public: fine
+println(john.age)        // error: 'age' is a field of Person declared in another file, and it is not public
 ```
 
 ### Creating a struct from another file
@@ -158,7 +158,7 @@ public fn Token.new(kind: string) -> Token {
 use (Token) from "./models.spg"
 
 let t = Token.new("admin")
-print(t.kind)   // admin
+println(t.kind)   // admin
 ```
 
 The function is the path for logic: a value that is checked, generated or computed from its arguments. Defaults cover the rest.
@@ -174,7 +174,7 @@ struct Config {
 }
 
 let c = Config { title: "game" }
-print(c.width)   // 800
+println(c.width)   // 800
 ```
 
 A default must fit its field's type. In a generic struct, the literal must fit the type the struct is used with, and a default written as `T` cannot be a literal of one specific type: `value: T = 0` is an error for `Box<float>`, because `0` is an `int`.
@@ -194,8 +194,8 @@ struct Counter {
 }
 
 let c = Counter { count: 0 }
-print(c.tick())   // 1
-print(c.tick())   // 2
+println(c.tick())   // 1
+println(c.tick())   // 2
 ```
 
 Inside a method, `me` is the struct the method was called on. You do not write `me` in the parameter list. It is always there, and it always comes first.
@@ -218,8 +218,8 @@ struct Counter {
 
 let c = Counter { count: 0 }
 c.addMany(5)
-print(c.count)           // 5
-print(c.reset().count)   // 0
+println(c.count)           // 5
+println(c.reset().count)   // 0
 ```
 
 Methods can build new structs of their own type:
@@ -239,8 +239,8 @@ struct Rect {
 }
 
 let r = Rect { w: 2, h: 3 }
-print(r.area())            // 6
-print(r.scaled(2).area())  // 24
+println(r.area())            // 6
+println(r.scaled(2).area())  // 24
 ```
 
 Inside the struct body, fields are read as `me.field`. A bare name like `w` does not refer to the field.
@@ -250,8 +250,8 @@ Inside the struct body, fields are read as `me.field`. A bare name like `w` does
 A field is read without parentheses. A method needs parentheses:
 
 ```typescript
-print(r.w)        // field: 2
-print(r.area())   // method: 6
+println(r.w)        // field: 2
+println(r.area())   // method: 6
 ```
 
 Calling a field or reading a method without calling it are both errors:
@@ -284,10 +284,10 @@ let a = Age { years: 5 }
 try {
     a.years = -1
 } catch (e) {
-    print("refused: ${e}")
+    println("refused: ${e}")
 }
 
-print(a.years)   // 5
+println(a.years)   // 5
 ```
 
 Inside a guard, `me` is the whole struct, with all its fields. To name one field, put an alias in the header. The alias stands for that field, and it can be written to, so a guard can correct a value as well as refuse it:
@@ -305,7 +305,7 @@ struct Score {
 
 let s = Score { points: 0 }
 s.points = 250
-print(s.points)   // 100
+println(s.points)   // 100
 ```
 
 Several fields can have aliases in the same header: `guard (me.value as v, me.extra as e)`. Reading is free inside a guard. Keep the rules short, because a guard runs on every write.
@@ -339,7 +339,7 @@ fn Point.origin() -> Point {
 }
 
 let o = Point.origin()
-print(o)   // Point { x: 0, y: 0 }
+println(o)   // Point { x: 0, y: 0 }
 ```
 
 The same works for enums. Associated functions are the closest thing Spaghetti has to static methods:
@@ -351,7 +351,7 @@ fn Light.first() -> Light {
     return Light.Red
 }
 
-print(Light.first())   // Red
+println(Light.first())   // Red
 ```
 
 ## Namespaces
@@ -376,10 +376,10 @@ public namespace som {
     }
 }
 
-print(som.add(1, 2))             // 3
-print(som.double(5))             // 10
-print(som.count())               // 2
-print(som.calls)                 // reading a static from outside is fine
+println(som.add(1, 2))             // 3
+println(som.double(5))             // 10
+println(som.count())               // 2
+println(som.calls)                 // reading a static from outside is fine
 ```
 
 Statics can be read from outside the namespace but not written: `som.calls = 0` is a compile error. Only the namespace's own functions change them. A `const` static works the same way, and cannot change even inside.
@@ -418,7 +418,7 @@ Unknown field:
 
 ```typescript
 let p = P { x: 1 }
-print(p.z)
+println(p.z)
 // struct 'P' has no field 'z'
 ```
 
@@ -462,8 +462,8 @@ struct Box<T: Numeric> {
 let a: Box<int> = Box { value: 3 }
 let b: Box<float> = Box { value: 2.5 }
 
-print(a.get())   // 3
-print(b.get())   // 2.5
+println(a.get())   // 3
+println(b.get())   // 2.5
 ```
 
 `Box<int>` and `Box<float>` are different types. A method can have its own type parameters, and an enum cannot have them yet. A struct that keeps creating bigger types for itself, such as wrapping its own value in an array on every call, stops with an error after a few levels.
@@ -476,34 +476,34 @@ An enum lists the options a value can take. Each option is called a variant:
 enum Color { Red, Green, Blue }
 
 let c = Color.Green
-print(c)   // Green
+println(c)   // Green
 ```
 
 Use the enum name, a dot, and the variant. Enums compare with `==` and `!=`, and only with the same enum:
 
 ```typescript
-print(c == Color.Green)   // true
-print(c != Color.Red)     // true
+println(c == Color.Green)   // true
+println(c != Color.Red)     // true
 ```
 
 Printing an enum shows the variant name, also inside arrays and structs:
 
 ```typescript
 let arr = [Color.Red, Color.Blue]
-print(arr)   // [Red, Blue]
+println(arr)   // [Red, Blue]
 
 struct Light {
     state: Color
 }
 
 let l = Light { state: Color.Blue }
-print(l)     // Light { state: Blue }
+println(l)     // Light { state: Blue }
 ```
 
 Enums are their own type. They are not `int`, and you cannot use them as numbers:
 
 ```typescript
-print(Color.Red < Color.Green)   // error: operator Lt not supported for Color and Color
+println(Color.Red < Color.Green)   // error: operator Lt not supported for Color and Color
 let n: int = Color.Red           // error: declared type is int but value is Color
 ```
 
@@ -526,7 +526,7 @@ fn label(c: Color) -> string {
     }
 }
 
-print(label(Color.Green))   // go
+println(label(Color.Green))   // go
 ```
 
 If you leave a variant out, add an `else` branch. Without it, the compiler asks for every variant.
@@ -539,7 +539,7 @@ If you leave a variant out, add an `else` branch. Without it, the compiler asks 
 enum Color { Red, Green, Blue }
 
 for (each in Color) {
-    print(each)
+    println(each)
 }
 // Red
 // Green
@@ -553,9 +553,9 @@ A variant can carry a value. Write `= value` after its name:
 ```typescript
 enum Level { Low, Mid = 10, High }
 
-print(Level.Low.value)    // 0
-print(Level.Mid.value)    // 10
-print(Level.High.value)   // 11
+println(Level.Low.value)    // 0
+println(Level.Mid.value)    // 10
+println(Level.High.value)   // 11
 ```
 
 Without `=`, a variant takes the previous value plus one. The first one starts at `0`. So `Low` is `0`, `Mid` is `10`, and `High` is `11`.
@@ -564,10 +564,10 @@ Values can be `int`, `float`, `string` or `bool`. All variants of the same enum 
 
 ```typescript
 enum Status { Ok = "ok", Failed = "failed" }
-print(Status.Failed.value)   // failed
+println(Status.Failed.value)   // failed
 
 enum Ratio { Half = 0.5, Full = 1.0 }
-print(Ratio.Half.value + Ratio.Full.value)   // 1.5
+println(Ratio.Half.value + Ratio.Full.value)   // 1.5
 ```
 
 Read the value with `.value`. It has the type of the enum's values, so `Ratio.Half.value` is a `float`. You can also loop and read the value:
@@ -581,7 +581,7 @@ for (lv in Level) {
     total += lv.value
 }
 
-print(total)   // 10
+println(total)   // 10
 ```
 
 Comparing two enums compares the variant, not the value:
@@ -589,8 +589,8 @@ Comparing two enums compares the variant, not the value:
 ```typescript
 enum Ns { one = 1, two = 2, three = 2 }
 
-print(Ns.two == Ns.three)               // false, different variants
-print(Ns.two.value == Ns.three.value)   // true, same value
+println(Ns.two == Ns.three)               // false, different variants
+println(Ns.two.value == Ns.three.value)   // true, same value
 ```
 
 ### Variants with fields
@@ -618,9 +618,9 @@ fn area(s: Shape) -> float {
     }
 }
 
-print(area(Shape.Circle(2.0)))   // 12.0
-print(Shape.Rect(1.0, 2.0))      // Rect(1.0, 2.0)
-print(Shape.Dot)                 // Dot
+println(area(Shape.Circle(2.0)))   // 12.0
+println(Shape.Rect(1.0, 2.0))      // Rect(1.0, 2.0)
+println(Shape.Dot)                 // Dot
 ```
 
 - A variant without fields is written without parentheses: `Shape.Dot`.
@@ -653,7 +653,7 @@ fn count(t: Tree) -> int {
     }
 }
 
-print(count(Tree.Node(Tree.Leaf, Tree.Node(Tree.Leaf, Tree.Leaf))))   // 3
+println(count(Tree.Node(Tree.Leaf, Tree.Node(Tree.Leaf, Tree.Leaf))))   // 3
 ```
 
 A struct with an optional link:
@@ -665,7 +665,7 @@ struct Item {
 }
 
 let i = Item { value: 1, next: Item { value: 2, next: none } }
-print(i.value)   // 1
+println(i.value)   // 1
 ```
 
 Two types that refer to each other, through an array and a variant:
@@ -713,8 +713,8 @@ struct Node {
 
 let n = Node { value: 1, items: [] }
 n.items.push(n)
-print(n)      // Node { value: 1, items: [...] }
-print(n == n) // true
+println(n)      // Node { value: 1, items: [...] }
+println(n == n) // true
 ```
 
 The `...` marks the place where the value repeats. Printing, comparing, and copying a cycle all finish. The memory of a cycle is not freed, see [Limits](#limits).
@@ -761,7 +761,7 @@ Enums have no methods, but they can have associated functions. Calling a method 
 
 ```typescript
 let c = Color.Red
-print(c.len())
+println(c.len())
 // type Color has no methods (cannot call '.len()' on it)
 ```
 

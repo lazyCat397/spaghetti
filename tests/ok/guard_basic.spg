@@ -16,34 +16,34 @@ struct Student {
 }
 
 let a = Student { name: "Ana", grade: 7.5 };
-print(a.grade);
+println(a.grade);
 a.grade = 9.5;
-print(a.grade);
+println(a.grade);
 
 try {
     a.grade = 11.0;
 } catch (e) {
-    print("refused: ${e}");
+    println("refused: ${e}");
 }
-print("after refusal: ${a.grade}");
+println("after refusal: ${a.grade}");
 
 a.grade += 0.5;
-print("compound: ${a.grade}");
+println("compound: ${a.grade}");
 
 let b = Student { name: "", grade: 5.0 };
 try {
     b.grade = 9.5;
 } catch (e) {
-    print("global refused: ${e}");
+    println("global refused: ${e}");
 }
-print("b unchanged: ${b.grade}");
+println("b unchanged: ${b.grade}");
 
 try {
     let c = Student { name: "", grade: 12.0 };
 } catch (e) {
-    print("literal refused: ${e}");
+    println("literal refused: ${e}");
 }
 
 let classes = [Student { name: "Bia", grade: 6.0 }];
 classes[0].grade = 8.0;
-print("array elem: ${classes[0].grade}");
+println("array elem: ${classes[0].grade}");

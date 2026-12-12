@@ -6,12 +6,12 @@ red.x = red.x + 5.0
 red.x += 1.5
 red.color = ui.rgb(0, 255, 0)
 red.visible = false
-print(red.x)
-print(red.visible)
-print(win.width)
-print(win.background)
+println(red.x)
+println(red.visible)
+println(win.width)
+println(win.background)
 red.visible = true
-print(win.nextFrame())
+println(win.nextFrame())
 red.kill()
 red.kill()
-print("killed")
+println("killed")

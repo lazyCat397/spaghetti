@@ -14,7 +14,7 @@ fn sum(list: array<int>) -> int {
 let math: float = 2.0
 let transform: string = "t"
 let s: str = str { x: 5 }
-print(time(s.x))
-print(sum([1, 2, 3]))
-print(@math.sqrt(math * 8.0))
-print(@str.toUpper(transform))
+println(time(s.x))
+println(sum([1, 2, 3]))
+println(@math.sqrt(math * 8.0))
+println(@str.toUpper(transform))

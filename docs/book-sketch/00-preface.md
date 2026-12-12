@@ -39,7 +39,7 @@ fn computeScore(points: int) -> int {
 
 let playerCount = 2
 let state = PlayerState { lives: MAX_LIVES }
-print(computeScore(playerCount), state.lives)
+println(computeScore(playerCount), state.lives)
 ```
 
 Its output:

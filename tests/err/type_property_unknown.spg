@@ -1,1 +1,1 @@
-print(int::huge)
+println(int::huge)

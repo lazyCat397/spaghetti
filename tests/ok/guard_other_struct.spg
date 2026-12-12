@@ -26,4 +26,4 @@ struct Pump {
 
 let p = Pump { flow: 1 };
 p.flow = 60;
-print(p.flow)
+println(p.flow)

@@ -3,9 +3,9 @@ use (second) from "../lib/en_other.spg"
 
 let c = Color.Red
 for (i in 0..4) {
-    print(i, c)
+    println(i, c)
     c = next(c)
 }
-print(next(Color.Blue) == Color.Red)
-for (x in Color) { print(x) }
-print(@into.string(second()))
+println(next(Color.Blue) == Color.Red)
+for (x in Color) { println(x) }
+println(@into.string(second()))

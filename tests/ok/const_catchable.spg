@@ -1,8 +1,8 @@
 const c = [1]
 try {
     c.push(2)
-    print("no error")
+    println("no error")
 } catch (e) {
-    print("caught: " + e)
+    println("caught: " + e)
 }
-print(len(c))
+println(len(c))

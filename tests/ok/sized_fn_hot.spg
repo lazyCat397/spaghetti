@@ -8,4 +8,4 @@ while (k < 3000) {
     acc = bump(acc);
     k = k + 1;
 }
-print(acc);
+println(acc);

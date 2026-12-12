@@ -8,11 +8,11 @@ struct Bag {
 }
 
 let i = Item { value: 1, next: Item { value: 2, next: none } }
-print(i.value)
+println(i.value)
 if (i.next == none) {
-    print("no next")
+    println("no next")
 } else {
-    print("has next")
+    println("has next")
 }
 let b = Bag { items: [] }
-print(len(b.items))
+println(len(b.items))

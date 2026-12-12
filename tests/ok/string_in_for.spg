@@ -5,13 +5,13 @@ const real = "Abcde"
 if (!(fake == real)) {
     for (l in fake) {
         if (!(l in string::lower) or !(l in string::upper)) {
-            print(l, @char.code(l))
+            println(l, @char.code(l))
         }
     }
 }
-print("" in "abc")
-print("bc" in "abcd")
-print("xy" in "abcd")
-print(string::empty == "")
-print("3" in string::digits)
-print(string::lower.len())
+println("" in "abc")
+println("bc" in "abcd")
+println("xy" in "abcd")
+println(string::empty == "")
+println("3" in string::digits)
+println(string::lower.len())

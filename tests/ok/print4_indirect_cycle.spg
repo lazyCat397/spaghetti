@@ -9,5 +9,5 @@ struct B {
 let a1 = A { tag: 1, kids: [] }
 let b1 = B { tag: 2, kids: [a1] }
 a1.kids.push(b1)
-print(a1)
-print(b1)
+println(a1)
+println(b1)

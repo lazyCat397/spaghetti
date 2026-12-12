@@ -11,7 +11,7 @@ fn double(x: int) -> int {
     return x * 2
 }
 
-print(double(4))   // 8
+println(double(4))   // 8
 ```
 
 Every parameter needs a type. The return type comes after `->`. Use `-> void` when the function returns nothing.
@@ -25,9 +25,9 @@ fn greet(name: string, greeting: string = "Hello") -> string {
     return "${greeting}, ${name}!"
 }
 
-print(greet("Ana"))                         // Hello, Ana!
-print(greet("Ana", greeting: "Hi"))         // Hi, Ana!
-print(greet(greeting: "Hi", name: "Bruno")) // Hi, Bruno!
+println(greet("Ana"))                         // Hello, Ana!
+println(greet("Ana", greeting: "Hi"))         // Hi, Ana!
+println(greet(greeting: "Hi", name: "Bruno")) // Hi, Bruno!
 ```
 
 A named argument is written as `name: value`, and it can come in any order. Positional arguments come first: `greet("Ana", greeting: "Hi")` is valid, but `greet(name: "Ana", "Hi")` is an error.
@@ -79,9 +79,9 @@ fn double(x: int) -> int {
 }
 
 let f: fn(int) -> int = double
-print(f(4))              // 8
+println(f(4))              // 8
 
-print(apply(double, 10)) // 20
+println(apply(double, 10)) // 20
 ```
 
 Writing the name with parentheses calls the function. Writing it without them gives you the function itself.
@@ -95,7 +95,7 @@ let add = fn(x: int, y: int) -> int {
     return x + y
 }
 
-print(add(2, 3))   // 5
+println(add(2, 3))   // 5
 ```
 
 It works like any other function. It takes typed parameters, and it returns what its `return` says.
@@ -103,7 +103,7 @@ It works like any other function. It takes typed parameters, and it returns what
 A lambda passed directly as an argument:
 
 ```typescript
-print(apply(fn(n: int) -> int { return n - 1 }, 10))   // 9
+println(apply(fn(n: int) -> int { return n - 1 }, 10))   // 9
 ```
 
 A lambda that returns another lambda:
@@ -115,7 +115,7 @@ fn makeAdder(n: int) -> fn(int) -> int {
     }
 }
 
-print(makeAdder(2)(3))   // 5
+println(makeAdder(2)(3))   // 5
 ```
 
 `makeAdder(2)(3)` calls `makeAdder` with `2`, then calls the result with `3`.
@@ -126,20 +126,20 @@ When a variable holds a function, call it with parentheses like any function:
 
 ```typescript
 let f: fn(int) -> int = double
-print(f(4))   // 8
+println(f(4))   // 8
 ```
 
 You can also call a function right where it is written. This is an *immediately invoked* lambda:
 
 ```typescript
-print(fn() -> int { return 7 }())   // 7
+println(fn() -> int { return 7 }())   // 7
 ```
 
 At the start of a line, the same form is an expression and not a declaration:
 
 ```typescript
 fn() {
-    print("runs now")
+    println("runs now")
 }()
 ```
 
@@ -159,8 +159,8 @@ fn main() -> void {
 
     total = 99
 
-    print(show())   // 99, the lambda sees the same variable
-    print(total)    // 99
+    println(show())   // 99, the lambda sees the same variable
+    println(total)    // 99
 }
 
 main()
@@ -179,8 +179,8 @@ fn makeCounter() -> fn() -> int {
 }
 
 let next = makeCounter()
-print(next())   // 1
-print(next())   // 2
+println(next())   // 1
+println(next())   // 2
 ```
 
 Nested lambdas share the variable too. A lambda inside a lambda reaches the variable of the function that originally owns it:
@@ -193,7 +193,7 @@ fn outer() -> void {
         return fn() -> int { return a + 100 }
     }
 
-    print(mid()())   // 101
+    println(mid()())   // 101
 }
 
 outer()
@@ -210,7 +210,7 @@ let f = fn() -> int {
     return count
 }
 
-print(f())   // 1
+println(f())   // 1
 ```
 
 ### Globals are not copied
@@ -225,7 +225,7 @@ let g = fn() -> int {
 }
 
 total = 99
-print(g())   // 99
+println(g())   // 99
 ```
 
 Because of this, a lambda *can* change a global:
@@ -239,7 +239,7 @@ let bump = fn() -> void {
 
 bump()
 bump()
-print(counter)   // 2
+println(counter)   // 2
 ```
 
 Summary of the rule: **locals are copied, globals are shared.** If you want a value to stay fixed, make sure it lives in a local. If you want to change it from a lambda, make it a global.
@@ -250,7 +250,7 @@ Calling something that is not a function:
 
 ```typescript
 let x = 5
-print(x(1))
+println(x(1))
 // only functions can be called, and this value is not a function
 ```
 
@@ -258,7 +258,7 @@ Wrong argument type:
 
 ```typescript
 let f = fn(x: int) -> int { return x }
-print(f("a"))
+println(f("a"))
 // argument #1 expects int, got string
 ```
 
@@ -266,7 +266,7 @@ Wrong number of arguments:
 
 ```typescript
 let f = fn(x: int) -> int { return x }
-print(f(1, 2))
+println(f(1, 2))
 // expects 1 argument(s), got 2
 ```
 
@@ -295,7 +295,7 @@ let g: fn(int) -> int = f
 
 ```typescript
 let f = fn(x: int) -> int { return x }
-print(f)   // <function>
+println(f)   // <function>
 ```
 
 ## Methods on value types
@@ -310,9 +310,9 @@ int::methods.add(fn double() -> int {
     return me * 2
 })
 
-print("hello".shout())   // hello!
-print(21.double())       // 42
-print("spg".shout().shout())   // spg!!
+println("hello".shout())   // hello!
+println(21.double())       // 42
+println("spg".shout().shout())   // spg!!
 ```
 
 The call is only added at the top level of a file: inside a function or a block it is a compile error, so the list of methods is known before the program runs. Other parameters go after the function name as usual:
@@ -323,7 +323,7 @@ string::methods.add(fn repeated(times: int) -> string {
 })
 ```
 
-`int::methods` lists the names of the methods of the type, as an array of strings: the built-in ones first, in alphabetical order, then the ones you added, in the order you added them. It is a snapshot, so reading it again later gives the same list. `print(int::methods)` shows it.
+`int::methods` lists the names of the methods of the type, as an array of strings: the built-in ones first, in alphabetical order, then the ones you added, in the order you added them. It is a snapshot, so reading it again later gives the same list. `println(int::methods)` shows it.
 
 A method is visible to the files that attach its module only when it is declared with `public` in front of the statement: `public string::methods.add(fn ...)`. A method without `public` can be called only from its own file. Two modules may each keep a private method with the same name.
 
@@ -342,7 +342,7 @@ fn dobro<T: int | float>(n: T) -> T {
     return n + n
 }
 
-print(dobro(3), dobro(2.5))   // 6 5.0
+println(dobro(3), dobro(2.5))   // 6 5.0
 ```
 
 `T` is decided by the arguments. Each type used gets its own copy of the function, checked for that type, so `dobro(3)` runs with `int` and `dobro(2.5)` with `float`. Nothing is converted behind your back: the body sees exactly the types the call gave it.
@@ -356,10 +356,10 @@ fn add<T: Numeric>(n: T) -> T {
     return n + T.from(1)
 }
 
-print(add(3.4), add(5), add(-3.2))   // 4.4 6 -2.2
+println(add(3.4), add(5), add(-3.2))   // 4.4 6 -2.2
 
 let u: u8 = 7
-print(add(u))                          // 8
+println(add(u))                          // 8
 ```
 
 Inside a generic, `T.from(1)` turns a literal into the type `T` exactly. An integer literal becomes a `float` only when the `float` holds it exactly (up to 2^53, and up to 2^24 for `f32`). `T.from(1.5)` for an `int` `T` is an error. `T.from` takes literals only: to convert a variable, use `@into`.
@@ -375,7 +375,7 @@ fn soma2<T>(a: T, b: T) -> T {
     return a + b
 }
 
-print(soma2(1, 2), soma2("a", "b"))   // 3 ab
+println(soma2(1, 2), soma2("a", "b"))   // 3 ab
 ```
 
 A generic with no bound is checked only where it is called. A generic whose parameters all have a bound is also checked for every type the bound allows, so an error in its body shows up even without a call.
@@ -392,7 +392,7 @@ fn primeiro<T>(xs: array<T>) -> T? {
     return xs[0]
 }
 
-print(primeiro([1, 2, 3]))   // 1
+println(primeiro([1, 2, 3]))   // 1
 ```
 
 ### What is not in generics yet
@@ -411,9 +411,9 @@ fn double(x: int) -> int {
     return x * 2
 }
 
-print(double == double)            // error E0212: functions cannot be compared with == or !=
+println(double == double)            // error E0212: functions cannot be compared with == or !=
 let fs = [double]
-print(fs == fs)                    // error E0212: a value of type array<fn(int) -> int> holds a function
+println(fs == fs)                    // error E0212: a value of type array<fn(int) -> int> holds a function
 ```
 
 Compare what a function returns, or keep a name or an id to tell functions apart. To test whether an optional function has a value, compare it with `none`: `f != none` is allowed, because it compares presence and not the function inside.

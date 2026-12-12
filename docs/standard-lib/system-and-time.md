@@ -13,7 +13,7 @@ This page covers two namespaces:
 
 ```typescript
 // greet.spg
-print(@sys.args())
+println(@sys.args())
 
 // spg greet.spg -- one "two words" --flag
 // [one, two words, --flag]
@@ -33,8 +33,8 @@ Without `--`, an extra word after the file name is an error for `spg`, not a pro
 **`@sys.env(name, fallback)`** returns the value of an environment variable. If the variable does not exist, or its value is not valid text, it returns `fallback`:
 
 ```typescript
-print(@sys.env("HOME_NOT_SET_HERE", "fallback"))   // fallback
-print(@sys.env("PATH", "none") != "none")          // true
+println(@sys.env("HOME_NOT_SET_HERE", "fallback"))   // fallback
+println(@sys.env("PATH", "none") != "none")          // true
 ```
 
 ### Standard input
@@ -43,7 +43,7 @@ print(@sys.env("PATH", "none") != "none")          // true
 
 ```typescript
 let name = @sys.readLine()
-print("hello " + name)
+println("hello " + name)
 ```
 
 ```
@@ -57,7 +57,7 @@ print("hello " + name)
 let first = @sys.readLine()
 let rest = @sys.readAll()
 
-print(first, rest == "")
+println(first, rest == "")
 ```
 
 To ask a question and wait for an answer, use the global `readLine(prompt)` instead. It writes the prompt without a line break first.
@@ -68,9 +68,9 @@ When there is no input, `readLine` is an error, and you can catch it:
 
 ```typescript
 try {
-    print(@sys.readLine())
+    println(@sys.readLine())
 } catch (e) {
-    print("caught: " + e)
+    println("caught: " + e)
 }
 // caught: @sys.readLine: end of input (nothing left on stdin)
 ```
@@ -80,13 +80,13 @@ try {
 **`@sys.platform()`** returns the name of the operating system, such as `"linux"`, `"windows"` or `"macos"`:
 
 ```typescript
-print(@sys.platform())   // linux
+println(@sys.platform())   // linux
 ```
 
 **`@sys.cwd()`** returns the folder the program runs in:
 
 ```typescript
-print(@sys.cwd() != "")   // true
+println(@sys.cwd() != "")   // true
 ```
 
 ### Ending the program
@@ -94,9 +94,9 @@ print(@sys.cwd() != "")   // true
 **`@sys.exit(code)`** ends the program right away with that exit code. Anything printed before it is shown:
 
 ```typescript
-print("before")
+println("before")
 @sys.exit(3)
-print("after")   // never runs
+println("after")   // never runs
 
 // before
 // exit code: 3
@@ -108,7 +108,7 @@ print("after")   // never runs
 try {
     @sys.exit(4)
 } catch (e) {
-    print("never")
+    println("never")
 }
 
 // exit code: 4
@@ -123,13 +123,13 @@ Exit codes are passed to the operating system, which keeps only the last 8 bits.
 **`@time.now()`** returns the current date and time in UTC, as text in ISO-8601 format:
 
 ```typescript
-print(@time.now())   // 2026-10-11T21:36:44Z
+println(@time.now())   // 2026-10-11T21:36:44Z
 ```
 
 **`@time.unix()`** returns the number of milliseconds since 1970-01-01 (the Unix epoch), as an `int`. This is the same unit as `@file.modified`.
 
 ```typescript
-print(@time.unix() > 1700000000000)   // true
+println(@time.unix() > 1700000000000)   // true
 ```
 
 ### Measuring time
@@ -137,7 +137,7 @@ print(@time.unix() > 1700000000000)   // true
 **`@time.elapsed()`** returns the time since the program started, as text. It uses units from the largest to the smallest, and it shows at most two of them:
 
 ```typescript
-print(@time.elapsed())   // 50ms 608µs
+println(@time.elapsed())   // 50ms 608µs
 ```
 
 The units are `h`, `m`, `s`, `ms`, `µs` and `ns`. It shows the largest unit that fits, plus the next one only if it is not zero:
@@ -155,7 +155,7 @@ let start = @time.unix()
 // work here
 
 let took = @time.unix() - start
-print("took " + @into.string(took) + " ms")
+println("took " + @into.string(took) + " ms")
 ```
 
 ### Pausing
@@ -163,9 +163,9 @@ print("took " + @into.string(took) + " ms")
 **`@time.sleep(ms)`** pauses the program for `ms` milliseconds. It takes an `int`, and `0` is allowed. A negative value is a runtime error:
 
 ```typescript
-print(@time.elapsed())
+println(@time.elapsed())
 @time.sleep(1100)
-print(@time.elapsed())   // about 1s 100ms more than before
+println(@time.elapsed())   // about 1s 100ms more than before
 ```
 
 The program stops completely during the pause. Nothing else runs.
@@ -182,7 +182,7 @@ Negative sleep:
 Mixing types:
 
 ```typescript
-print(@time.unix() + "x")
+println(@time.unix() + "x")
 // operator Add not supported for int and string
 ```
 

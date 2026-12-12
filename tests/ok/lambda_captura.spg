@@ -6,7 +6,7 @@ fn outer(a: int) -> fn() -> fn() -> int {
         }
     }
 }
-print(outer(2)()())
+println(outer(2)()())
 fn f() -> int {
     let total = 10
     let g = fn() -> int {
@@ -15,4 +15,4 @@ fn f() -> int {
     total = 99
     return g()
 }
-print(f())
+println(f())

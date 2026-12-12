@@ -4,4 +4,4 @@ struct Node {
 }
 let n = Node { value: 1, items: [] }
 n.items.push(n)
-print(n == n, n != n)
+println(n == n, n != n)

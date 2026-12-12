@@ -7,7 +7,7 @@ This chapter runs your first program, declares a few variables, and reads your f
 Create a file named `hello.spg` with one line:
 
 ```typescript
-print("Hello, Spaghetti!")
+println("Hello, Spaghetti!")
 ```
 
 Run it from a terminal, in the folder where the file is:
@@ -34,7 +34,7 @@ A `let` names a value that can change. A `const` names a value that cannot. Copy
 let score = 10
 const name: string = "Spaghetti"
 score += 5
-print(name, score)
+println(name, score)
 ```
 
 The output is:

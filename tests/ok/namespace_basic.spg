@@ -12,10 +12,10 @@ public namespace som {
    }
 }
 
-print(som.add(1, 2));
-print(som.add(3, 4));
-print(som.count());
-print(som.calls);
+println(som.add(1, 2));
+println(som.add(3, 4));
+println(som.count());
+println(som.calls);
 
 // a sibling function is called by its bare name inside the namespace
 public namespace pair {
@@ -26,4 +26,4 @@ public namespace pair {
       return twice(twice(a));
    }
 }
-print(pair.quad(3));
+println(pair.quad(3));

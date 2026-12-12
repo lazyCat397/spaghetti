@@ -5,7 +5,7 @@
 ```typescript
 attach #regex
 
-print(regex.matches(text: "order 42 shipped", pattern: "\\d+"))   // true
+println(regex.matches(text: "order 42 shipped", pattern: "\\d+"))   // true
 ```
 
 Every function takes the text first and the pattern second. The patterns use the syntax of the Rust `regex` crate, described in the notes below.
@@ -26,8 +26,8 @@ Every function takes the text first and the pattern second. The patterns use the
 ```typescript
 attach #regex
 
-print(regex.matches(text: "ana 42", pattern: "\\d+"))     // true: 42 is inside the text
-print(regex.matches(text: "ana 42", pattern: "^\\d+$"))   // false: the text is not only digits
+println(regex.matches(text: "ana 42", pattern: "\\d+"))     // true: 42 is inside the text
+println(regex.matches(text: "ana 42", pattern: "^\\d+$"))   // false: the text is not only digits
 ```
 
 **`regex.findAll`** gives back the text of each match, in order. It returns the whole match, not the parts inside parentheses:
@@ -35,7 +35,7 @@ print(regex.matches(text: "ana 42", pattern: "^\\d+$"))   // false: the text is 
 ```typescript
 attach #regex
 
-print(regex.findAll(text: "a1 b22 c333", pattern: "[a-z](\\d+)"))   // [a1, b22, c333]
+println(regex.findAll(text: "a1 b22 c333", pattern: "[a-z](\\d+)"))   // [a1, b22, c333]
 ```
 
 A pattern that can match nothing, such as `x*`, also gives back empty matches. For example, `regex.findAll(text: "", pattern: "x*")` gives a list with one empty text.
@@ -47,8 +47,8 @@ A pattern that can match nothing, such as `x*`, also gives back empty matches. F
 ```typescript
 attach #regex
 
-print(regex.split(text: "a1b22c", pattern: "\\d+"))   // [a, b, c]
-print(regex.split(text: "a,,b", pattern: ","))        // [a, , b]: the empty piece is kept
+println(regex.split(text: "a1b22c", pattern: "\\d+"))   // [a, b, c]
+println(regex.split(text: "a,,b", pattern: ","))        // [a, , b]: the empty piece is kept
 ```
 
 - When the pattern does not match, the result is the whole text in a list of one.
@@ -69,10 +69,10 @@ print(regex.split(text: "a,,b", pattern: ","))        // [a, , b]: the empty pie
 ```typescript
 attach #regex
 
-print(regex.replace(text: "2026-10-21", pattern: "(\\d+)-(\\d+)-(\\d+)", replacement: "$3/$2/$1"))
+println(regex.replace(text: "2026-10-21", pattern: "(\\d+)-(\\d+)-(\\d+)", replacement: "$3/$2/$1"))
 // 21/10/2026
 
-print(regex.replace(text: "ana-42", pattern: "(?P<n>\\d+)", replacement: '[${n}]'))
+println(regex.replace(text: "ana-42", pattern: "(?P<n>\\d+)", replacement: '[${n}]'))
 // ana-[42]
 ```
 
@@ -83,8 +83,8 @@ print(regex.replace(text: "ana-42", pattern: "(?P<n>\\d+)", replacement: '[${n}]
 ```typescript
 attach #regex
 
-print(regex.replace(text: "x1", pattern: "(\\d)", replacement: "$1a"))    // x
-print(regex.replace(text: "x1", pattern: "(\\d)", replacement: '${1}a'))  // x1a: the group, then a
+println(regex.replace(text: "x1", pattern: "(\\d)", replacement: "$1a"))    // x
+println(regex.replace(text: "x1", pattern: "(\\d)", replacement: '${1}a'))  // x1a: the group, then a
 ```
 
 When a group is followed by a letter or a digit, write it with braces: `${1}a`.

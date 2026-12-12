@@ -8,4 +8,4 @@ enum E {
 fn d(x: int) -> int {
     return x * 2
 }
-print(E.B == E.A(S { f: d }))
+println(E.B == E.A(S { f: d }))

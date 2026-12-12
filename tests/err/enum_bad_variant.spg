@@ -1,2 +1,2 @@
 enum Color { Red, Green }
-print(Color.Purple)
+println(Color.Purple)

@@ -27,4 +27,4 @@ fn total(g: Group) -> int {
 }
 
 let g = Group.Named(["a": Group.Item(2), "b": Group.Many([Group.Item(3), Group.Item(4)])])
-print(total(g))
+println(total(g))

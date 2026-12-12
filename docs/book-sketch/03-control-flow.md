@@ -10,11 +10,11 @@ An `if` tests a `bool`, and the condition goes in parentheses:
 let temp = 25
 
 if (temp > 30) {
-    print("hot")
+    println("hot")
 } elif (temp > 20) {
-    print("warm")
+    println("warm")
 } else {
-    print("cold")
+    println("cold")
 }
 ```
 
@@ -31,7 +31,7 @@ An `if` can also produce a value, as long as each branch has braces and gives a 
 ```typescript
 let age = 17
 let label = if (age >= 18) { "adult" } else { "minor" }
-print(label)
+println(label)
 ```
 
 The output is:
@@ -50,8 +50,8 @@ When you compare one value against several cases, `when` reads better than a cha
 let day = 6
 
 when (day) {
-    6, 7 { print("weekend") }
-    else { print("weekday") }
+    6, 7 { println("weekend") }
+    else { println("weekday") }
 }
 ```
 
@@ -71,11 +71,11 @@ A `while` repeats as long as its condition is true:
 let n = 3
 
 while (n > 0) {
-    print(n)
+    println(n)
     n -= 1
 }
 
-print("liftoff")
+println("liftoff")
 ```
 
 The output is:
@@ -96,7 +96,7 @@ do {
     tries += 1
 } while (tries < 3)
 
-print(tries)
+println(tries)
 ```
 
 The output is:
@@ -113,11 +113,11 @@ A `for` walks through a collection. The loop variable goes inside the parenthese
 let fruits = ["apple", "pear", "fig"]
 
 for (fruit in fruits) {
-    print(fruit)
+    println(fruit)
 }
 
 for (i, fruit in fruits) {
-    print(i, fruit)
+    println(i, fruit)
 }
 ```
 
@@ -140,11 +140,11 @@ A range produces a sequence of numbers without making a list. Two dots, `..`, ma
 
 ```typescript
 for (i in 0..3) {
-    print(i)
+    println(i)
 }
 
 for (i in 1...3) {
-    print(i)
+    println(i)
 }
 ```
 
@@ -165,7 +165,7 @@ A step sets how far the counter moves each time:
 
 ```typescript
 for (i in 0..10 step 2) {
-    print(i)
+    println(i)
 }
 ```
 
@@ -183,7 +183,7 @@ for (n in 1...10) {
     if (n > 6) {
         break
     }
-    print(n)
+    println(n)
 }
 ```
 
@@ -208,9 +208,9 @@ try {
     if (age < 0) {
         throw "age cannot be negative"
     }
-    print("ok")
+    println("ok")
 } catch (e) {
-    print("error: ${e}")
+    println("error: ${e}")
 }
 ```
 
@@ -239,7 +239,7 @@ for (i in 1...100) {
     total += i
 }
 
-print(total)
+println(total)
 ```
 
 The output is `5050`.
@@ -253,7 +253,7 @@ for (g in grades) {
     if (g < 5) {
         continue
     }
-    print(g)
+    println(g)
 }
 ```
 
@@ -264,9 +264,9 @@ The output is `7` and `9`.
 ```typescript
 for (n in [2, 5, 9]) {
     when (n) {
-        1, 2, 3 { print("small") }
-        4, 5, 6 { print("medium") }
-        else { print("large") }
+        1, 2, 3 { println("small") }
+        4, 5, 6 { println("medium") }
+        else { println("large") }
     }
 }
 ```

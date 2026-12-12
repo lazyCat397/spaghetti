@@ -1,5 +1,5 @@
 fn main_test() -> void {
-    print("a string")
-    print(42)
-    print(true)
+    println("a string")
+    println(42)
+    println(true)
 }

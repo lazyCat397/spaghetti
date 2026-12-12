@@ -1,2 +1,2 @@
-fn f(xs: array<int>) -> void { print(@array.len(xs)) }
+fn f(xs: array<int>) -> void { println(@array.len(xs)) }
 f([1, "x"])

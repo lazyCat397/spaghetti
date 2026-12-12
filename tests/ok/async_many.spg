@@ -11,4 +11,4 @@ let total = 0
 for (t in ts) {
     total = total + t.wait()
 }
-print(total)
+println(total)

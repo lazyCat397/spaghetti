@@ -1,2 +1,2 @@
 let x: u16 = 65536;
-print(x);
+println(x);

@@ -1,2 +1,2 @@
-fn f(a: string | float) -> void { print(a) }
+fn f(a: string | float) -> void { println(a) }
 f(true)

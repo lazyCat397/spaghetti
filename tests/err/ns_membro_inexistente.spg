@@ -1,1 +1,1 @@
-print(@math.foo(1))
+println(@math.foo(1))

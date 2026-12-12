@@ -178,7 +178,7 @@ exact1() {  # exact1 <file> <expected output> — exit code 1 and EXACT output (
 exact1 tuple_err_help_item.spg '1 type error(s) found:\nerror[E0224]: position 1 of tuple<int, string> must be string, but int was given\n  --> err/tuple_err_help_item.spg:2:5\n   |\n 2 | p.1 = 2\n   |     ^\n   = why: the value must have the type of its tuple position\n   = help: position 1 takes a string, for example: "text"\n   = help: or convert the value first with @into.string(value)'
 exact1 tuple_err_help_place.spg '1 type error(s) found:\nerror[E0223]: a tuple can only change through a variable, a field or an element, not a value that a call or a literal gives\n  --> err/tuple_err_help_place.spg:4:10\n   |\n 4 | make().0 = 3\n   |          ^\n   = why: a tuple can only be changed where it is stored\n   = help: store the value in a let first, for example: let t = make(), then change t.0 = 3'
 exact1 tuple_err_help_arg.spg '1 type error(s) found:\nerror[E0004]: '\''take'\'' argument #1 expects tuple<int, string>, got int\n  --> err/tuple_err_help_arg.spg:4:6\n   |\n 4 | take(5)\n   |      ^\n   = why: each parameter has one type, and there is no implicit conversion to another type\n   = help: pass a tuple<int, string> here, for example: (0, "text")\n   = help: or build a tuple with these types in the same positions'
-exact1 tuple_err_help_name.spg '1 type error(s) found:\nerror[E0220]: '\''first'\'' is not a position of tuple<int, int>: a tuple is read by its number, like p.0\n  --> err/tuple_err_help_name.spg:2:7\n   |\n 2 | print(p.first)\n   |       ~^~~~~~\n   = why: tuple positions are numbers: t.0, t.1, ...\n   = help: tuple<int, int> has 2 positions: read them as t.0 to t.1'
+exact1 tuple_err_help_name.spg '1 type error(s) found:\nerror[E0220]: '\''first'\'' is not a position of tuple<int, int>: a tuple is read by its number, like p.0\n  --> err/tuple_err_help_name.spg:2:9\n   |\n 2 | println(p.first)\n   |         ~^~~~~~\n   = why: tuple positions are numbers: t.0, t.1, ...\n   = help: tuple<int, int> has 2 positions: read them as t.0 to t.1'
 lines() {  # lines <file> <number of lines> <last line> — nothing may be lost beyond the buffer
     if skip_nojit "ok/$1"; then return 0; fi
     raw=$(spgrun "ok/$1" 2>&1); code=$?; got=$(printf '%s' "$raw" | norm)
@@ -197,7 +197,7 @@ ok ns_campos.spg         '7\nx'
 ok ns_str_pop.spg  '[007] [   ab] [abxyx] [ab   ]\nlong x ··é\n3 -1 3 1\n[hi  ] [  hi] [hi]\n3 2 [1] 1\n[[], [1]] [[1], []]'
 ok print_order.spg       'a\nE1\nb\nE2\nc'
 lines print_big.spg 30000 29999
-exact1 print_before_error.spg 'a\nE1\nb\nerror[E0301]: division by zero\n  --> err/print_before_error.spg:5:7\n   |\n 5 | print(10 / z)\n   |       ~~~^~~\n   = why: the divisor is 0 at this point\n   = help: check the divisor first, for example: if (b != 0) { ... }\n\n  at <main> (err/print_before_error.spg:5:7)'
+exact1 print_before_error.spg 'a\nE1\nb\nerror[E0301]: division by zero\n  --> err/print_before_error.spg:5:9\n   |\n 5 | println(10 / z)\n   |         ~~~^~~\n   = why: the divisor is 0 at this point\n   = help: check the divisor first, for example: if (b != 0) { ... }\n\n  at <main> (err/print_before_error.spg:5:9)'
 
 # fused array-index ops (hand-verified values; the OOB errors must keep the exact message)
 # struct guard blocks: checked after every write (and rolled back on throw)
@@ -382,7 +382,7 @@ err type_property_assign.spg 'expected an assignable target'
 ok print_float_text.spg '1e20\n100000000000000000000.0\n100000000000000000000.0\n[1e20]\n[100000000000000000000.0]\n1.7976931348623157e308\n311'
 ok float_inf_nan.spg 'inf\n-inf\nNaN\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\n1.5\n1'
 err math_isnan_int.spg 'expects float, got int'
-exact1 type_property_neg_strict.spg 'error[E0300]: integer overflow in negation: the result does not fit in an int (64 bits, #> strict)\n  --> err/type_property_neg_strict.spg:2:7\n   |\n 2 | print(-int::min)\n   |       ^\n\n  at <main> (err/type_property_neg_strict.spg:2:7)'
+exact1 type_property_neg_strict.spg 'error[E0300]: integer overflow in negation: the result does not fit in an int (64 bits, #> strict)\n  --> err/type_property_neg_strict.spg:2:9\n   |\n 2 | println(-int::min)\n   |         ^\n\n  at <main> (err/type_property_neg_strict.spg:2:9)'
 ok guard_reentry_ambiguous.spg 'refused: a write to a Box ran inside a guard of Box: a guard cannot change its own struct\nvalue: 1'
 ok guard_reentry_runtime.spg 'refused: a write to a Box ran inside a guard of Box: a guard cannot change its own struct\nvalue: 1\nvalue: 3'
 ok guard_other_struct.spg '60'
@@ -488,7 +488,7 @@ err jit_borrow_oob.spg         'index out of bounds: 5'
 
 # '...' raw strings (no escapes, may hold "double quotes") and ranges: for i in a..b [step s] / @array.range
 # (expected values verified by hand, line by line)
-ok raw_strings.spg       'print("hi")\nhi\n15\na\\nb\n4\na\nb\n3\nnaïve\n\ntrue\n1\nabc\nmulti\nline'
+ok raw_strings.spg       'println("hi")\nhi\n15\na\\nb\n4\na\nb\n3\nnaïve\n\ntrue\n1\nabc\nmulti\nline'
 ok range_for.spg         '1\n2\n3\n-\n0\n3\n6\n9\n- down\n5\n3\n1\n3\n2\n1\n- empty\n- non-literal step\n0\n3\n6\n7\n4\n1\n0\n3\n6\n9\n- continue / break\n1\n3\n5\n7\n9\n3\n- reassigning i does not move the counter\n10\n11\n12\n100\n101\n102\n- expressions as bounds, evaluated once\n0\n1\n2\n1\n5050\n10\n- loop variable shadows an outer one, bounds still see the outer\n0\n1\n2\n3\n- array.range\n[1, 2, 3, 4]\n[0, 3, 6, 9]\n[5, 3, 1]\n[]\n[]\n[]\n[-5, 0]\n[0]\n[9223372036854775800, 9223372036854775803, 9223372036854775806]\n0\n3\n6\n1000\n- extremes\n9223372036854775805\n9223372036854775806'
 err range_step_zero.spg          'a range step cannot be zero' 'range_step_zero.spg:1:'
 err range_start_float.spg        'the start of a range must be int, found float'
@@ -520,7 +520,7 @@ err map_expected_value.spg      "this map's values are int, found string"
 err map_expected_key_union.spg  "map keys must be int, string, bool or an enum, found string | int"
 err range_array_float.spg        "'@array.range' argument #1 expects int, got float"
 err raw_unterminated.spg         'string is never closed'
-err raw_glued.spg                'expected '"')'"', found name' ':1:15'
+err raw_glued.spg                'expected '"')'"', found name' ':1:19'
 err raw_no_quote_escape.spg      'string is never closed'
 
 # struct methods: `function` inside a struct, called `p.f()`; `me` is the receiver (values verified by hand)
@@ -540,8 +540,12 @@ err method_bad_field.spg      "struct 'Q' has no field 'zzz'"
 err method_fields_need_comma.spg "expected '}', found name 'b'" ':2:12'
 err method_return_mismatch.spg 'function returns int but this return gives string'
 
-# print / printError take any number of arguments (values joined by one space; no arguments = an empty line)
+# println / printlnError take any number of arguments (values joined by one space; no arguments = an empty line)
 ok print_variadic.spg    '\na\n1 2\nx 1 2.5 true raw "q"\n[1, 2] arr\n3 3\n1 2 3 4 5 6 7 8 9 10\n1 2 3\n3\n \n  \nonly \n\ne 1 false\nafter\n\nlast'
+# print / printError write with no newline at the end; println / printlnError add one. the JIT path is checked too
+ok print_no_newline.spg  'ab 1c\nd\ne'
+ok print_error_no_newline.spg 'aE1b\nE2\ncE3'
+ok print_jit_newline.spg '012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\n0\n1\n2\nend'
 
 err cycle_a.spg          'circular use'
 err ciclo3_a.spg         'ciclo3_b.spg -> '
@@ -571,7 +575,7 @@ err ns_reservado_param.spg  "'@array' is a library namespace, not a name"
 err ns_reservado_struct.spg "'@str' is a library namespace, not a name" ':1:8'
 err ns_no_member.spg       "namespace '@math' used without a member"
 err ns_membro_inexistente.spg "namespace '@math' has no member 'foo'"
-err ns_desconhecido.spg     "unknown namespace '@mth'" 'available: @str, @array, @map, @into, @math, @sys, @task, @file, @json, @time, @char' ':1:7'
+err ns_desconhecido.spg     "unknown namespace '@mth'" 'available: @str, @array, @map, @into, @math, @sys, @task, @file, @json, @time, @char' ':1:9'
 err ns_arroba_solto.spg     "'@' must be followed by a namespace name" ':1:14'
 err ns_sintaxe_antiga.spg   "undefined variable 'math'"
 err ns_string_antigo.spg    "expected an expression"
@@ -721,7 +725,7 @@ err unknown_let_type.spg          "unknown type 'Bar'"
 ok field_map_expected.spg     '2\n2\n2\n2'
 ok into_methods.spg   '[a, b] 42 2.5 true Green\n18 7.0 10.5\nP { x: 1, y: 2 } 1'
 err map_float_key.spg       "map keys must be int, string, bool or an enum, found float" ":2:8"
-err map_key_mismatch.spg    "this map's keys are string, found int" ":2:7"
+err map_key_mismatch.spg    "this map's keys are string, found int" ":2:9"
 err map_value_mismatch.spg  "this map's values are int, found string" ":2:8"
 err map_lit_keys.spg        "this map's keys are string, found int" ":1:9"
 err map_lit_values.spg      "this map's values are int, found string" ":1:9"
@@ -729,7 +733,7 @@ err map_untyped_empty.spg   "cannot tell what '[:]' holds" "let m: map<string, i
 err map_get_fallback.spg    "'@map.get' argument #3 expects int, got string"
 err map_not_a_map.spg       "'@map.len' argument #1 expects map<any, any>, got array<int>"
 err map_missing_key.spg     'key not found in map: "zz"' "@map.has"
-err map_keysof_type.spg      "'@map.keysOf' argument #2 expects int, got string" ":2:26"
+err map_keysof_type.spg      "'@map.keysOf' argument #2 expects int, got string" ":2:28"
 err let_void.spg             "this expression has no value (void)" ":1:1"
 err const_void.spg           "this expression has no value (void)" ":1:1"
 err when_nonexhaustive.spg "does not cover every variant" "missing: Left, Right" ":3:1"
@@ -885,12 +889,12 @@ err json_missing.spg  "@json.get: path not found: 'b'" "has no key 'b'"
 err json_invalid.spg  'invalid JSON: expected a string key' 'line 1, column'
 err json_friendly.spg 'E0300' '@json.get: path not found'
 
-err interp_vazia.spg     'interpolation has nothing inside its braces' ':1:7'
+err interp_vazia.spg     'interpolation has nothing inside its braces' ':1:9'
 err interp_type.spg     "'+' not supported for int and string"
 
-exact1 trace_cadeia.spg '6\nerror[E0301]: division by zero\n  --> err/trace_cadeia.spg:2:12\n   |\n 2 |     return a / b\n   |            ~~^~~\n   = why: the divisor is 0 at this point\n   = help: check the divisor first, for example: if (b != 0) { ... }\n\n  at divide (err/trace_cadeia.spg:2:12)\n  at compute (err/trace_cadeia.spg:6:13)\n  at <main> (err/trace_cadeia.spg:11:7)'
+exact1 trace_cadeia.spg '6\nerror[E0301]: division by zero\n  --> err/trace_cadeia.spg:2:12\n   |\n 2 |     return a / b\n   |            ~~^~~\n   = why: the divisor is 0 at this point\n   = help: check the divisor first, for example: if (b != 0) { ... }\n\n  at divide (err/trace_cadeia.spg:2:12)\n  at compute (err/trace_cadeia.spg:6:13)\n  at <main> (err/trace_cadeia.spg:11:9)'
 exact1 trace_recursao.spg 'error[E0300]: stack overflow: more than 100000 nested calls (is a function calling itself forever?)\n  --> err/trace_recursao.spg:2:12\n   |\n 2 |     return down(n + 1)\n   |            ~~~~^~~~~~~\n\n  at down (err/trace_recursao.spg:2:12)\n  ... same line repeated 49 more times\n  ... 99950 more frames'
-exact1 trace_modulo.spg 'error[E0302]: index out of bounds: 9 (array has 3 element(s))\n  --> err/trace_modulo_lib.spg:3:12\n   |\n 3 |     return arr[x]\n   |            ~~~^~~\n   = why: index 9 is outside 0..3\n   = help: use an index between 0 and 2\n\n  at risky (err/trace_modulo_lib.spg:3:12)\n  at outer (err/trace_modulo.spg:4:12)\n  at <main> (err/trace_modulo.spg:7:7)'
+exact1 trace_modulo.spg 'error[E0302]: index out of bounds: 9 (array has 3 element(s))\n  --> err/trace_modulo_lib.spg:3:12\n   |\n 3 |     return arr[x]\n   |            ~~~^~~\n   = why: index 9 is outside 0..3\n   = help: use an index between 0 and 2\n\n  at risky (err/trace_modulo_lib.spg:3:12)\n  at outer (err/trace_modulo.spg:4:12)\n  at <main> (err/trace_modulo.spg:7:9)'
 ok trace_catch.spg 'caught\nend'
 ok lambdas.spg           '13\n42\n49\n10\n101\n20\niife\n<fn>'
 ok lambda_captura.spg    '203\n99'
@@ -900,7 +904,7 @@ ok lambda_captura_atribui.spg '2'
 ok lambda_recursive.spg          '10\n120\n42'
 err lambda_type_argument.spg "'ap' argument #1 expects fn(int) -> int, got fn(string) -> int"
 err lambda_no_return.spg "function '<lambda>' must return int on every path"
-exact1 trace_lambda.spg 'error[E0301]: division by zero\n  --> err/trace_lambda.spg:1:30\n   |\n 1 | fn t(n: int) -> int { return n / 0 }\n   |                              ~~^~~\n   = why: the divisor is 0 at this point\n   = help: check the divisor first, for example: if (b != 0) { ... }\n\n  at t (err/trace_lambda.spg:1:30)\n  at <lambda> (err/trace_lambda.spg:2:36)\n  at <main> (err/trace_lambda.spg:3:7)'
+exact1 trace_lambda.spg 'error[E0301]: division by zero\n  --> err/trace_lambda.spg:1:30\n   |\n 1 | fn t(n: int) -> int { return n / 0 }\n   |                              ~~^~~\n   = why: the divisor is 0 at this point\n   = help: check the divisor first, for example: if (b != 0) { ... }\n\n  at t (err/trace_lambda.spg:1:30)\n  at <lambda> (err/trace_lambda.spg:2:36)\n  at <main> (err/trace_lambda.spg:3:9)'
 exact1 trace_chamada_fundida.spg 'error[E0300]: unhandled exception: fundo\n  --> err/trace_chamada_fundida.spg:3:9\n   |\n 3 |         throw "fundo"\n   |         ^~~~~~~~~~~~~\n\n  at h (err/trace_chamada_fundida.spg:3:9)\n  at h (err/trace_chamada_fundida.spg:5:5)\n  ... same line repeated 1 more times\n  at <main> (err/trace_chamada_fundida.spg:7:1)'
 
 ok optional_forms.spg          '1 none\n8 -1\n99 10\ntrue true true false\n6 0\nhi Ana\nnone and 10\n[1, none, 3]\n1\n5 0 5 0\n10 0\n7 1'

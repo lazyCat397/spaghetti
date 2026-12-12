@@ -11,14 +11,14 @@ float::methods.add(fn half() -> float {
 bool::methods.add(fn flip() -> bool {
     return not me
 })
-print("hello".shout())
-print(21.double())
-print(3.0.half())
-print(true.flip())
+println("hello".shout())
+println(21.double())
+println(3.0.half())
+println(true.flip())
 let name = "spg"
-print(name.shout().shout())
+println(name.shout().shout())
 // the name is free
 string::methods.add(fn twice() -> string {
     return "${me}${me}"
 })
-print("ab".twice())
+println("ab".twice())

@@ -2,8 +2,8 @@ fn boom(n: int) -> int {
     return boom(n + 1)
 }
 try {
-    print(boom(0))
+    println(boom(0))
 } catch (e: string) {
-    print("caught")
+    println("caught")
 }
-print("end")
+println("end")

@@ -30,7 +30,7 @@ while (c < 200) {
     }
     c += 1
 }
-print(t)
-print(g[0])
-print(g[5])
-print(g[11])
+println(t)
+println(g[0])
+println(g[5])
+println(g[11])

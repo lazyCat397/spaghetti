@@ -7,5 +7,5 @@ fn compute(x: int) -> int {
     return r + 1
 }
 
-print(compute(2))
-print(compute(0))
+println(compute(2))
+println(compute(0))

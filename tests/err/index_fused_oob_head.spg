@@ -5,4 +5,4 @@ fn run() -> int {
     a[ix] *= x
     return 0
 }
-print(run())
+println(run())

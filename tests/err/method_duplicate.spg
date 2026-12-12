@@ -7,4 +7,4 @@ struct Q {
         return 2
     }
 }
-print(Q { n: 1 }.f())
+println(Q { n: 1 }.f())

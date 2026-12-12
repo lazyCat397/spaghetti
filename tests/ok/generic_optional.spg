@@ -4,4 +4,4 @@ fn ou<T>(x: T?, d: T) -> T {
     }
     return x
 }
-print(ou(none, 3), ou(4, 3), ou(none, "d"))
+println(ou(none, 3), ou(4, 3), ou(none, "d"))

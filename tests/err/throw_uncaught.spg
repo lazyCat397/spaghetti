@@ -1,2 +1,2 @@
-print("before")
+println("before")
 throw "boom"

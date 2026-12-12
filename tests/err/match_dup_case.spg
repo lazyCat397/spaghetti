@@ -1,2 +1,2 @@
 let s = "x"
-when (s) { "x" { print(1) } "y" { print(2) } "x" { print(3) } else { print(4) } }
+when (s) { "x" { println(1) } "y" { println(2) } "x" { println(3) } else { println(4) } }

@@ -1,9 +1,9 @@
 // `attach "x" as g`: every public name of the file, under `g.`, and never as a plain name
 attach "../lib/alias_geo.spg" as g
 
-print(g.double(4))
-print(g.origin)
-print(g.tool.shown(3))
-print(g.tool.shown(5))
+println(g.double(4))
+println(g.origin)
+println(g.tool.shown(3))
+println(g.tool.shown(5))
 let v = g.create(1, 2)
-print(v.x + v.y)
+println(v.x + v.y)

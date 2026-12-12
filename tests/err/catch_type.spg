@@ -1,1 +1,1 @@
-try { print(1) } catch (e: int) { print(e) }
+try { println(1) } catch (e: int) { println(e) }

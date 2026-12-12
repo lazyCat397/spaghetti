@@ -1,1 +1,1 @@
-print(@str.padStart("a", "3"))
+println(@str.padStart("a", "3"))

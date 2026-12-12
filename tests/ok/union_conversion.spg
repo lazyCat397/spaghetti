@@ -4,13 +4,13 @@ fn c(x: int | float) -> string { return x.string(); }
 fn d(x: int | string) -> string { return x.string(); }
 fn e(x: int | float) -> int { return @into.int(x); }
 fn f(x: int | float) -> float { return @into.float(x); }
-print(a(2.7));
-print(a(5));
-print(b(3));
-print(b(1.5));
-print(c(4));
-print(c(2.5));
-print(d("s"));
-print(d(7));
-print(e(9.9));
-print(f(2));
+println(a(2.7));
+println(a(5));
+println(b(3));
+println(b(1.5));
+println(c(4));
+println(c(2.5));
+println(d("s"));
+println(d(7));
+println(e(9.9));
+println(f(2));

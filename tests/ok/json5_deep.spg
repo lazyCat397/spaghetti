@@ -11,4 +11,4 @@ while (i < 600) {
     cur = nn
     i += 1
 }
-print(len(@json.stringify(root)))
+println(len(@json.stringify(root)))

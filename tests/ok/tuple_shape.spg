@@ -1,37 +1,37 @@
 let a: u64 = 18446744073709551615;
 let b: f32 = 0.1;
 let t: (u64, f32) = (a, b);
-print(t);
+println(t);
 let v: (u64, int) = (5, 6);
-print(v);
+println(v);
 let g: (u64, f32) = (1, 2.5);
-print(g);
+println(g);
 let nest: ((u64, f32), (f32, u64)) = ((1, 0.1), (0.2, 3));
-print(nest);
+println(nest);
 let mix: (int, u64, float, f32, string, bool) = (-1, 18446744073709551615, 0.1, 0.1, "s", true);
-print(mix);
+println(mix);
 let arr: array<(u64, f32)> = [(7, 0.3), (8, 0.7)];
-print(arr);
-print(@into.string(t));
-print("x" + @into.string(nest));
+println(arr);
+println(@into.string(t));
+println("x" + @into.string(nest));
 let one: (u64,) = (18446744073709551615,);
-print(one);
+println(one);
 let o: (u64, f32)? = (18446744073709551615, 0.1);
-print(o);
+println(o);
 let none_t: (u64, f32)? = none;
-print(none_t);
+println(none_t);
 let m: map<string, (u64, f32)> = ["k": (18446744073709551615, 0.1)];
-print(m);
+println(m);
 struct Box2 {
     pair: (u64, f32),
     plain: (int, string),
 }
 let bx = Box2 { pair: (18446744073709551615, 0.1), plain: (3, "z") };
-print(bx);
-print(bx.pair);
+println(bx);
+println(bx.pair);
 let rows: array<(u64, int)> = [(18446744073709551615, 1), (2, 3)];
-print(rows);
+println(rows);
 let u: array<u64> = [18446744073709551615, 1];
-print(u);
+println(u);
 let deep: ((u64,), array<f32>) = ((9,), [0.1]);
-print(deep);
+println(deep);

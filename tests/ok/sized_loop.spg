@@ -8,5 +8,5 @@ while (i < 1000) {
     u = u + ONE;
     i = i + 1;
 }
-print(x);
-print(u);
+println(x);
+println(u);

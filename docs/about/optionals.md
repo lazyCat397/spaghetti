@@ -4,7 +4,7 @@ Sometimes a value may be missing. A function might not find what it looks for, o
 
 ```typescript
 let name: string? = none
-print(name ?? "nobody")   // nobody
+println(name ?? "nobody")   // nobody
 ```
 
 ## Declaring an optional
@@ -58,7 +58,7 @@ Before you use an optional as its plain type, check it:
 let age: int? = 30
 
 if (age != none) {
-    print(age + 1)   // age is an int here
+    println(age + 1)   // age is an int here
 }
 ```
 
@@ -66,9 +66,9 @@ Inside the block, the compiler knows `age` is an `int`, so the arithmetic is all
 
 ```typescript
 if (age == none) {
-    print("unknown")
+    println("unknown")
 } else {
-    print(age + 1)
+    println(age + 1)
 }
 ```
 
@@ -118,14 +118,14 @@ The check works on plain variables only. It does not work on fields or array ite
 ```typescript
 // this does NOT compile
 if (node.next != none) {
-    print(node.next.value)
+    println(node.next.value)
 }
 
 // do this instead
 let next = node.next
 
 if (next != none) {
-    print(next.value)
+    println(next.value)
 }
 ```
 
@@ -172,9 +172,9 @@ You can compare with `none`, and you can compare an optional with a plain value 
 ```typescript
 let x: int? = 3
 
-print(x == none)   // false
-print(x == 3)      // true
-print(x != 4)      // true
+println(x == none)   // false
+println(x == 3)      // true
+println(x != 4)      // true
 ```
 
 Two optionals of the same type can be compared too:
@@ -183,7 +183,7 @@ Two optionals of the same type can be compared too:
 let a: int? = none
 let b: int? = none
 
-print(a == b)   // true
+println(a == b)   // true
 ```
 
 Comparing `int?` with `string?` is an error, because the types are different.
@@ -195,8 +195,8 @@ Comparing `int?` with `string?` is an error, because the types are different.
 ```typescript
 let x: int? = none
 
-print(x)                // none
-print("value: ${x}")    // value: none
+println(x)                // none
+println("value: ${x}")    // value: none
 ```
 
 In JSON, `none` becomes `null`.
@@ -207,7 +207,7 @@ Using an optional as if it had a value. The compiler adds a hint to the message:
 
 ```typescript
 let x: int? = 5
-print(x + 1)
+println(x + 1)
 // type error ... operator Add not supported for int? and int (a T? may be none: check it with `!= none` first, or give it a default with `??`)
 ```
 
@@ -216,7 +216,7 @@ Comparing two optionals of different types:
 ```typescript
 let x: int? = 3
 let y: string? = "a"
-print(x == y)
+println(x == y)
 // type error ... operator Eq not supported for int? and string? (...)
 ```
 
@@ -230,7 +230,7 @@ let z = none
 `??` on a value that is not optional:
 
 ```typescript
-print(5 ?? 3)
+println(5 ?? 3)
 // type error ... '??' needs an optional value on its left (like 'int?'), but found int
 ```
 

@@ -8,8 +8,8 @@ fn bump(n: int) -> int {
     return frozen[0]
 }
 try {
-    print(bump(200000))
+    println(bump(200000))
 } catch (e) {
-    print("refused: ${e}")
+    println("refused: ${e}")
 }
-print(frozen[0])
+println(frozen[0])

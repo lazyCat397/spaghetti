@@ -8,5 +8,5 @@ fn cut(n: Node) {
 let a = Node { value: 1, next: Node { value: 2, next: none } }
 if (a.next != none) {
     cut(a)
-    print(a.next.value)
+    println(a.next.value)
 }

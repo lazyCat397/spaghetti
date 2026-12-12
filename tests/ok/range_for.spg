@@ -1,32 +1,32 @@
 // for i in a..b [step s]  (end exclusive, no array is built)
 for (i in 1..4) {
-    print(i)
+    println(i)
 }
-print("-")
+println("-")
 for (i in 0..10 step 3) {
-    print(i)
+    println(i)
 }
-print("- down")
+println("- down")
 for (i in 5..0 step -2) {
-    print(i)
+    println(i)
 }
 for (i in 3..0 step -1) {
-    print(i)
+    println(i)
 }
-print("- empty")
+println("- empty")
 for (i in 4..4) {
-    print(i)
+    println(i)
 }
 for (i in 5..1) {
-    print(i)
+    println(i)
 }
 for (i in 0..5 step -1) {
-    print(i)
+    println(i)
 }
-print("- non-literal step")
+println("- non-literal step")
 fn run(a: int, b: int, s: int) {
     for (i in a..b step s) {
-        print(i)
+        println(i)
     }
 }
 run(0, 7, 3)
@@ -34,9 +34,9 @@ run(7, 0, -3)
 run(0, 3, -1)
 run(3, 0, 1)
 for (i in 0..10 step 2 + 1) {
-    print(i)
+    println(i)
 }
-print("- continue / break")
+println("- continue / break")
 for (i in 0..10) {
     if (i % 2 == 0) {
         continue
@@ -44,33 +44,33 @@ for (i in 0..10) {
     if (i > 7) {
         break
     }
-    print(i)
+    println(i)
 }
 for (i in 9..0 step -3) {
     if (i == 6) {
         continue
     }
-    print(i)
+    println(i)
 }
-print("- reassigning i does not move the counter")
+println("- reassigning i does not move the counter")
 for (i in 0..3) {
     i = i + 10
-    print(i)
+    println(i)
 }
 for (i in 0..3) {
     i += 100
-    print(i)
+    println(i)
 }
-print("- expressions as bounds, evaluated once")
+println("- expressions as bounds, evaluated once")
 let calls = 0
 fn bound() -> int {
     calls += 1
     return 3
 }
 for (i in 0..bound()) {
-    print(i)
+    println(i)
 }
-print(calls)
+println(calls)
 fn sum(n: int) -> int {
     let s = 0
     for (i in 1..n + 1) {
@@ -78,7 +78,7 @@ fn sum(n: int) -> int {
     }
     return s
 }
-print(sum(100))
+println(sum(100))
 fn tri(n: int) -> int {
     let total = 0
     for (i in 0..n) {
@@ -88,28 +88,28 @@ fn tri(n: int) -> int {
     }
     return total
 }
-print(tri(4))
-print("- loop variable shadows an outer one, bounds still see the outer")
+println(tri(4))
+println("- loop variable shadows an outer one, bounds still see the outer")
 let k = 3
 for (k in 0..k) {
-    print(k)
+    println(k)
 }
-print(k)
-print("- array.range")
-print(@array.range(1, 5))
-print(@array.range(0, 10, 3))
-print(@array.range(5, 0, -2))
-print(@array.range(3, 3))
-print(@array.range(3, 1))
-print(@array.range(1, 3, -1))
-print(@array.range(-5, 5, 5))
-print(@array.range(0, 9223372036854775807, 9223372036854775807))
-print(@array.range(9223372036854775800, 9223372036854775807, 3))
+println(k)
+println("- array.range")
+println(@array.range(1, 5))
+println(@array.range(0, 10, 3))
+println(@array.range(5, 0, -2))
+println(@array.range(3, 3))
+println(@array.range(3, 1))
+println(@array.range(1, 3, -1))
+println(@array.range(-5, 5, 5))
+println(@array.range(0, 9223372036854775807, 9223372036854775807))
+println(@array.range(9223372036854775800, 9223372036854775807, 3))
 for (x in @array.range(0, 7, 3)) {
-    print(x)
+    println(x)
 }
-print(@array.len(@array.range(0, 1000)))
-print("- extremes")
+println(@array.len(@array.range(0, 1000)))
+println("- extremes")
 for (i in 9223372036854775805..9223372036854775807) {
-    print(i)
+    println(i)
 }

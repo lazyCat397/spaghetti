@@ -6,4 +6,4 @@ struct Caixa {
     }
 }
 let c = Caixa { v: 2 }
-print(c.dobro(4))
+println(c.dobro(4))

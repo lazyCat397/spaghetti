@@ -9,4 +9,4 @@ struct P {
     }
 }
 let p = P { x: 1 }
-print(p.nope())
+println(p.nope())

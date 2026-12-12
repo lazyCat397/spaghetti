@@ -12,4 +12,4 @@ while (i < 2000000) {
     i += 1
 }
 let c = root.copy()
-print(c.value, c.next[0].value)
+println(c.value, c.next[0].value)

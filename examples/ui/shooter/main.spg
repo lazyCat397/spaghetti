@@ -522,4 +522,4 @@ while (true) {
     waveLabel.text = "WAVE " + wave.string()
 }
 
-print("bye")
+println("bye")

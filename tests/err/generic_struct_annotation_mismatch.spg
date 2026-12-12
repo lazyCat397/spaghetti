@@ -2,4 +2,4 @@ struct Box<T: Numeric> {
     value: T
 }
 let c: Box<float> = Box { value: 2 }
-print(c.value)
+println(c.value)

@@ -27,4 +27,4 @@ while (true) {
     if (win.wasPressed(Key.K)) { large.kill() }
 }
 
-print("bye")
+println("bye")

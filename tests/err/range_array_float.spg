@@ -1,1 +1,1 @@
-print(@array.range(1.0, 4))
+println(@array.range(1.0, 4))

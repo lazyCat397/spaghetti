@@ -1,1 +1,1 @@
-print(@json.stringify([float::nan]))
+println(@json.stringify([float::nan]))

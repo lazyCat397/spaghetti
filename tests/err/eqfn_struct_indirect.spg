@@ -8,4 +8,4 @@ fn d(x: int) -> int {
     return x * 2
 }
 let a = Outer { inner: S { f: d } }
-print(a == a)
+println(a == a)

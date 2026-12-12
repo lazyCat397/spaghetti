@@ -38,10 +38,10 @@ Use `use` with the names you want. The names always go in parentheses. The path 
 // main.spg
 use (square, Vec) from "./mathlib.spg"
 
-print(square(5))     // 25
+println(square(5))     // 25
 
 let v = Vec { x: 1, y: 2 }
-print(v.x + v.y)     // 3
+println(v.x + v.y)     // 3
 ```
 
 You can use names from a file in a subfolder:
@@ -62,7 +62,7 @@ Using a private name is an error:
 
 ```typescript
 use (useHelper) from "./mathlib.spg"
-print(helper())
+println(helper())
 // undefined function 'helper'
 ```
 
@@ -98,7 +98,7 @@ Now another file can take the names from the facade, and it does not need to kno
 // app.spg
 use (square, version, shout) from "./facade.spg"
 
-print(square(3), version, shout("hi"))   // 9 1.0 HI!
+println(square(3), version, shout("hi"))   // 9 1.0 HI!
 ```
 
 If you take a name from a file that only uses it, the compiler points you to the fix:
@@ -122,8 +122,8 @@ use (square) from "./fac2.spg"
 ```typescript
 attach "./mathlib.spg"
 
-print(square(4), version)   // 16 1.0
-print(Dir.South)            // South
+println(square(4), version)   // 16 1.0
+println(Dir.South)            // South
 
 let v = Vec { x: 3, y: 4 }
 ```
@@ -143,7 +143,7 @@ attach "./mathlib.spg"
 
 fn square(x: int) -> int { return 100 }
 
-print(square(2))   // 100, the local one
+println(square(2))   // 100, the local one
 ```
 
 2. An explicit `use (name)` wins over `attach`:
@@ -154,7 +154,7 @@ attach "./other.spg"
 
 use (square) from "./mathlib.spg"
 
-print(square(2))   // from mathlib, picked by the use
+println(square(2))   // from mathlib, picked by the use
 ```
 
 3. Attaching the same file twice causes no conflict:
@@ -163,7 +163,7 @@ print(square(2))   // from mathlib, picked by the use
 attach "./mathlib.spg"
 attach "./mathlib.spg"
 
-print(square(6))   // 36
+println(square(6))   // 36
 ```
 
 4. Two attaches that bring the same name from different files are only an error if the name is used. Here `square` comes from two files and is used, so the compiler stops and tells you to resolve it with a `use`:
@@ -172,7 +172,7 @@ print(square(6))   // 36
 attach "./mathlib.spg"
 attach "./amb1.spg"
 
-print(square(2))
+println(square(2))
 // 'square' is attached from both "./mathlib.spg" and "./amb1.spg" and used in this file;
 // use it by name to pick one
 ```
@@ -211,12 +211,12 @@ attach "./mathlib"
 ```typescript
 attach "./mathlib.spg" as m
 
-print(m.square(4))     // 16
-print(m.version)       // 1.0
+println(m.square(4))     // 16
+println(m.version)       // 1.0
 
 let v = m.Vec { x: 3, y: 4 }
-print(v.x + v.y)       // 7
-print(m.tool.shown(3)) // 30
+println(v.x + v.y)       // 7
+println(m.tool.shown(3)) // 30
 ```
 
 With `use`, only the listed names come in:
@@ -224,8 +224,8 @@ With `use`, only the listed names come in:
 ```typescript
 use (square, Vec) from "./mathlib.spg" as m
 
-print(m.square(5))     // 25
-print(m.version)       // error: 'm.version' does not exist
+println(m.square(5))     // 25
+println(m.version)       // error: 'm.version' does not exist
 ```
 
 The path can come first, as in the plain form: `from "./mathlib.spg" use (square) as m` means the same.
@@ -239,13 +239,13 @@ fn length2(v: m.Vec) -> int {
     return v.x * v.x + v.y * v.y
 }
 
-print(length2(m.Vec { x: 1, y: 2 }))   // 5
+println(length2(m.Vec { x: 1, y: 2 }))   // 5
 ```
 
 The rules:
 
 - An alias is read-only. `m.version = "2.0"` is an error. To change state, call a `public` function of the file.
-- The alias is not a value. `print(m)` is an error: use one of its names, like `m.square`.
+- The alias is not a value. `println(m)` is an error: use one of its names, like `m.square`.
 - Only `public` names come through the alias. `m.helper()` is an error, because `helper` is private.
 - One alias names one file. Two statements with `as m` are an error.
 - The alias is a name of this file too. A `let m` or a `fn m` in the same file conflicts with it.

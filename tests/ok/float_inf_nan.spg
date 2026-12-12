@@ -1,17 +1,17 @@
 // float::inf, float::nan and @math.isNaN (also as x.isNaN())
-print(float::inf)
-print(-float::inf)
-print(float::nan)
-print(float::inf > float::max)
-print(float::nan == float::nan)
-print(float::nan != float::nan)
-print(@math.isNaN(float::nan))
-print(float::nan.isNaN())
+println(float::inf)
+println(-float::inf)
+println(float::nan)
+println(float::inf > float::max)
+println(float::nan == float::nan)
+println(float::nan != float::nan)
+println(@math.isNaN(float::nan))
+println(float::nan.isNaN())
 let x: float = 2.5
-print(x.isNaN())
-print(float::inf.isNaN())
+println(x.isNaN())
+println(float::inf.isNaN())
 let zero: float = 0.0
-print((zero / zero).isNaN())
+println((zero / zero).isNaN())
 
 // looking for a minimum: start from float::inf
 let best = float::inf
@@ -20,7 +20,7 @@ for (v in [3.0, 1.5, 2.0]) {
         best = v
     }
 }
-print(best)
+println(best)
 
 // the same check in compiled code (JIT)
 let bad = 0
@@ -35,4 +35,4 @@ let bad = 0
         }
         i = i + 1
     }
-print(bad)
+println(bad)

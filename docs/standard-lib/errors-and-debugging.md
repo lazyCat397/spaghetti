@@ -22,7 +22,7 @@ let x: int = "a"
 Runtime errors look like this:
 
 ```typescript
-print(10 / 0)
+println(10 / 0)
 // runtime error: division by zero
 //   at <main> (main.spg:1)
 ```
@@ -62,11 +62,11 @@ Put the code that might fail inside `try`. Put the reaction inside `catch`. The 
 
 ```typescript
 try {
-    print(check(4))
-    print(check(-1))
-    print("not reached")
+    println(check(4))
+    println(check(-1))
+    println("not reached")
 } catch (e) {
-    print("caught: " + e)
+    println("caught: " + e)
 }
 
 // 8
@@ -88,7 +88,7 @@ try {
     x = -1
 }
 
-print(x)   // -1
+println(x)   // -1
 ```
 
 `x` is never set to the result of the expression, because `check` throws before the expression finishes.
@@ -105,7 +105,7 @@ try {
         throw "rethrown " + e
     }
 } catch (e) {
-    print(e)   // rethrown inner
+    println(e)   // rethrown inner
 }
 ```
 
@@ -127,11 +127,11 @@ while (i < 5) {
             break
         }
     } catch (e) {
-        print("never")
+        println("never")
     }
 }
 
-print(i)   // 4
+println(i)   // 4
 ```
 
 `return` inside `try` also works as expected:
@@ -145,7 +145,7 @@ fn f() -> int {
     }
 }
 
-print(f())   // 1
+println(f())   // 1
 ```
 
 ### Catching runtime errors
@@ -154,25 +154,25 @@ Runtime errors can be caught the same way as thrown ones. The message says what 
 
 ```typescript
 try {
-    print(10 / 0)
+    println(10 / 0)
 } catch (e) {
-    print(e)   // division by zero
+    println(e)   // division by zero
 }
 
 let a: array<int> = [1]
 
 try {
-    print(a[9])
+    println(a[9])
 } catch (e) {
-    print(e)   // index out of bounds: 9 (array has 1 element(s))
+    println(e)   // index out of bounds: 9 (array has 1 element(s))
 }
 
 let m: map<string, int> = [:]
 
 try {
-    print(m["k"])
+    println(m["k"])
 } catch (e) {
-    print(e)   // key not found in map: "k" (use @map.has(m, k) or @map.get(m, k, fallback))
+    println(e)   // key not found in map: "k" (use @map.has(m, k) or @map.get(m, k, fallback))
 }
 ```
 
@@ -182,7 +182,7 @@ A few errors cannot be caught. `@sys.exit` ends the program even inside `try`:
 try {
     @sys.exit(4)
 } catch (e) {
-    print("never")
+    println("never")
 }
 
 // the program exits with code 4
@@ -210,7 +210,7 @@ fn compute(x: int) -> int {
     return divide(10, x)
 }
 
-print(compute(0))
+println(compute(0))
 ```
 
 ```
@@ -246,7 +246,7 @@ fn down(n: int) -> int {
     return down(n + 1)
 }
 
-print(down(0))
+println(down(0))
 ```
 
 ```
@@ -295,7 +295,7 @@ A timed-out program exits with code `124`.
 ```typescript
 #> strict
 let big: int = 9223372036854775807
-print(big + 1)
+println(big + 1)
 // runtime error: integer overflow in addition: the result does not fit in an int (64 bits, #> strict)
 ```
 
@@ -318,7 +318,7 @@ Names that start with `_` are allowed to shadow, so `fn f(_n: int)` is fine.
 #> strict
 fn f() -> int {
     return 1
-    print(2)
+    println(2)
 }
 // code after 'return' can never run (not allowed with #> strict)
 ```
@@ -350,7 +350,7 @@ Because the directive is not recognized, the message uses the plain tone.
 A directive after code is an error:
 
 ```typescript
-print(1)
+println(1)
 #> strict
 // '#>' directive after code at line 2, column 1; directives must come before any code
 ```

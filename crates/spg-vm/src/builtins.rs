@@ -81,18 +81,18 @@ fn read_stdin_line(function: &'static str) -> Result<String, RuntimeError> {
     Ok(line)
 }
 
-/// the text `print` writes for these values: they are joined by ONE space (like Python), then a newline. a print
-/// with one value is that value's text and a newline, as it always was. the text is built with the print
-/// limit (`PRINT_LIMIT_BYTES`) for the whole call: a value that would take the call past it is an error
-pub fn print_text(vs: &[Value]) -> Result<String, RuntimeError> {
+/// the text `print` writes for these values: they are joined by ONE space (like Python), and `newline` says
+/// whether a newline ends them (`println`, `printlnError`). the text is built with the print limit
+/// (`PRINT_LIMIT_BYTES`) for the whole call: a value that would take the call past it is an error
+pub fn print_text(vs: &[Value], newline: bool) -> Result<String, RuntimeError> {
     let mut out = String::new();
-    print_into(&mut out, vs)?;
+    print_into(&mut out, vs, newline)?;
     Ok(out)
 }
 
 /// the text of `print_text`, written at the end of `out`. one buffer for the whole call: the limit is on its
 /// total length (`out` is what the call adds to, so a reused buffer starts empty)
-fn print_into(out: &mut String, vs: &[Value]) -> Result<(), RuntimeError> {
+fn print_into(out: &mut String, vs: &[Value], newline: bool) -> Result<(), RuntimeError> {
     for (i, v) in vs.iter().enumerate() {
         if i > 0 {
             out.push(' ');
@@ -100,7 +100,9 @@ fn print_into(out: &mut String, vs: &[Value]) -> Result<(), RuntimeError> {
         crate::value::render_into(out, v, crate::value::print_float, &crate::value::Shape::Plain, crate::value::PRINT_LIMIT_BYTES)
             .map_err(|_| RuntimeError::OutputTooLarge { limit: crate::value::PRINT_LIMIT_BYTES })?;
     }
-    out.push('\n');
+    if newline {
+        out.push('\n');
+    }
     Ok(())
 }
 
@@ -125,12 +127,12 @@ pub fn write_stdout_text(text: &str) {
     }
 }
 
-/// `print(a, b, c)`: the text of the values (see `print_text`), written to stdout
-pub fn print_values(vs: &[Value]) -> Result<(), RuntimeError> {
+/// `print(a, b, c)` and `println(a, b, c)`: the text of the values (see `print_text`), written to stdout
+pub fn print_values(vs: &[Value], newline: bool) -> Result<(), RuntimeError> {
     PRINT_BUF.with(|buf| {
         let mut out = buf.borrow_mut();
         out.clear();
-        let result = print_into(&mut out, vs);
+        let result = print_into(&mut out, vs, newline);
         if result.is_ok() {
             write_stdout_text(&out);
         }
@@ -421,12 +423,12 @@ pub fn call_builtin(id: BuiltinId, mut args: Vec<Value>) -> Result<Value, Runtim
 
     Ok(match id {
         // ---- I/O (the part that touches the outside world, scary) ----
-        Print => {
-            print_values(&args)?;
+        Print | PrintLn => {
+            print_values(&args, matches!(id, PrintLn))?;
             Value::Void
         }
-        PrintError => {
-            let text = print_text(&args)?;
+        PrintError | PrintLnError => {
+            let text = print_text(&args, matches!(id, PrintLnError))?;
             flush_stdout(); // keep stdout/stderr order when both go to one place
             let _ = std::io::stderr().write_all(text.as_bytes());
             Value::Void

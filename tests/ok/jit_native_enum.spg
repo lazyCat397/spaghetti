@@ -18,13 +18,13 @@ while (i < 300) {
     total = total + setk(s, K.C)
     i = i + 1
 }
-print(total)
-print(readk(s))
-print(s.k == K.C)
+println(total)
+println(readk(s))
+println(s.k == K.C)
 let j = 0
 let flips = 0
 while (j < 300) {
     if (readk(s)) { flips = flips + 1 }
     j = j + 1
 }
-print(flips)
+println(flips)

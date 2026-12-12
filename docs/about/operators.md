@@ -32,18 +32,18 @@ literal takes the type of the other side, as it does in arithmetic:
 
 ```typescript
 let flags: u8 = 0b1010_0000
-print(flags & 0xF0)   // 160
-print(flags | 0x0F)   // 175
-print(flags ^ 0xFF)   // 95
+println(flags & 0xF0)   // 160
+println(flags | 0x0F)   // 175
+println(flags ^ 0xFF)   // 95
 ```
 
 `~` flips every bit of its operand, inside the width of its type:
 
 ```typescript
 let b: u8 = 160
-print(~b)             // 95
+println(~b)             // 95
 let n: i8 = -128
-print(~n)             // 127
+println(~n)             // 127
 ```
 
 ## Shifts
@@ -61,8 +61,8 @@ the left side. The right side (the count) can be any integer type.
 
 ```typescript
 let c: i8 = 1
-print(c << 7)         // -128
-print(c << 8)         // 1
+println(c << 7)         // -128
+println(c << 8)         // 1
 let big: u64 = 1 << 63   // with a u64 left side this is 9223372036854775808
 ```
 
@@ -73,7 +73,7 @@ such a count is a runtime error instead:
 ```typescript
 #> strict
 let n = 64
-print(1 << n)         // error: shift by 64 in int: the count must be 0..64
+println(1 << n)         // error: shift by 64 in int: the count must be 0..64
 ```
 
 ## Literals and sized types

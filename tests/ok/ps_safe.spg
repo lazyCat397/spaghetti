@@ -4,5 +4,5 @@ attach #ps
 try {
     ps.runFile("/etc/x.ps1")
 } catch (e: string) {
-    print(e)
+    println(e)
 }

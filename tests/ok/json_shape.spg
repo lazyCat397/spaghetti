@@ -1,12 +1,12 @@
 let u: array<u64> = [18446744073709551615, 1]
-print(@json.stringify(u))
+println(@json.stringify(u))
 let t: (u64, f32) = (18446744073709551615, 0.1)
-print(@json.stringify(t))
-print(@json.pretty(t))
+println(@json.stringify(t))
+println(@json.pretty(t))
 let p: array<(u64, f32)> = [(7, 0.3)]
-print(@json.stringify(p))
-print(@json.stringify([1, 2]))
-print(@json.stringify((5,)))
+println(@json.stringify(p))
+println(@json.stringify([1, 2]))
+println(@json.stringify((5,)))
 struct Rec {
     big: u64,
     small: f32,
@@ -14,19 +14,19 @@ struct Rec {
     name: string,
 }
 let r = Rec { big: 18446744073709551615, small: 0.1, pair: (3, 0.7), name: "x" }
-print(@json.stringify(r))
+println(@json.stringify(r))
 let m: map<string, u64> = ["k": 18446744073709551615]
-print(@json.stringify(m))
+println(@json.stringify(m))
 let mk: map<u64, f32> = [18446744073709551615: 0.1]
-print(@json.stringify(mk))
+println(@json.stringify(mk))
 let o: u64? = 18446744073709551615
-print(@json.stringify(o))
+println(@json.stringify(o))
 let n: u64? = none
-print(@json.stringify(n))
+println(@json.stringify(n))
 let nested: array<array<u64>> = [[1, 18446744073709551615]]
-print(@json.stringify(nested))
-print(@json.stringify(42))
+println(@json.stringify(nested))
+println(@json.stringify(42))
 let big: int = 9223372036854775807
-print(@json.stringify(big))
+println(@json.stringify(big))
 let f: float = 0.1
-print(@json.stringify(f))
+println(@json.stringify(f))

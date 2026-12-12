@@ -5,7 +5,7 @@ A native binary is a compiled library (`.so` on Linux, `.dll` on Windows) whose 
 ```typescript
 use (sum) from "./libsum.so" as math
 
-print(math.sum(2, 3))
+println(math.sum(2, 3))
 ```
 
 Prints `5`. The `as math` part is optional. Without it, the names come into the file's scope directly:
@@ -13,7 +13,7 @@ Prints `5`. The `as math` part is optional. Without it, the names come into the 
 ```typescript
 use (sum) from "./libsum.so"
 
-print(sum(40, 2))
+println(sum(40, 2))
 ```
 
 Prints `42`.
@@ -70,8 +70,8 @@ spaghetti_export::spaghetti_export! {
 ```typescript
 use (half, is_even, tick) from "./libmath.so" as math
 
-print(math.half(3.0))    // 1.5
-print(math.is_even(4))   // true
+println(math.half(3.0))    // 1.5
+println(math.is_even(4))   // true
 math.tick(9)             // a statement: nothing to print
 ```
 
@@ -112,5 +112,5 @@ spaghetti_export::spaghetti_export! {
 ```typescript
 use (greet) from "./libgreet.so" as g
 
-print(g.greet("ana"))    // hello, ana
+println(g.greet("ana"))    // hello, ana
 ```

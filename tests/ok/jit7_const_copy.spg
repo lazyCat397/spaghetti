@@ -8,5 +8,5 @@ fn bump_copy(n: int) -> int {
     }
     return a[0]
 }
-print(bump_copy(200000))
-print(frozen[0])
+println(bump_copy(200000))
+println(frozen[0])

@@ -4,4 +4,4 @@ fn u<T: int | float>(n: T) -> T {
 fn sem<T>(n: T) -> T {
     return n
 }
-print(u(1), u(1.5), sem("ok"))
+println(u(1), u(1.5), sem("ok"))

@@ -12,4 +12,4 @@ for (i in 0..300) {
     }
     total = total + shl8(3, n)
 }
-print(total)
+println(total)

@@ -1,2 +1,2 @@
 let z: tuple<int.., string..> = ()
-print(z.-1)
+println(z.-1)

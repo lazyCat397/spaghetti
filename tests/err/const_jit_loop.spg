@@ -7,4 +7,4 @@ fn bump() {
     }
 }
 bump()
-print("no error")
+println("no error")

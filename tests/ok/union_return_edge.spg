@@ -40,5 +40,5 @@ for (i in 0..120) {
         acc += m2
     }
 }
-print(total)
-print(acc)
+println(total)
+println(acc)

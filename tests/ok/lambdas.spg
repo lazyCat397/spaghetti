@@ -13,14 +13,14 @@ fn fazSomador(n: int) -> fn(int) -> int {
 }
 
 let soma3 = fazSomador(3)
-print(soma3(10))
-print(aplica(double, 21))
-print(aplica(fn(v: int) -> int { return v * v }, 7))
+println(soma3(10))
+println(aplica(double, 21))
+println(aplica(fn(v: int) -> int { return v * v }, 7))
 let g = double
-print(g(5))
-print(fazSomador(100)(1))
+println(g(5))
+println(fazSomador(100)(1))
 let k = 4
 let mult = fn(a: int) -> int { return a * k }
-print(mult(5))
-fn() { print("iife") }()
-print(double)
+println(mult(5))
+fn() { println("iife") }()
+println(double)

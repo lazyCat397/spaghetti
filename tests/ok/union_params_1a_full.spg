@@ -47,4 +47,4 @@ for (i in 0..120) {
     total += with_struct(i)
     total += plain(i, f, t)
 }
-print(total)
+println(total)

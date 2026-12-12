@@ -1,6 +1,6 @@
 let f: float = 3.0
-print(f)
-print("${2.0}")
-print(@into.string(4.0))
-print(-0.0)
-print(0.5)
+println(f)
+println("${2.0}")
+println(@into.string(4.0))
+println(-0.0)
+println(0.5)

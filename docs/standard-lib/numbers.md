@@ -26,8 +26,8 @@ A literal can take the type it is used with. It is checked against that type's r
 ```typescript
 let small: i8 = 100
 const LIMIT: u8 = 255
-print(small + 27)        // 127
-print(small + 200)       // compile error: the value 200 does not fit i8
+println(small + 27)        // 127
+println(small + 200)       // compile error: the value 200 does not fit i8
 ```
 
 A whole-number literal next to a sized value takes that value's type, so `x + 120` works when `x` is an `i8`. A variable of type `int` is never converted on its own.
@@ -36,7 +36,7 @@ A literal above `9223372036854775807` is only allowed where a `u64` is expected:
 
 ```typescript
 let big: u64 = 18446744073709551615
-print(big)               // 18446744073709551615
+println(big)               // 18446744073709551615
 let wrong: int = 9223372036854775808
 // compile error: the value 9223372036854775808 does not fit int
 ```
@@ -51,9 +51,9 @@ Arithmetic on any sized type wraps around its range by default. The value that l
 
 ```typescript
 let a: i8 = 100
-print(a + 100)           // -56
+println(a + 100)           // -56
 let b: u8 = 250
-print(b + 10)            // 4
+println(b + 10)            // 4
 ```
 
 With `#> strict` at the top of the file, a result that leaves the range is an error instead:
@@ -61,7 +61,7 @@ With `#> strict` at the top of the file, a result that leaves the range is an er
 ```typescript
 #> strict
 let a: i8 = 100
-print(a + 100)
+println(a + 100)
 // runtime error: addition overflow in i8: the result is outside i8's range -128..=127 (#> strict)
 ```
 
@@ -79,9 +79,9 @@ print(a + 100)
 
 ```typescript
 const MAX: u64 = 18446744073709551615
-print(MAX)               // 18446744073709551615
-print(MAX / 2)           // 9223372036854775807
-print(MAX + 1)           // 0
+println(MAX)               // 18446744073709551615
+println(MAX / 2)           // 9223372036854775807
+println(MAX + 1)           // 0
 ```
 
 Converting a `u64` to `int` is an error when the value is above `9223372036854775807`, because it does not fit. Use `@into.int` only for values that fit.
@@ -93,8 +93,8 @@ Converting a `u64` to `int` is an error when the value is above `922337203685477
 ```typescript
 let x: f32 = 0.1
 let y: f32 = 0.2
-print(x + y)             // 0.3
-print(x == 0.1)          // true
+println(x + y)             // 0.3
+println(x == 0.1)          // true
 ```
 
 Printing an `f32` shows the shortest text that reads back as the same `f32`, so `0.1` prints as `0.1`, not as the long 64-bit form. Arrays and maps of `f32` and `u64` print the same way.
@@ -106,10 +106,10 @@ A decimal literal next to an `f32` takes `f32`. Mixing `f32` with `float` is a t
 Each sized type has a conversion. It takes an `int` (or another integer type) and gives the sized value:
 
 ```typescript
-print(@into.u8(200))     // 200
-print(@into.u8(300))     // compile error: the value 300 does not fit u8 ... use @into.u8w to wrap it
-print(@into.u8w(300))    // 44
-print(@into.i8w(200))    // -56
+println(@into.u8(200))     // 200
+println(@into.u8(300))     // compile error: the value 300 does not fit u8 ... use @into.u8w to wrap it
+println(@into.u8w(300))    // 44
+println(@into.i8w(200))    // -56
 ```
 
 The `w` names wrap into the range. `@into.u64w(-1)` is `18446744073709551615`. The names without `w` are checked: a value that does not fit is an error, and a literal is checked at compile time.
@@ -120,10 +120,10 @@ Floats convert from `u64` and from `f32` too:
 
 ```typescript
 const MAX: u64 = 18446744073709551615
-print(@into.float(MAX))                    // 1.8446744073709552e19
-print(@into.f32(MAX))                      // 18446744000000000000.0
+println(@into.float(MAX))                    // 1.8446744073709552e19
+println(@into.f32(MAX))                      // 18446744000000000000.0
 let x: f32 = 0.1
-print(@into.float(x))                      // 0.10000000149011612
+println(@into.float(x))                      // 0.10000000149011612
 ```
 
 `@into.f32(x)` rounds a `float` to `f32` once. `@into.int(x)` on an `f32` drops the decimal part, as for `float`.
@@ -133,11 +133,11 @@ print(@into.float(x))                      // 0.10000000149011612
 Each sized integer has `max`, `min` and `bits`. Each one has the type of its own value:
 
 ```typescript
-print(i8::max)          // 127
-print(i8::min)          // -128
-print(u16::max)         // 65535
-print(u64::max)         // 18446744073709551615
-print(i32::bits)        // 32
+println(i8::max)          // 127
+println(i8::min)          // -128
+println(u16::max)         // 65535
+println(u64::max)         // 18446744073709551615
+println(i32::bits)        // 32
 ```
 
 `f32` has `max`, `min` (the most negative value), `epsilon`, `inf` and `nan`. `int` and `float` have their own list: see [What's new](../whats-new.md).
@@ -148,7 +148,7 @@ The `@math` functions accept `f32`. The argument is read as a `float` (no loss),
 
 ```typescript
 let x: f32 = 2.0
-print(@math.sqrt(x))     // 1.4142135
+println(@math.sqrt(x))     // 1.4142135
 ```
 
 ## Limits

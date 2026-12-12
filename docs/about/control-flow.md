@@ -10,11 +10,11 @@ A condition goes in parentheses, and each branch uses braces:
 let score = 72
 
 if (score >= 90) {
-    print("excellent")
+    println("excellent")
 } elif (score >= 70) {
-    print("passed")
+    println("passed")
 } else {
-    print("failed")
+    println("failed")
 }
 ```
 
@@ -35,7 +35,7 @@ let result = if (score >= 70) {
     "failed"
 }
 
-print(result)
+println(result)
 ```
 
 Output:
@@ -52,8 +52,8 @@ passed
 let day = 6
 
 when (day) {
-    6, 7 { print("weekend") }
-    else { print("weekday") }
+    6, 7 { println("weekend") }
+    else { println("weekday") }
 }
 ```
 
@@ -73,7 +73,7 @@ weekend
 let n = 3
 
 while (n > 0) {
-    print(n)
+    println(n)
     n -= 1
 }
 ```
@@ -95,7 +95,7 @@ do {
     tries += 1
 } while (tries < 3)
 
-print(tries)
+println(tries)
 ```
 
 Output:
@@ -112,7 +112,7 @@ A `for` loop walks through a collection. The loop variable goes in parentheses, 
 let fruits = ["apple", "pear", "fig"]
 
 for (fruit in fruits) {
-    print(fruit)
+    println(fruit)
 }
 ```
 
@@ -120,7 +120,7 @@ Add a second name to get the index as well. The index comes first:
 
 ```typescript
 for (i, fruit in fruits) {
-    print(i, fruit)
+    println(i, fruit)
 }
 ```
 
@@ -131,7 +131,7 @@ A range produces a sequence of whole numbers, without building a list. The two f
 
 ```typescript
 for (i in 0..5) {
-    print(i)
+    println(i)
 }
 ```
 
@@ -147,7 +147,7 @@ Output:
 
 ```typescript
 for (i in 0...5) {
-    print(i)
+    println(i)
 }
 ```
 
@@ -166,7 +166,7 @@ Add `step` to change the increment:
 
 ```typescript
 for (i in 0..10 step 2) {
-    print(i)
+    println(i)
 }
 ```
 
@@ -194,7 +194,7 @@ for (n in 1...10) {
     if (n > 6) {
         break
     }
-    print(n)
+    println(n)
 }
 ```
 

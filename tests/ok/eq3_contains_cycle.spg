@@ -5,4 +5,4 @@ struct Node {
 let n = Node { value: 1, items: [] }
 n.items.push(n)
 let pool = [n]
-print(pool.contains(n), pool.indexOf(n))
+println(pool.contains(n), pool.indexOf(n))

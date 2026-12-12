@@ -4,4 +4,4 @@ fn dobro<T: Numeric>(n: T) -> T {
 let g = fn(x: int) -> int {
     return dobro(x)
 }
-print(g(4))
+println(g(4))

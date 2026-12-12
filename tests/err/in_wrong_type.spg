@@ -1,1 +1,1 @@
-print(2 in ["a", "b"])
+println(2 in ["a", "b"])

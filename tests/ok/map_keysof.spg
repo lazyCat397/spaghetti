@@ -1,8 +1,8 @@
 let stock: map<string, int> = ["Crème": 5, "Milk": 3, "Eggs": 6, "Butter": 2, "Cheese": 4, "Résumé": 6]
-print(@map.keysOf(stock, 6))
-print(@map.keysOf(stock, 2), @map.keysOf(stock, 99))
+println(@map.keysOf(stock, 6))
+println(@map.keysOf(stock, 2), @map.keysOf(stock, 99))
 let nums: map<int, bool> = [1: true, 2: false, 3: true]
-print(@map.keysOf(nums, true), @map.keysOf(nums, false)[0])
-print(stock.keysOf(3))
+println(@map.keysOf(nums, true), @map.keysOf(nums, false)[0])
+println(stock.keysOf(3))
 let empty: map<string, string> = [:]
-print(@map.keysOf(empty, "x"))
+println(@map.keysOf(empty, "x"))

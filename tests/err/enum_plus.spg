@@ -1,2 +1,2 @@
 enum Color { Red }
-print(Color.Red + Color.Red)
+println(Color.Red + Color.Red)

@@ -2,4 +2,4 @@ fn add<T: int | float>(n: T) -> T {
     return n + 1
 }
 
-print(add("x"))
+println(add("x"))

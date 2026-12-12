@@ -12,4 +12,4 @@ while (i < 2000000) {
     i += 1
 }
 const frozen = root
-print(frozen.value, frozen.next[0].value)
+println(frozen.value, frozen.next[0].value)

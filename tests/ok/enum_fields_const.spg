@@ -8,7 +8,7 @@ const sealed = Bag.Items([1, 2])
 try {
     match_push(sealed)
 } catch (e) {
-    print("refused: ${e}")
+    println("refused: ${e}")
 }
 
 fn match_push(b: Bag) {
@@ -17,7 +17,7 @@ fn match_push(b: Bag) {
             xs.push(9)
         }
         Bag.Empty {
-            print("nothing")
+            println("nothing")
         }
     }
 }
@@ -26,9 +26,9 @@ let open = Bag.Items([5])
 match_push(open)
 when (open) {
     Bag.Items(xs) {
-        print(xs)
+        println(xs)
     }
     Bag.Empty {
-        print("nothing")
+        println("nothing")
     }
 }

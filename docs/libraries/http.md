@@ -6,8 +6,8 @@
 attach #http
 
 let page = http.get("https://example.com/")
-print(@into.string(page.status))
-print(page.body)
+println(@into.string(page.status))
+println(page.body)
 ```
 
 Requests use HTTPS through the trust store of the operating system, so a certificate that your browser accepts works here too.
@@ -46,7 +46,7 @@ let api = http.post(
     timeout: 10
 )
 
-print(api.body)
+println(api.body)
 ```
 
 The arguments can also be given by name, in any order, as in the example above.
@@ -75,9 +75,9 @@ attach #http
 let page = http.get("https://example.com/missing")
 
 if (page.status == 200) {
-    print(page.body)
+    println(page.body)
 } else {
-    print("the page answered with " + @into.string(page.status))
+    println("the page answered with " + @into.string(page.status))
 }
 ```
 
@@ -93,7 +93,7 @@ Response header names come back in **lowercase**, whatever case the server used.
 attach #http
 
 let page = http.get("https://example.com/")
-print(page.headers["content-type"])
+println(page.headers["content-type"])
 ```
 
 If a header comes back more than once, the map keeps only the last value.
@@ -115,8 +115,8 @@ attach #http
 
 try {
     let page = http.get(url: "https://example.com/", timeout: 2)
-    print(page.body)
+    println(page.body)
 } catch (e) {
-    print("no answer: " + e)
+    println("no answer: " + e)
 }
 ```

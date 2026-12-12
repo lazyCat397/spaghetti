@@ -7,5 +7,5 @@ fn double(b: Box<int>) -> Box<int> {
 fn make() -> Box<float> {
     return Box { value: 1.5 }
 }
-print(double(Box { value: 21 }).value)
-print(make().value)
+println(double(Box { value: 21 }).value)
+println(make().value)

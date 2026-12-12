@@ -1,1 +1,1 @@
-print(@array.concat([1], ["a"]))
+println(@array.concat([1], ["a"]))

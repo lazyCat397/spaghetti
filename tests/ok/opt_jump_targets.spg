@@ -18,12 +18,12 @@ fn andOr(x: int, y: int) -> int {
     }
     return 0
 }
-print(lt(true, 1, 100, 5))
-print(lt(false, 1, 100, 5))
-print(plus(true, 10, 3))
-print(plus(false, 10, 3))
-print(viaCall(true, 4, 9))
-print(viaCall(false, 4, 9))
-print(andOr(1, 5))
-print(andOr(1, 50))
-print(andOr(99, 0))
+println(lt(true, 1, 100, 5))
+println(lt(false, 1, 100, 5))
+println(plus(true, 10, 3))
+println(plus(false, 10, 3))
+println(viaCall(true, 4, 9))
+println(viaCall(false, 4, 9))
+println(andOr(1, 5))
+println(andOr(1, 50))
+println(andOr(99, 0))

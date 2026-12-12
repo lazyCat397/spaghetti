@@ -1,2 +1,2 @@
 let zero: u64 = 0
-print(@json.getU64("{\"n\": -1}", "n", zero))
+println(@json.getU64("{\"n\": -1}", "n", zero))

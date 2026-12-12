@@ -1,2 +1,2 @@
 let a = [1, 2]
-print(@array.remove(a, 2))
+println(@array.remove(a, 2))

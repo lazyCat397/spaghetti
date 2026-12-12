@@ -2,4 +2,4 @@ const c = [1]
 fn get() -> array<int> { return c }
 let y = get()
 y.push(1)
-print("no error")
+println("no error")

@@ -1,2 +1,2 @@
 let b: bool = true
-print(b.int())
+println(b.int())

@@ -1,2 +1,2 @@
-print(@into.i8(-128));
-print(@into.u8(255));
+println(@into.i8(-128));
+println(@into.u8(255));

@@ -23,6 +23,6 @@ fn raise(s: Slow, to: int) -> task<int> {
 let s = Slow { level: 1 };
 let a = raise(s, 50)
 s.level = 7
-print("main wrote: ${s.level}")
-print("task a sees: ${a.wait()}")
-print("final: ${s.level}")
+println("main wrote: ${s.level}")
+println("task a sees: ${a.wait()}")
+println("final: ${s.level}")

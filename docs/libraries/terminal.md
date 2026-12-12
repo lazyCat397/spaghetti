@@ -8,7 +8,7 @@ attach #terminal
 let name = terminal.askString("name: ")
 let age = terminal.askInt("age: ")
 
-print(terminal.box("Hello, " + name + "!"))
+println(terminal.box("Hello, " + name + "!"))
 ```
 
 ## Asking questions
@@ -32,7 +32,7 @@ The functions without `Or` keep asking until they get a valid answer, and they f
 attach #terminal
 
 let port = terminal.askIntOr("port: ", 8080)
-print(port)
+println(port)
 ```
 
 ## What the user types
@@ -63,7 +63,7 @@ Use the `Or` functions when the program must still run without an answer:
 attach #terminal
 
 let name = terminal.askStringOr("name: ", "guest")
-print("hi " + name)
+println("hi " + name)
 ```
 
 ## Formatting
@@ -73,7 +73,7 @@ print("hi " + name)
 ```typescript
 attach #terminal
 
-print(terminal.rule(20, "="))   // ====================
+println(terminal.rule(20, "="))   // ====================
 ```
 
 **`terminal.center(text, width)`** puts `text` in the middle of a field `width` characters wide. When the space is odd, the extra space goes on the right. Text that is wider than `width` comes back unchanged:
@@ -81,9 +81,9 @@ print(terminal.rule(20, "="))   // ====================
 ```typescript
 attach #terminal
 
-print("[" + terminal.center("hi", 6) + "]")   // [  hi  ]
-print("[" + terminal.center("hi", 5) + "]")   // [ hi  ]
-print("[" + terminal.center("toolong", 3) + "]")   // [toolong]
+println("[" + terminal.center("hi", 6) + "]")   // [  hi  ]
+println("[" + terminal.center("hi", 5) + "]")   // [ hi  ]
+println("[" + terminal.center("toolong", 3) + "]")   // [toolong]
 ```
 
 **`terminal.box(text)`** puts `text` inside a frame of `+`, `-` and `|`:
@@ -91,7 +91,7 @@ print("[" + terminal.center("toolong", 3) + "]")   // [toolong]
 ```typescript
 attach #terminal
 
-print(terminal.box("hello"))
+println(terminal.box("hello"))
 // +-------+
 // | hello |
 // +-------+

@@ -1,1 +1,1 @@
-print(transform.parseInt("1"))
+println(transform.parseInt("1"))

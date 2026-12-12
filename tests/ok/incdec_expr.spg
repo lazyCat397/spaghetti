@@ -1,38 +1,38 @@
 let i = 5
 let a = ++i
-print(a)
-print(i)
+println(a)
+println(i)
 let b = i++
-print(b)
-print(i)
+println(b)
+println(i)
 i--
-print(i)
-print(--i)
+println(i)
+println(--i)
 let x;
-print(x)
+println(x)
 let f: float;
-print(f)
+println(f)
 let s: string;
-print("[${s}]")
+println("[${s}]")
 let m: map<string, int>;
-print(m.len())
+println(m.len())
 let arr = [10, 20, 30]
 let k = 0
-print(arr[k++])
-print(k)
+println(arr[k++])
+println(k)
 arr[1]++
-print(arr[1])
-print(arr[2]--)
-print(arr[2])
-print(++arr[0])
+println(arr[1])
+println(arr[2]--)
+println(arr[2])
+println(++arr[0])
 let v = 1.5
 v++
-print(v)
+println(v)
 let cnt: map<string, int> = ["a": 1]
 cnt["a"]++
-print(cnt["a"])
-print(cnt["a"]++)
-print(cnt["a"])
+println(cnt["a"])
+println(cnt["a"]++)
+println(cnt["a"])
 let t = 7
 t %= 4
-print(t)
+println(t)

@@ -1,2 +1,2 @@
 fn s(x: int | string) -> int { return x.int(); }
-print(s(1));
+println(s(1));

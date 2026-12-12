@@ -1,4 +1,4 @@
 fn sum_pair(t: (int, int)) -> int {
     return t.0 + t.1;
 }
-print(sum_pair((1, 2, 3)));
+println(sum_pair((1, 2, 3)));

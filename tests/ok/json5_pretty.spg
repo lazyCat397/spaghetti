@@ -15,9 +15,9 @@ enum E {
     Plain
 }
 let o = Outer { x: 1, inner: Inner { a: 2, f: 2.0 }, tags: ["t1", "t2"], m: ["k": 3, "j": 4], ok: true, e: none }
-print(@json.stringify(o))
-print(@json.pretty(o))
-print(@json.pretty([[1, 2], [], [3]]))
-print(@json.stringify(E.Pair(7, "w")), @json.stringify(E.Plain))
+println(@json.stringify(o))
+println(@json.pretty(o))
+println(@json.pretty([[1, 2], [], [3]]))
+println(@json.stringify(E.Pair(7, "w")), @json.stringify(E.Plain))
 let shared = [7, 8]
-print(@json.stringify([shared, shared]))
+println(@json.stringify([shared, shared]))

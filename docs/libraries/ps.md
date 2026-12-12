@@ -8,9 +8,9 @@ attach #ps
 let result = ps.run("Get-Date -Format yyyy")
 
 if (result.success) {
-    print("year: " + result.output)
+    println("year: " + result.output)
 } else {
-    print("failed with code " + @into.string(result.code))
+    println("failed with code " + @into.string(result.code))
 }
 ```
 
@@ -24,15 +24,15 @@ Output is always read and sent as UTF-8, so accents and other non-ASCII text com
 
 ```typescript
 let result = ps.run("Get-ChildItem | Measure-Object | Select-Object -ExpandProperty Count", 10)
-print(result.output)
+println(result.output)
 ```
 
 A command that runs but fails is not an error. You get a `PsResult` with `success: false`, and the details are in `code` and `error`:
 
 ```typescript
 let bad = ps.run("exit 7")
-print(@into.string(bad.code))     // 7
-print(@into.string(bad.success))  // false
+println(@into.string(bad.code))     // 7
+println(@into.string(bad.success))  // false
 ```
 
 ### When the timeout runs out
@@ -48,7 +48,7 @@ print(@into.string(bad.success))  // false
 let slow = ps.run("Start-Sleep -Seconds 5", 1)
 
 if (!slow.success) {
-    print("code " + @into.string(slow.code) + ": " + slow.error)   // code -1: timed out after 1s
+    println("code " + @into.string(slow.code) + ": " + slow.error)   // code -1: timed out after 1s
 }
 ```
 
@@ -82,9 +82,9 @@ This also works when the program is started with just a file name, such as `spg 
 
 ```typescript
 try {
-    print(ps.version())
+    println(ps.version())
 } catch (e) {
-    print("no PowerShell here: " + e)   // ... PowerShell not found (tried pwsh and powershell)
+    println("no PowerShell here: " + e)   // ... PowerShell not found (tried pwsh and powershell)
 }
 ```
 
@@ -92,9 +92,9 @@ try {
 
 ```typescript
 if (ps.isAvailable()) {
-    print("PowerShell " + ps.version())
+    println("PowerShell " + ps.version())
 } else {
-    print("PowerShell is not available")
+    println("PowerShell is not available")
 }
 ```
 

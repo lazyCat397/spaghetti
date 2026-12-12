@@ -5,8 +5,8 @@ let z: i8 = -5;
 fn same(x: i8) -> i8 {
     return x;
 }
-print(ONE);
-print(LOW);
-print(HIGH);
-print(z);
-print(same(42));
+println(ONE);
+println(LOW);
+println(HIGH);
+println(z);
+println(same(42));

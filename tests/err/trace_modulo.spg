@@ -4,4 +4,4 @@ fn outer() -> int {
     return risky(9)
 }
 
-print(outer())
+println(outer())

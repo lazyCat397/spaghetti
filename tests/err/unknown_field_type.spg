@@ -1,4 +1,4 @@
 struct Caixa {
     v: T
 }
-print(1)
+println(1)

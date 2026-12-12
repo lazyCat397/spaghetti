@@ -21,4 +21,4 @@ while (i < 20000) {
     total += leaves(t)
     i += 1
 }
-print(total)
+println(total)

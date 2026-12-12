@@ -1447,11 +1447,11 @@ impl Checker {
     fn check_builtin_call_body(&mut self, name: String, typed_args: Vec<TypedExpr>, pos: &p::Pos) -> Option<TypedExpr> {
         let builtins = builtin_signatures();
         let overloads = builtins.get(&name).expect("the caller checked that this is a builtin");
-        // `print` / `printError` take ANY number of args (zero
+        // `print`, `println`, `printError` and `printlnError` take ANY number of args (zero
         // included), each of any type. the table's single-`Any`
         // signature is just their name tag. they never fail on arity. free speech.
         if let Some(first) = overloads.first() {
-            if matches!(first.id, BuiltinId::Print | BuiltinId::PrintError) {
+            if matches!(first.id, BuiltinId::Print | BuiltinId::PrintLn | BuiltinId::PrintError | BuiltinId::PrintLnError) {
                 for (i, a) in typed_args.iter().enumerate() {
                     if !ty_matches(&Ty::Any, a.ty()) {
                         self.errors.push(TypeError::ArgTypeMismatch {

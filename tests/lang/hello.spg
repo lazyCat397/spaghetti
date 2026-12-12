@@ -8,7 +8,7 @@ let x = 10
 const name: string = "spaghetti"
 
 if (x > 5) {
-    print("grande")
+    println("grande")
 } else {
-    print("pequeno")
+    println("pequeno")
 }

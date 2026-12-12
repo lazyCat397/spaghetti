@@ -44,8 +44,8 @@ fn first_flag(e: Event) -> bool {
 
 let events = [Event.Tick, Event.Key("a"), Event.Move(Point { x: 3, y: 4 }), Event.Pair(7, true), Event.Batch([1, 2, 3])]
 for (e in events) {
-    print(describe(e))
+    println(describe(e))
 }
-print(first_flag(Event.Pair(1, true)), first_flag(Event.Pair(1, false)), first_flag(Event.Tick))
-print(events[2])
-print(type(events[3]))
+println(first_flag(Event.Pair(1, true)), first_flag(Event.Pair(1, false)), first_flag(Event.Tick))
+println(events[2])
+println(type(events[3]))

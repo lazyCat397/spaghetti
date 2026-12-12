@@ -5,23 +5,23 @@ struct Score {
         if (p < 0) {
             return
         }
-        print("guard 1 saw ${p}")
+        println("guard 1 saw ${p}")
     }
 
     guard (me.points as q) {
         if (q > 100) {
             throw "too high"
         }
-        print("guard 2 saw ${q}")
+        println("guard 2 saw ${q}")
     }
 }
 
 let s = Score { points: 5 }
 s.points = -3
-print("after negative: ${s.points}")
+println("after negative: ${s.points}")
 try {
     s.points = 500
 } catch (e) {
-    print("refused: ${e}")
+    println("refused: ${e}")
 }
-print("final: ${s.points}")
+println("final: ${s.points}")

@@ -5,4 +5,4 @@ while (i < 100) {
     x = x + STEP;
     i = i + 1;
 }
-print(x);
+println(x);

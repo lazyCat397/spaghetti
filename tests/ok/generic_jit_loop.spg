@@ -7,4 +7,4 @@ for (i in 0..200000) {
     total = total + add(i)
     f = f + add(0.5)
 }
-print(total, f)
+println(total, f)

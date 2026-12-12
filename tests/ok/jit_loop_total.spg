@@ -4,7 +4,7 @@ let total = 0
         total = total + i
         i = i + 1
     }
-print("total", total)
+println("total", total)
 
 fn sum_to(n: int) -> int {
     let s = 0
@@ -15,4 +15,4 @@ fn sum_to(n: int) -> int {
         }
     return s
 }
-print(sum_to(10))
+println(sum_to(10))

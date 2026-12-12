@@ -7,4 +7,4 @@ struct Box<T> {
 }
 let b = Box { value: 1 }
 let x = b.make()
-print(1)
+println(1)

@@ -15,4 +15,4 @@ fn double(x: int) -> int {
 }
 
 let a = E.A(S { f: double })
-print(a)
+println(a)

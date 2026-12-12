@@ -19,5 +19,5 @@ fn push(xs: List, v: int) -> List {
 }
 
 let xs = push(push(push(List.Nil, 1), 2), 3)
-print(sum(xs))
-print(xs)
+println(sum(xs))
+println(xs)

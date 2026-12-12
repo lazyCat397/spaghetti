@@ -14,9 +14,9 @@ Strings are written with double quotes, and they can be joined with `+` only whe
 
 ```typescript
 let greeting = "Hi " + "there"
-print(greeting)   // Hi there
+println(greeting)   // Hi there
 
-print("x" + 1)
+println("x" + 1)
 // operator Add not supported for string and int
 ```
 
@@ -27,10 +27,10 @@ To join a number, convert it first with `@into.string` (see below).
 Inside double quotes, these escapes work:
 
 ```typescript
-print("say \"hi\"")   // say "hi"
-print("back\\slash")  // back\slash
-print("line\tone")    // a tab between "line" and "one"
-print("a\nb")         // two lines: a, then b
+println("say \"hi\"")   // say "hi"
+println("back\\slash")  // back\slash
+println("line\tone")    // a tab between "line" and "one"
+println("a\nb")         // two lines: a, then b
 ```
 
 ### Interpolation
@@ -41,13 +41,13 @@ Put an expression inside `${ }` to insert its value into the string:
 let name = "Ana"
 let age = 30
 
-print("Hi ${name}, you are ${age + 1}")   // Hi Ana, you are 31
+println("Hi ${name}, you are ${age + 1}")   // Hi Ana, you are 31
 ```
 
 A `$` that is not followed by `{` is just a character:
 
 ```typescript
-print("cost: $5")   // cost: $5
+println("cost: $5")   // cost: $5
 ```
 
 ### Raw strings
@@ -55,9 +55,9 @@ print("cost: $5")   // cost: $5
 Single quotes make a raw string. Nothing inside is interpreted, so there are no escapes and no interpolation:
 
 ```typescript
-print('raw ${name} stays as is')   // raw ${name} stays as is
-print('print("hi")')               // print("hi")
-print('a\nb')                      // a\nb (backslash and n, not a new line)
+println('raw ${name} stays as is')   // raw ${name} stays as is
+println('println("hi")')               // println("hi")
+println('a\nb')                      // a\nb (backslash and n, not a new line)
 ```
 
 Raw strings are useful for text that contains a lot of quotes or backslashes, like code or paths.
@@ -67,18 +67,18 @@ Raw strings are useful for text that contains a lot of quotes or backslashes, li
 `@str.len` counts characters, not bytes. So accented letters count as one each:
 
 ```typescript
-print(@str.len("olá"))   // 3
-print("".len())          // 0
+println(@str.len("olá"))   // 3
+println("".len())          // 0
 ```
 
 ### Changing case and spaces
 
 ```typescript
-print(@str.toUpper("abc"))       // ABC
-print(@str.toLower("ABC"))       // abc
-print(@str.trim("  Hello  "))    // Hello
-print(@str.trimStart("  Hello")) // Hello
-print(@str.trimEnd("Hello  "))   // Hello
+println(@str.toUpper("abc"))       // ABC
+println(@str.toLower("ABC"))       // abc
+println(@str.trim("  Hello  "))    // Hello
+println(@str.trimStart("  Hello")) // Hello
+println(@str.trimEnd("Hello  "))   // Hello
 ```
 
 `trim` removes spaces from both ends. `trimStart` and `trimEnd` remove them from one end only.
@@ -88,9 +88,9 @@ print(@str.trimEnd("Hello  "))   // Hello
 `padStart` and `padEnd` make a string at least a given length. The default fill is a space. You can pass a different fill:
 
 ```typescript
-print(@str.padStart("7", 3))          //   7
-print(@str.padStart("7", 3, "0"))     // 007
-print(@str.padEnd("ab", 4, "."))      // ab..
+println(@str.padStart("7", 3))          //   7
+println(@str.padStart("7", 3, "0"))     // 007
+println(@str.padEnd("ab", 4, "."))      // ab..
 ```
 
 If the string is already long enough, it is returned as is.
@@ -100,17 +100,17 @@ If the string is already long enough, it is returned as is.
 `contains`, `startsWith` and `endsWith` answer yes or no:
 
 ```typescript
-print(@str.contains("Hello", "ell"))    // true
-print(@str.startsWith("Hello", "He"))   // true
-print(@str.endsWith("Hello", "lo"))     // true
+println(@str.contains("Hello", "ell"))    // true
+println(@str.startsWith("Hello", "He"))   // true
+println(@str.endsWith("Hello", "lo"))     // true
 ```
 
 `indexOf` gives the position of the first match, and `lastIndexOf` gives the last one. Positions count characters, and they start at `0`. If nothing matches, both return `-1`:
 
 ```typescript
-print(@str.indexOf("hello", "l"))       // 2
-print(@str.lastIndexOf("hello", "l"))   // 3
-print(@str.indexOf("hello", "z"))       // -1
+println(@str.indexOf("hello", "l"))       // 2
+println(@str.lastIndexOf("hello", "l"))   // 3
+println(@str.indexOf("hello", "z"))       // -1
 ```
 
 ### Taking parts of a string
@@ -118,19 +118,19 @@ print(@str.indexOf("hello", "z"))       // -1
 `charAt` gives one character as a string:
 
 ```typescript
-print(@str.charAt("Hello", 1))   // e
+println(@str.charAt("Hello", 1))   // e
 ```
 
 `substring` takes from a start position up to an end position. The end is not included:
 
 ```typescript
-print(@str.substring("Hello", 1, 4))   // ell
+println(@str.substring("Hello", 1, 4))   // ell
 ```
 
 `slice` is another name for `substring`, with the same rules. It is handy when you come from languages that call it that:
 
 ```typescript
-print(@str.slice("Hello", 1, 4))   // ell
+println(@str.slice("Hello", 1, 4))   // ell
 ```
 
 Asking past the end of the string is a runtime error. Check the length first if you are not sure.
@@ -138,9 +138,9 @@ Asking past the end of the string is a runtime error. Check the length first if 
 `split` breaks a string into an array. Empty pieces are kept:
 
 ```typescript
-print(@str.split("a,b,c", ","))   // [a, b, c]
-print(@str.split("a,,b", ","))    // [a, , b]
-print(@str.split("abc", ""))      // [a, b, c]
+println(@str.split("a,b,c", ","))   // [a, b, c]
+println(@str.split("a,,b", ","))    // [a, , b]
+println(@str.split("abc", ""))      // [a, b, c]
 ```
 
 ### Replacing and repeating
@@ -148,14 +148,14 @@ print(@str.split("abc", ""))      // [a, b, c]
 `replace` changes every match:
 
 ```typescript
-print(@str.replace("a-b-c", "-", "+"))   // a+b+c
+println(@str.replace("a-b-c", "-", "+"))   // a+b+c
 ```
 
 `repeat` joins copies of a string:
 
 ```typescript
-print(@str.repeat("ab", 3))    // ababab
-print("A".repeat(0) + "|")     // |
+println(@str.repeat("ab", 3))    // ababab
+println("A".repeat(0) + "|")     // |
 ```
 
 ### Type errors
@@ -163,7 +163,7 @@ print("A".repeat(0) + "|")     // |
 Passing a number where a string is expected:
 
 ```typescript
-print(@str.toUpper(42))
+println(@str.toUpper(42))
 // '@str.toUpper' argument #1 expects string, got int
 ```
 
@@ -174,7 +174,7 @@ The sized integers (`i8` to `u64`) and `f32` are described in [Numbers](numbers.
 Spaghetti has two number types, `int` and `float`. They never mix on their own. You cannot add an `int` to a `float`, and you cannot pass an `int` where a `float` is expected:
 
 ```typescript
-print(@math.sqrt(16))
+println(@math.sqrt(16))
 // '@math.sqrt' argument #1 expects float, got int
 ```
 
@@ -183,9 +183,9 @@ Write `16.0` instead, or convert the value with `@into.float` (see below).
 A float always shows its fraction, even when it is zero, so it never looks like an int:
 
 ```typescript
-print(2.0)              // 2.0
-print(0.1 + 0.2)        // 0.30000000000000004
-print(1.0 / 3.0)        // 0.3333333333333333
+println(2.0)              // 2.0
+println(0.1 + 0.2)        // 0.30000000000000004
+println(1.0 / 3.0)        // 0.3333333333333333
 ```
 
 ### Number literals
@@ -194,30 +194,30 @@ Underscores make long numbers easier to read. They must sit between two digits:
 
 ```typescript
 let population = 1_000_000
-print(population)       // 1000000
+println(population)       // 1000000
 ```
 
 Hex (`0x`) and binary (`0b`) literals are ints:
 
 ```typescript
-print(0xFF_00)          // 65280
-print(0b1010_0001)      // 161
+println(0xFF_00)          // 65280
+println(0b1010_0001)      // 161
 ```
 
 Scientific notation is a float, so `1e6` prints as `1000000.0`. For an int, write
 `1_000_000`:
 
 ```typescript
-print(1e6)              // 1000000.0
-print(2.5e-3)           // 0.0025
+println(1e6)              // 1000000.0
+println(2.5e-3)           // 0.0025
 ```
 
 ### Basic math
 
 ```typescript
-print(@math.abs(-5))          // 5
-print(@math.abs(-2.5))        // 2.5
-print(@math.pow(2.0, 10.0))   // 1024.0
+println(@math.abs(-5))          // 5
+println(@math.abs(-2.5))        // 2.5
+println(@math.pow(2.0, 10.0))   // 1024.0
 ```
 
 `abs` works with either type and gives the same type back.
@@ -225,10 +225,10 @@ print(@math.pow(2.0, 10.0))   // 1024.0
 Rounding turns a `float` into an `int`:
 
 ```typescript
-print(@math.floor(2.7))    // 2
-print(@math.ceil(2.1))     // 3
-print(@math.round(2.5))    // 3
-print(@math.round(-2.5))   // -3
+println(@math.floor(2.7))    // 2
+println(@math.ceil(2.1))     // 3
+println(@math.round(2.5))    // 3
+println(@math.round(-2.5))   // -3
 ```
 
 `round` goes to the nearest whole number. A half always goes away from zero, so `2.5` becomes `3` and `-2.5` becomes `-3`.
@@ -236,7 +236,7 @@ print(@math.round(-2.5))   // -3
 `sqrt` and `pow` take floats:
 
 ```typescript
-print(@math.sqrt(16.0))   // 4.0
+println(@math.sqrt(16.0))   // 4.0
 ```
 
 `isNaN` tells whether a float is NaN (not a number, what `0.0 / 0.0` gives). NaN is
@@ -244,31 +244,31 @@ the one value that is not equal to itself, so use `isNaN` to check for it. Infin
 is not NaN:
 
 ```typescript
-print(@math.isNaN(float::nan))   // true
-print(float::inf.isNaN())        // false
+println(@math.isNaN(float::nan))   // true
+println(float::inf.isNaN())        // false
 ```
 
 `min` and `max` work with two `int`s or two `float`s, and the two values must have the same type:
 
 ```typescript
-print(@math.min(3, 9))       // 3
-print(@math.max(3, 9))       // 9
-print(@math.min(1.5, 0.5))   // 0.5
+println(@math.min(3, 9))       // 3
+println(@math.max(3, 9))       // 9
+println(@math.min(1.5, 0.5))   // 0.5
 ```
 
 `sign` gives `-1`, `0` or `1`, as an `int`:
 
 ```typescript
-print(@math.sign(-4))    // -1
-print(@math.sign(0))     // 0
-print(@math.sign(2.0))   // 1
+println(@math.sign(-4))    // -1
+println(@math.sign(0))     // 0
+println(@math.sign(2.0))   // 1
 ```
 
 `clamp(x, low, high)` keeps `x` between `low` and `high`:
 
 ```typescript
-print(@math.clamp(15, 0, 10))         // 10
-print(@math.clamp(-3.0, 0.0, 1.0))    // 0.0
+println(@math.clamp(15, 0, 10))         // 10
+println(@math.clamp(-3.0, 0.0, 1.0))    // 0.0
 ```
 
 If `low` is greater than `high`, it is a runtime error.
@@ -278,10 +278,10 @@ If `low` is greater than `high`, it is a runtime error.
 `pi`, `e` and `tau` are functions. Call them with a number of decimal places to round the result, or with nothing for the default:
 
 ```typescript
-print(@math.pi(4))    // 3.1416
-print(@math.pi())     // 3.14
-print(@math.e(3))     // 2.718
-print(@math.tau(2))   // 6.28
+println(@math.pi(4))    // 3.1416
+println(@math.pi())     // 3.14
+println(@math.e(3))     // 2.718
+println(@math.tau(2))   // 6.28
 ```
 
 The number of decimal places must not be negative. Asking for more places than a float can hold just gives the full value.
@@ -291,11 +291,11 @@ The number of decimal places must not be negative. Asking for more places than a
 These all take and return floats:
 
 ```typescript
-print(@math.sin(0.0))                // 0.0
-print(@math.atan2(1.0, 1.0))         // 0.7853981633974483
-print(@math.log10(1000.0))           // 3.0
-print(@math.log2(8.0))               // 3.0
-print(@math.toDegrees(@math.pi()))   // 179.9087476710785, because pi() without decimals is 3.14
+println(@math.sin(0.0))                // 0.0
+println(@math.atan2(1.0, 1.0))         // 0.7853981633974483
+println(@math.log10(1000.0))           // 3.0
+println(@math.log2(8.0))               // 3.0
+println(@math.toDegrees(@math.pi()))   // 179.9087476710785, because pi() without decimals is 3.14
 ```
 
 The full list is `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `toRadians` and `toDegrees`.
@@ -306,7 +306,7 @@ The full list is `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `l
 
 ```typescript
 let r = @math.random()
-print(r >= 0.0 && r < 1.0)   // true
+println(r >= 0.0 && r < 1.0)   // true
 ```
 
 ### Methods on numbers
@@ -314,10 +314,10 @@ print(r >= 0.0 && r < 1.0)   // true
 Every function above that takes a number first can be called as a method. Note that a negative literal needs parentheses, because `-3.sign()` means `-(3.sign())`:
 
 ```typescript
-print((-3).abs())    // 3
-print(3.min(9))      // 3
-print(16.0.sqrt())   // 4.0
-print((-3).sign())   // -1
+println((-3).abs())    // 3
+println(3.min(9))      // 3
+println(16.0.sqrt())   // 4.0
+println((-3).sign())   // -1
 ```
 
 ## Converting: `@into`
@@ -329,17 +329,17 @@ print((-3).sign())   // -1
 `@into.string` turns any value into text, using the same format as `print`. The text of one value is limited to 16 MiB. A larger value is an error, never a cut text, and `print` has the same limit for one call:
 
 ```typescript
-print(@into.string(42))       // 42
-print(@into.string(2.5))      // 2.5
-print(@into.string(true))     // true
-print(@into.string([1, 2]))   // [1, 2]
+println(@into.string(42))       // 42
+println(@into.string(2.5))      // 2.5
+println(@into.string(true))     // true
+println(@into.string([1, 2]))   // [1, 2]
 ```
 
 The method form works on any value:
 
 ```typescript
-print(42.string())     // 42
-print(true.string())   // true
+println(42.string())     // 42
+println(true.string())   // true
 ```
 
 ### To int
@@ -347,33 +347,33 @@ print(true.string())   // true
 From a `float`, the decimal part is dropped:
 
 ```typescript
-print(@into.int(42.9))    // 42
-print(@into.int(-42.9))   // -42
+println(@into.int(42.9))    // 42
+println(@into.int(-42.9))   // -42
 ```
 
 From a `string`, the text must be a whole number. Spaces around it are allowed:
 
 ```typescript
-print(@into.int("42"))      // 42
-print(@into.int("  7  "))   // 7
-print(@into.int("-0"))      // 0
-print(@into.int("+5"))      // 5
+println(@into.int("42"))      // 42
+println(@into.int("  7  "))   // 7
+println(@into.int("-0"))      // 0
+println(@into.int("+5"))      // 5
 ```
 
 Text that is not a whole number is a runtime error:
 
 ```typescript
-print(@into.int("abc"))
+println(@into.int("abc"))
 // runtime error: cannot parse "abc" as int
 
-print(@into.int("4.5"))
+println(@into.int("4.5"))
 // runtime error: cannot parse "4.5" as int
 ```
 
 A `bool` cannot go to `int`:
 
 ```typescript
-print(@into.int(true))
+println(@into.int(true))
 // '@into.int' argument #1 expects float, got bool
 ```
 
@@ -382,22 +382,22 @@ print(@into.int(true))
 From an `int`, the value is the same number as a float:
 
 ```typescript
-print(@into.float(3))         // 3.0
-print(@into.float(3) / 2.0)   // 1.5
+println(@into.float(3))         // 3.0
+println(@into.float(3) / 2.0)   // 1.5
 ```
 
 From a `string`, the text can be a decimal or an exponent. Spaces around it are allowed:
 
 ```typescript
-print(@into.float("3.5"))     // 3.5
-print(@into.float("1e3"))     // 1000.0
-print(@into.float("  3.5"))   // 3.5
+println(@into.float("3.5"))     // 3.5
+println(@into.float("1e3"))     // 1000.0
+println(@into.float("  3.5"))   // 3.5
 ```
 
 Text that is not a number is a runtime error:
 
 ```typescript
-print(@into.float("x"))
+println(@into.float("x"))
 // runtime error: cannot parse "x" as float
 ```
 
@@ -406,10 +406,10 @@ print(@into.float("x"))
 All three work as methods on their source value:
 
 ```typescript
-print(3.5.int())          // 3
-print("9".int())          // 9
-print("2.5".float())      // 2.5
-print(5.float().sqrt())   // 2.23606797749979
+println(3.5.int())          // 3
+println("9".int())          // 9
+println("2.5".float())      // 2.5
+println(5.float().sqrt())   // 2.23606797749979
 ```
 
 ### Edge cases with `int`
@@ -417,8 +417,8 @@ print(5.float().sqrt())   // 2.23606797749979
 Converting `NaN` to `int` gives `0`. A value too large for `int`, including infinity, becomes the largest `int`:
 
 ```typescript
-print(@into.int(0.0 / 0.0))   // 0
-print(@into.int(1.0 / 0.0))   // 9223372036854775807
+println(@into.int(0.0 / 0.0))   // 0
+println(@into.int(1.0 / 0.0))   // 9223372036854775807
 ```
 
 ## Limits

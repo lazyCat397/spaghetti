@@ -3,4 +3,4 @@ struct Q {
         return me.zzz
     }
 }
-print(Q {}.f())
+println(Q {}.f())

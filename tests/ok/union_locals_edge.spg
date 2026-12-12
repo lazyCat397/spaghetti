@@ -65,4 +65,4 @@ for (i in 0..80) {
     total += captured(f)
     total += region_loop(i % 4)
 }
-print(total)
+println(total)

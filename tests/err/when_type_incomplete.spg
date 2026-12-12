@@ -3,4 +3,4 @@ fn h(n: int | string) -> int {
         "int" { return n }
     }
 }
-print(h(3))
+println(h(3))

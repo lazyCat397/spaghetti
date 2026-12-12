@@ -10,7 +10,7 @@ attach #toml
 let config = @file.read("config.toml")
 
 let port = toml.getInt(text: config, path: "server.port", fallback: 8080)
-print(port)
+println(port)
 ```
 
 ## Functions
@@ -49,8 +49,8 @@ attach #toml
 
 let config = "name = \"spg\"\n[server]\nhost = \"local\"\n"
 
-print(toml.getString(text: config, path: "server.host", fallback: "0.0.0.0"))   // local
-print(toml.getString(text: config, path: "server.port", fallback: "none"))      // none
+println(toml.getString(text: config, path: "server.host", fallback: "0.0.0.0"))   // local
+println(toml.getString(text: config, path: "server.port", fallback: "none"))      // none
 ```
 
 Two kinds of path cannot be reached:
@@ -88,9 +88,9 @@ These cases are errors, which you can catch with `try`:
 attach #toml
 
 try {
-    print(toml.getInt(text: "ratio = 0.5", path: "ratio", fallback: 0))
+    println(toml.getInt(text: "ratio = 0.5", path: "ratio", fallback: 0))
 } catch (e) {
-    print(e)   // toml.getInt: the value at 'ratio' is a float, not an integer
+    println(e)   // toml.getInt: the value at 'ratio' is a float, not an integer
 }
 ```
 

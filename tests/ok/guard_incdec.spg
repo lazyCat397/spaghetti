@@ -12,15 +12,15 @@ struct Meter {
 let m = Meter { reading: 98, factor: 1.5 };
 m.reading++;
 m.reading++;
-print("after ++ twice: ${m.reading}");
+println("after ++ twice: ${m.reading}");
 try {
     m.reading++;
 } catch (e) {
-    print("refused: ${e}");
+    println("refused: ${e}");
 }
-print("kept: ${m.reading}");
+println("kept: ${m.reading}");
 m.reading -= 1;
-print("minus: ${m.reading}");
+println("minus: ${m.reading}");
 
 // a method writes through me: the guard still runs
 struct Account {
@@ -38,10 +38,10 @@ struct Account {
 }
 let acc = Account { balance: 10 };
 acc.withdraw(4);
-print("balance: ${acc.balance}");
+println("balance: ${acc.balance}");
 try {
     acc.withdraw(50);
 } catch (e) {
-    print("withdraw refused: ${e}");
+    println("withdraw refused: ${e}");
 }
-print("final balance: ${acc.balance}");
+println("final balance: ${acc.balance}");

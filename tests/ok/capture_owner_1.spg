@@ -95,4 +95,4 @@ for (r in 0..3) {
     inc()
     total += inc() + c
 }
-print(total)
+println(total)

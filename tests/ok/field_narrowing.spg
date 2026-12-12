@@ -7,12 +7,12 @@ struct Node {
 let a = Node { value: 1, next: Node { value: 2, next: Node { value: 3, next: none } } }
 
 if (a.next != none and a.next.next != none) {
-    print(a.next.next.value)
+    println(a.next.next.value)
 }
 if (a.next == none) {
-    print("none")
+    println("none")
 } else {
-    print(a.next.value)
+    println(a.next.value)
 }
 
 let cur = a
@@ -21,11 +21,11 @@ while (cur.next != none) {
     sum += cur.value
     cur = cur.next
 }
-print(sum)
+println(sum)
 
 // a builtin does not write to fields, so the fact survives it
 if (a.next != none) {
-    print(a.next.value)
+    println(a.next.value)
 }
 
 // a loop, where the JIT and the VM must agree
@@ -44,5 +44,5 @@ for (i in 0..1000) {
     }
     h.count += 1
 }
-print(total)
-print(h.count)
+println(total)
+println(h.count)

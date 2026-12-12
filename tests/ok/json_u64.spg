@@ -2,10 +2,10 @@
 let text = "{\"id\": 18446744073709551615, \"n\": 42, \"nothing\": null}"
 let zero: u64 = 0
 let seven: u64 = 7
-print(@json.getU64(text, "id", zero))
-print(@json.getU64(text, "n", zero))
-print(@json.getU64(text, "missing", seven))
-print(@json.getU64(text, "nothing", seven))
+println(@json.getU64(text, "id", zero))
+println(@json.getU64(text, "n", zero))
+println(@json.getU64(text, "missing", seven))
+println(@json.getU64(text, "nothing", seven))
 let copy: u64 = @json.getU64(text, "id", zero)
-print(copy)
-print(@json.getInt(text, "n", 0))
+println(copy)
+println(@json.getInt(text, "n", 0))

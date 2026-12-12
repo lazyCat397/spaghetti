@@ -1,1 +1,1 @@
-print(@into.int(true))
+println(@into.int(true))

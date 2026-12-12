@@ -1,2 +1,2 @@
 enum Color { Red, Green }
-print(Color.Red == 0)
+println(Color.Red == 0)

@@ -3,4 +3,4 @@ fn bad() -> task<int> {
     throw "boom"
 }
 let t = bad()
-print("nobody waits on t")
+println("nobody waits on t")

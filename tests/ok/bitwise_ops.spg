@@ -1,40 +1,40 @@
 // bitwise operators and shifts on int and on the sized ints
-print(6 & 3)
-print(6 | 3)
-print(6 ^ 3)
-print(~0)
-print(~5)
-print(~1 + 1)
-print(1 << 10)
-print(-16 >> 2)
-print(1 << 63)
-print(1 << 64)
-print(1 << -1)
-print(1 + 2 << 3)
-print(6 & 3 == 2)
-print(1 | 2 ^ 3 & 1)
+println(6 & 3)
+println(6 | 3)
+println(6 ^ 3)
+println(~0)
+println(~5)
+println(~1 + 1)
+println(1 << 10)
+println(-16 >> 2)
+println(1 << 63)
+println(1 << 64)
+println(1 << -1)
+println(1 + 2 << 3)
+println(6 & 3 == 2)
+println(1 | 2 ^ 3 & 1)
 
 // sized: shifts keep the width, `~` complements inside it
 let b: u8 = 160
-print(b >> 4)
-print(b & 0xF0)
-print(~b)
+println(b >> 4)
+println(b & 0xF0)
+println(~b)
 let c: i8 = 1
-print(c << 7)
-print(c << 8)
+println(c << 7)
+println(c << 8)
 let n: i8 = -128
-print(n >> 3)
-print(~n)
+println(n >> 3)
+println(~n)
 let k: u8 = 3
-print(1 << k)
+println(1 << k)
 let m: u16 = 0xFFFF
-print(~m)
-print(m << 4)
+println(~m)
+println(m << 4)
 let u: u64 = 1
 let big: u64 = u << 63
-print(big)
-print(big >> 60)
-print(~u)
+println(big)
+println(big >> 60)
+println(~u)
 
 // compound forms, on a local, a field-less local of u8, and an array element
 let f = 12
@@ -43,17 +43,17 @@ f |= 1
 f ^= 3
 f <<= 2
 f >>= 1
-print(f)
+println(f)
 let g: u8 = 255
 g <<= 4
-print(g)
+println(g)
 let arr: array<int> = [1, 2]
 arr[0] |= 6
-print(arr[0])
+println(arr[0])
 
 // `>>` still closes two generic brackets
 let nested: array<array<int>> = [[1, 2]]
-print(nested[0][1])
+println(nested[0][1])
 
 // hot function and a long loop: the bitwise code runs in the VM, with the same result
 fn mix(x: int) -> int {
@@ -63,4 +63,4 @@ let acc = 0
 for (i in 0..200000) {
     acc = acc + mix(i)
 }
-print(acc)
+println(acc)

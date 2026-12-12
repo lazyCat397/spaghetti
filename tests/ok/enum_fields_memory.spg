@@ -28,4 +28,4 @@ while (i < 50000) {
     total += size(m)
     i += 1
 }
-print(total)
+println(total)

@@ -6,4 +6,4 @@ fn d(x: int) -> int {
     return x * 2
 }
 let r = Rec { f: d, kids: [] }
-print(r == r)
+println(r == r)

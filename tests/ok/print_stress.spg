@@ -1,5 +1,5 @@
 let i: int = 0
 while (i < 300000) {
-    print(i)
+    println(i)
     i += 1
 }

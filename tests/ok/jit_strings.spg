@@ -3,7 +3,7 @@ fn shout(name: string) -> string {
         out = name + "!"
     return out
 }
-print(shout("hi"))
+println(shout("hi"))
 
 let words = "a"
     let i = 0
@@ -11,10 +11,10 @@ let words = "a"
         words = words + "x"
         i = i + 1
     }
-print(words)
+println(words)
 
 let tag = "start"
     if (tag == "start") {
         tag = "end"
     }
-print(tag)
+println(tag)

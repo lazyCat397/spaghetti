@@ -10,7 +10,7 @@ attach #json5
 let config = @file.read("config.json5")
 
 let port = json5.getInt(text: config, path: "server.port", fallback: 8080)
-print(port)
+println(port)
 ```
 
 ## Functions
@@ -46,8 +46,8 @@ attach #json5
 
 let text = "{ servers: [ { host: 'a.example' }, { host: 'b.example' } ] }"
 
-print(json5.getString(text: text, path: "servers.1.host", fallback: "none"))   // b.example
-print(json5.getString(text: text, path: "servers.9.host", fallback: "none"))   // none: no item 9
+println(json5.getString(text: text, path: "servers.1.host", fallback: "none"))   // b.example
+println(json5.getString(text: text, path: "servers.9.host", fallback: "none"))   // none: no item 9
 ```
 
 An empty path means the whole text. A path with an empty step, such as `"servers..host"` or `"name."`, is an error.
@@ -88,9 +88,9 @@ let text = "{
   note: 'a // not a comment',
 }"
 
-print(json5.getString(text: text, path: "name", fallback: ""))          // spg
-print(json5.getInt(text: text, path: "port", fallback: 0))              // 8080
-print(json5.getString(text: text, path: "note", fallback: ""))          // a // not a comment
+println(json5.getString(text: text, path: "name", fallback: ""))          // spg
+println(json5.getInt(text: text, path: "port", fallback: 0))              // 8080
+println(json5.getString(text: text, path: "note", fallback: ""))          // a // not a comment
 ```
 
 If a key appears twice, the last value is the one read.
@@ -109,9 +109,9 @@ These cases are errors, which you can catch with `try`:
 attach #json5
 
 try {
-    print(json5.getString(text: "{ nothing: null }", path: "nothing", fallback: "fb"))
+    println(json5.getString(text: "{ nothing: null }", path: "nothing", fallback: "fb"))
 } catch (e) {
-    print(e)   // json5.getString: the value at 'nothing' is null, not a string
+    println(e)   // json5.getString: the value at 'nothing' is null, not a string
 }
 ```
 

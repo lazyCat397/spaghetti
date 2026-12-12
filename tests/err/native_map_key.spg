@@ -1,2 +1,2 @@
 let m: map<string, int> = ["a": 1]
-print(m.has(1))
+println(m.has(1))

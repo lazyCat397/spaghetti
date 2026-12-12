@@ -7,10 +7,10 @@ A character here is a Unicode code point, which is what `len` counts. It is not 
 The functions read only the first character of the text you give them. The three kind tests (`isDigit`, `isAlpha` and so on) return `false` for empty text.
 
 ```typescript
-print(@char.code("A"))             // 65
-print(@char.fromCode(66))          // B
-print(@char.isDigit("7x"))         // true
-print(@char.isDigit("x7"))         // false
+println(@char.code("A"))             // 65
+println(@char.fromCode(66))          // B
+println(@char.isDigit("7x"))         // true
+println(@char.isDigit("x7"))         // false
 ```
 
 ## Codes
@@ -18,14 +18,14 @@ print(@char.isDigit("x7"))         // false
 **`@char.code(text)`** returns the code point of the first character, as an `int`. It throws an error when the text is empty.
 
 ```typescript
-print(@char.code("é!"))   // 233, only the first character counts
+println(@char.code("é!"))   // 233, only the first character counts
 ```
 
 **`@char.fromCode(codePoint)`** returns the character for a code point, as a `string`. It throws an error when there is no character for that number: negative numbers, values above the Unicode range, and the surrogate range `0xD800` to `0xDFFF` are all refused.
 
 ```typescript
-print(@char.fromCode(65))       // A
-print(@char.fromCode(0x1F600))  // a smiling face emoji
+println(@char.fromCode(65))       // A
+println(@char.fromCode(0x1F600))  // a smiling face emoji
 ```
 
 ## Kind tests
@@ -41,11 +41,11 @@ Each test looks at the first character of `text` and returns a `bool`.
 | `@char.isLower(text)` | a lowercase letter |
 
 ```typescript
-print(@char.isAlpha("é"))    // true
-print(@char.isUpper("Ab"))   // true
-print(@char.isLower("Ab"))   // false
-print(@char.isSpace(" x"))   // true
-print(@char.isDigit(""))     // false
+println(@char.isAlpha("é"))    // true
+println(@char.isUpper("Ab"))   // true
+println(@char.isLower("Ab"))   // false
+println(@char.isSpace(" x"))   // true
+println(@char.isDigit(""))     // false
 ```
 
 Only the first character is checked. To know whether a whole word is made of letters, test each character with a loop:
@@ -60,8 +60,8 @@ fn allLetters(word: string) -> bool {
     return true
 }
 
-print(allLetters("Spaghetti"))   // true
-print(allLetters("spg 1.0"))     // false
+println(allLetters("Spaghetti"))   // true
+println(allLetters("spg 1.0"))     // false
 ```
 
 ## Limits

@@ -25,4 +25,4 @@ for (r in 0..100) {
 for (r in 0..100) {
     total += probe(false, 3, f)
 }
-print(total)
+println(total)

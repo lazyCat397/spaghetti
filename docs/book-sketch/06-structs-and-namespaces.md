@@ -10,7 +10,7 @@ A struct has a name, written in PascalCase, and a list of fields with their type
 struct Point { x: int, y: int }
 
 let p = Point { x: 3, y: 4 }
-print(p.x, p.y)
+println(p.x, p.y)
 ```
 
 The output is:
@@ -23,7 +23,7 @@ The output is:
 
 ```typescript
 p.x = 10
-print(p.x)
+println(p.x)
 ```
 
 The output is:
@@ -50,7 +50,7 @@ struct Point {
 }
 
 let p = Point { x: 3, y: 4 }
-print(p.distanceSquared())
+println(p.distanceSquared())
 ```
 
 The output is:
@@ -73,7 +73,7 @@ struct Point {
 
 let p = Point { x: 1, y: 1 }
 p.move(2, 3)
-print(p.x, p.y)
+println(p.x, p.y)
 ```
 
 The output is:
@@ -94,7 +94,7 @@ fn Point.origin() -> Point {
 }
 
 let o = Point.origin()
-print(o.x, o.y)
+println(o.x, o.y)
 ```
 
 The output is:
@@ -125,10 +125,10 @@ let a = Age { years: 5 }
 try {
     a.years = -1
 } catch (e) {
-    print("refused: ${e}")
+    println("refused: ${e}")
 }
 
-print(a.years)
+println(a.years)
 ```
 
 The output is:
@@ -156,8 +156,8 @@ struct Box<T: Numeric> {
 let a: Box<int> = Box { value: 3 }
 let b: Box<float> = Box { value: 2.5 }
 
-print(a.get())
-print(b.get())
+println(a.get())
+println(b.get())
 ```
 
 The output is:
@@ -183,9 +183,9 @@ namespace mathUtils {
     }
 }
 
-print(mathUtils.add(2, 3))
-print(mathUtils.add(10, 20))
-print(mathUtils.calls)
+println(mathUtils.add(2, 3))
+println(mathUtils.add(10, 20))
+println(mathUtils.calls)
 ```
 
 The output is:
@@ -221,7 +221,7 @@ struct Point {
     }
 }
 
-print(Point { x: 3, y: 4 }.distanceSquared())
+println(Point { x: 3, y: 4 }.distanceSquared())
 ```
 
 The output is `25`.
@@ -240,7 +240,7 @@ struct Point {
 
 let p = Point { x: 1, y: 1 }
 p.move(2, 3)
-print(p.x)
+println(p.x)
 ```
 
 The output is `3`.
@@ -257,9 +257,9 @@ namespace geometry {
     }
 }
 
-print(geometry.area(2, 3))
-print(geometry.area(4, 5))
-print(geometry.made)
+println(geometry.area(2, 3))
+println(geometry.area(4, 5))
+println(geometry.made)
 ```
 
 The output is `6`, `20` and `2`.

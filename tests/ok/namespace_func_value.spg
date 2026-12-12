@@ -13,6 +13,6 @@ fn label(a: int) -> int {
 
 let f = base.label;
 let g = local.twice;
-print(f(1));
-print(g(4));
-print(label(1));
+println(f(1));
+println(g(4));
+println(label(1));

@@ -6,4 +6,4 @@ struct Box<T> {
     }
 }
 let b = Box { value: 1 }
-print(b.scale("x"))
+println(b.scale("x"))

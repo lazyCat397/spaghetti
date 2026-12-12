@@ -9,5 +9,5 @@ let fits: u8 = 0;
         c = c + ONE
         i = i + 1
     }
-print(fits)
-print(c)
+println(fits)
+println(c)

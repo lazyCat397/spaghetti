@@ -2,4 +2,4 @@ fn d(x: int) -> int {
     return x * 2
 }
 let f = d
-print([f] == [f])
+println([f] == [f])

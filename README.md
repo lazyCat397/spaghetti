@@ -26,10 +26,10 @@ let result = @array.map(numbers, fn(x: int) -> int {
 })
 
 for (i, number in result) {
-    print("${i}: ${number}")
+    println("${i}: ${number}")
 }
 
-print(10 |> double() |> add(5))
+println(10 |> double() |> add(5))
 ```
 
 ## Documentation
@@ -53,7 +53,7 @@ cargo build --release
 Your first program can be as simple as:
 
 ```typescript
-print("Hello, Spaghetti!")
+println("Hello, Spaghetti!")
 ```
 
 ## Examples

@@ -4,6 +4,6 @@ let price: float = 2.5
 let open: bool = true
 let text: string = "hi"
 
-print(count, price, open, text)
-print(count / 2, count % 2)
-print(@into.string(count) + "!")
+println(count, price, open, text)
+println(count / 2, count % 2)
+println(@into.string(count) + "!")

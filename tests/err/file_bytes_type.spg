@@ -1,1 +1,1 @@
-print(@file.writeBytes("x.bin", ["a"]))
+println(@file.writeBytes("x.bin", ["a"]))

@@ -24,7 +24,7 @@ while (c < 200) {
     }
     c += 1
 }
-print(t)
-print(@array.len(a))
-print(a[0])
-print(a[3])
+println(t)
+println(@array.len(a))
+println(a[0])
+println(a[3])

@@ -13,4 +13,4 @@ let a2 = A { tag: 1, kids: [] }
 let b2 = B { tag: 2, kids: [a2] }
 a2.kids.push(b2)
 let b3 = B { tag: 3, kids: [a2] }
-print(a1 == a2, a1 == A { tag: 1, kids: [b3] })
+println(a1 == a2, a1 == A { tag: 1, kids: [b3] })

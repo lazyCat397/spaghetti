@@ -10,9 +10,9 @@ A union such as `int | string` could be either type, so the checker will not let
 let v: int | string = 12
 
 if (type(v) == "int") {
-    print(v + 1)
+    println(v + 1)
 } else {
-    print("${v}!")
+    println("${v}!")
 }
 ```
 
@@ -28,9 +28,9 @@ Inside the `if`, the test `type(v) == "int"` tells the checker that `v` is an `i
 v = "hi"
 
 if (type(v) == "int") {
-    print(v + 1)
+    println(v + 1)
 } else {
-    print("${v}!")
+    println("${v}!")
 }
 ```
 
@@ -50,7 +50,7 @@ A test can be combined with other conditions. The right side of `and` is checked
 let w: int | string = 42
 
 if (type(w) == "int" and w > 10) {
-    print("big number")
+    println("big number")
 }
 ```
 
@@ -72,11 +72,11 @@ When a union has more than two members, an `if` chain narrows one member at a ti
 let x: int | float | string = 2.5
 
 if (type(x) == "int") {
-    print("int")
+    println("int")
 } elif (type(x) == "float") {
-    print("float")
+    println("float")
 } else {
-    print("text")
+    println("text")
 }
 ```
 
@@ -95,7 +95,7 @@ Sometimes you want to turn a union into one type, not just check which one it is
 ```typescript
 let n: int | float = 3
 
-print(n.float() + 0.5)
+println(n.float() + 0.5)
 ```
 
 The output is:
@@ -114,7 +114,7 @@ An optional `T?` is narrowed by checking it against `none`. In the branch where 
 let age: int? = 30
 
 if (age != none) {
-    print(age + 1)
+    println(age + 1)
 }
 ```
 
@@ -133,7 +133,7 @@ Narrowing follows the variable, not the expression. If a function returns a unio
 ```typescript
 let result: int | string = 12
 if (type(result) == "int") {
-    print(result * 2)
+    println(result * 2)
 }
 ```
 
@@ -159,17 +159,17 @@ Narrowing also affects speed. The just-in-time compiler from chapter 10 does not
 let v: int | string = 5
 
 if (type(v) == "int") {
-    print(v * 2)
+    println(v * 2)
 } else {
-    print("${v}!")
+    println("${v}!")
 }
 
 v = "ab"
 
 if (type(v) == "int") {
-    print(v * 2)
+    println(v * 2)
 } else {
-    print("${v}!")
+    println("${v}!")
 }
 ```
 
@@ -179,13 +179,13 @@ if (type(v) == "int") {
 let n: int? = none
 
 if (n == none) {
-    print("no value")
+    println("no value")
 }
 
 n = 7
 
 if (n != none and n > 5) {
-    print("big")
+    println("big")
 }
 ```
 
@@ -197,11 +197,11 @@ The output is `no value`, then `big`.
 let x: int | float | string = "x"
 
 if (type(x) == "int") {
-    print("int")
+    println("int")
 } elif (type(x) == "float") {
-    print("float")
+    println("float")
 } else {
-    print("text")
+    println("text")
 }
 ```
 

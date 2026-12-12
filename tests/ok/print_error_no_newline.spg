@@ -1,0 +1,8 @@
+// printError and printlnError go to stderr, in order with stdout (the test captures both)
+print("a")
+printError("E1")
+println("b")
+printlnError("E2")
+print("c")
+printError("E3")
+println()

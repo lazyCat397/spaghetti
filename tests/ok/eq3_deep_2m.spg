@@ -18,4 +18,4 @@ fn chain(n: int, last: int) -> N {
 let a = chain(2000000, 5)
 let b = chain(2000000, 5)
 let c = chain(2000000, 6)
-print(a == b, a == c)
+println(a == b, a == c)

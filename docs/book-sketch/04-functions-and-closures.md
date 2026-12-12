@@ -11,7 +11,7 @@ fn square(n: int) -> int {
     return n * n
 }
 
-print(square(7))
+println(square(7))
 ```
 
 The output is:
@@ -33,9 +33,9 @@ fn greet(name: string, greeting: string = "Hello") -> string {
     return "${greeting}, ${name}!"
 }
 
-print(greet("Ana"))
-print(greet("Ana", greeting: "Hi"))
-print(greet(greeting: "Hi", name: "Bruno"))
+println(greet("Ana"))
+println(greet("Ana", greeting: "Hi"))
+println(greet(greeting: "Hi", name: "Bruno"))
 ```
 
 The output is:
@@ -63,7 +63,7 @@ let inc = fn(x: int) -> int {
     return x + 1
 }
 
-print(applyTwice(inc, 5))
+println(applyTwice(inc, 5))
 ```
 
 The output is:
@@ -90,7 +90,7 @@ fn addOne(x: int) -> int {
 }
 
 let result = 5 |> twice() |> addOne()
-print(result)
+println(result)
 ```
 
 The output is:
@@ -115,7 +115,7 @@ count()
 count()
 count()
 
-print(calls)
+println(calls)
 ```
 
 The output is:
@@ -138,7 +138,7 @@ fn outer() {
 
     add(3)
     add(4)
-    print(total)
+    println(total)
 }
 
 outer()
@@ -166,7 +166,7 @@ fn factorial(n: int) -> int {
     return n * factorial(n - 1)
 }
 
-print(factorial(5))
+println(factorial(5))
 ```
 
 The output is:
@@ -189,8 +189,8 @@ fn largest<T: Numeric>(a: T, b: T) -> T {
     return b
 }
 
-print(largest(3, 9))
-print(largest(2.5, 1.0))
+println(largest(3, 9))
+println(largest(2.5, 1.0))
 ```
 
 The output is:
@@ -221,8 +221,8 @@ fn cube(n: int) -> int {
     return n * square(n)
 }
 
-print(square(7))
-print(cube(3))
+println(square(7))
+println(cube(3))
 ```
 
 The output is `49` and `27`.
@@ -238,8 +238,8 @@ fn power(base: int, exp: int = 2) -> int {
     return result
 }
 
-print(power(3))
-print(power(2, 5))
+println(power(3))
+println(power(2, 5))
 ```
 
 The output is `9` and `32`. The default `exp` is 2, so `power(3)` is 3 times 3.
@@ -256,7 +256,7 @@ tick()
 tick()
 tick()
 
-print(calls)
+println(calls)
 ```
 
 The output is `3`.

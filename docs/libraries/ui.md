@@ -181,7 +181,7 @@ The mouse is read through the window:
 
 ```typescript
 if (win.mouseDown(Mouse.Left) && win.mouseInside) {
-    print(win.mouseX, win.mouseY)
+    println(win.mouseX, win.mouseY)
 }
 ```
 

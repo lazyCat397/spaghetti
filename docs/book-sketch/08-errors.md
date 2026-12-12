@@ -9,7 +9,7 @@ The messages in this chapter are the real output of the `spg` 1.0.0 binary, not 
 The most common error is one the checker finds before the program runs. Here is one, from a name that was never declared:
 
 ```typescript
-print(missing + 1)
+println(missing + 1)
 ```
 
 Spaghetti prints this:
@@ -19,7 +19,7 @@ Spaghetti prints this:
 error[E0001]: undefined variable 'missing'
   --> p2.spg:1:7
    |
- 1 | print(missing + 1)
+ 1 | println(missing + 1)
    |       ^~~~~~~
    = why: a name must be declared (with let, const or as a parameter) before it is used
    = help: declare it before this line, for example: let missing = ...
@@ -36,7 +36,7 @@ A type error means a value has a type the code does not accept. This is the erro
 
 ```typescript
 let total: int = 3.5
-print(total)
+println(total)
 ```
 
 The output is:
@@ -62,7 +62,7 @@ fn add(a: int, b: int) -> int {
     return a + b
 }
 
-print(add(1))
+println(add(1))
 ```
 
 The output is:
@@ -72,7 +72,7 @@ The output is:
 error[E0003]: 'add' expects 2 argument(s), got 1
   --> e2.spg:5:7
    |
- 5 | print(add(1))
+ 5 | println(add(1))
    |       ~~~^~~
    = why: the call passes a different number of arguments than the function declares
    = help: call 'add' with exactly 2 argument(s)
@@ -87,7 +87,7 @@ Some problems only show up when the program runs, because they depend on values 
 
 ```typescript
 let a = [1, 2, 3]
-print(a[10])
+println(a[10])
 ```
 
 The output is:
@@ -96,7 +96,7 @@ The output is:
 error[E0302]: index out of bounds: 10 (array has 3 element(s))
   --> p3.spg:2:1
    |
- 2 | print(a[10])
+ 2 | println(a[10])
    | ^~~~~~~~~~~~
    = why: index 10 is outside 0..3
    = help: use an index between 0 and 2
@@ -110,7 +110,7 @@ Division by zero works the same way:
 
 ```typescript
 let d = 10 / 0
-print(d)
+println(d)
 ```
 
 The output is:
@@ -132,7 +132,7 @@ error[E0301]: division by zero
 The `throw` you met in chapter 3 is your own error. If nothing catches it, the program stops and prints it. Here nothing catches the `throw`:
 
 ```typescript
-print(1)
+println(1)
 throw "boom"
 ```
 
@@ -160,9 +160,9 @@ fn checkAge(age: int) -> int {
 }
 
 try {
-    print(checkAge(-5))
+    println(checkAge(-5))
 } catch (e) {
-    print("caught: ${e}")
+    println("caught: ${e}")
 }
 ```
 
@@ -179,7 +179,7 @@ The `throw` leaves `checkAge` at once, and the `catch` runs with `e` set to the 
 Some errors mean the text is not a valid program at all. The checker stops before it can even talk about types. An unclosed string is one:
 
 ```typescript
-print("unclosed
+println("unclosed
 ```
 
 The output is:
@@ -188,7 +188,7 @@ The output is:
 error[E0202]: string is never closed
   --> p7.spg:1:7
    |
- 1 | print("unclosed
+ 1 | println("unclosed
    |       ^~~~~~~~~
    = why: a string starts with a quote and ends with the same quote
    = help: add the closing quote at the end of the text
@@ -242,9 +242,9 @@ fn checkAge(age: int) -> int {
 }
 
 try {
-    print(checkAge(-5))
+    println(checkAge(-5))
 } catch (e) {
-    print("caught ${e}")
+    println("caught ${e}")
 }
 ```
 

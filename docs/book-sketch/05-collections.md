@@ -10,7 +10,7 @@ An array keeps its values in order, and you read and write an element by its pos
 let numbers = [10, 20, 30]
 numbers[1] = 25
 @array.push(numbers, 40)
-print(numbers[1], numbers[3])
+println(numbers[1], numbers[3])
 ```
 
 The output is:
@@ -31,7 +31,7 @@ The most useful ones are:
 You can also test membership with `in`, which reads better in a condition. This example continues from the array above:
 
 ```typescript
-print(30 in numbers)
+println(30 in numbers)
 ```
 
 The output is:
@@ -51,7 +51,7 @@ let doubled = @array.map(nums, fn(x: int) -> int { return x * 2 })
 let evens = @array.filter(nums, fn(x: int) -> bool { return x % 2 == 0 })
 let total = @array.reduce(nums, fn(acc: int, x: int) -> int { return acc + x }, 0)
 
-print(doubled[3], evens[1], total)
+println(doubled[3], evens[1], total)
 ```
 
 The output is:
@@ -73,8 +73,8 @@ let ages: map<string, int> = ["Ana": 30, "Bruno": 25]
 
 ages["Carla"] = 41
 
-print(ages["Ana"])
-print("Bruno" in ages)
+println(ages["Ana"])
+println("Bruno" in ages)
 ```
 
 The output is:
@@ -89,7 +89,7 @@ Read a value with the key in brackets, and write one the same way. Writing to a 
 If a key might be missing, `@map.get` takes a fallback value to use instead. This example continues from the map above, so `ages` is still declared:
 
 ```typescript
-print(@map.get(ages, "Dani", 0))
+println(@map.get(ages, "Dani", 0))
 ```
 
 The output is:
@@ -104,7 +104,7 @@ A `for` loop over a map gives the key and the value, in the order the keys were 
 
 ```typescript
 for (name, age in ages) {
-    print(name, age)
+    println(name, age)
 }
 ```
 
@@ -127,7 +127,7 @@ let original = [1, 2, 3]
 let alias = original
 
 @array.push(alias, 4)
-print(original[3])
+println(original[3])
 ```
 
 The output is:
@@ -145,7 +145,7 @@ let original = [1, 2, 3]
 let independent = original.copy()
 
 independent[0] = 99
-print(original[0])
+println(original[0])
 ```
 
 The output is:
@@ -162,7 +162,7 @@ A `const` works differently from a `let`. When you declare a `const` with a coll
 
 ```typescript
 const palette = [1, 2, 3]
-print(palette[0])
+println(palette[0])
 
 palette[0] = 9
 ```
@@ -186,7 +186,7 @@ let scores = [60, 85, 72, 91]
 let high = @array.filter(scores, fn(s: int) -> bool { return s >= 70 })
 
 for (s in high) {
-    print(s)
+    println(s)
 }
 ```
 
@@ -197,7 +197,7 @@ The output is `85`, `72` and `91`, one per line.
 ```typescript
 let stock: map<string, int> = ["apple": 5, "pear": 0]
 stock["fig"] = 3
-print(@map.get(stock, "kiwi", 0))
+println(@map.get(stock, "kiwi", 0))
 ```
 
 The output is `0`, because `kiwi` is not in the map and the fallback is used.

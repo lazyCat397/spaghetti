@@ -10,15 +10,15 @@ Write the types of the positions between `tuple<` and `>`, separated by commas. 
 let pair: tuple<int, string> = (1, "a")
 let flags: tuple<bool, float, string> = (true, 2.5, "ok")
 
-print(pair)    // (1, a)
-print(flags)   // (true, 2.5, ok)
+println(pair)    // (1, a)
+println(flags)   // (true, 2.5, ok)
 ```
 
 A tuple can hold any type, including other tuples, arrays and optionals:
 
 ```typescript
 let row: tuple<string, array<int>, int?> = ("row", [1, 2], none)
-print(row)     // (row, [1, 2], none)
+println(row)     // (row, [1, 2], none)
 ```
 
 The value must match the declared types. `let pair: tuple<int, string> = (1, 2)` is a type error.
@@ -31,8 +31,8 @@ A tuple with one value is written `tuple<int>` as a type and `(x,)` as a value. 
 
 ```typescript
 let one: tuple<int> = (5,)
-print(one)     // (5,)
-print(one.0)   // 5
+println(one)     // (5,)
+println(one.0)   // 5
 ```
 
 ## Empty tuples
@@ -41,8 +41,8 @@ A tuple with no values is `tuple<>` as a type and `()` as a value:
 
 ```typescript
 let nothing: tuple<> = ()
-print(nothing)            // ()
-print(nothing == ())      // true
+println(nothing)            // ()
+println(nothing == ())      // true
 ```
 
 An empty tuple has no positions, so `nothing.0` is an error.
@@ -53,8 +53,8 @@ A position can hold another tuple. Read the inner positions with a second dot:
 
 ```typescript
 let nested: tuple<tuple<int, string>, bool> = ((1, "x"), true)
-print(nested)      // ((1, x), true)
-print(nested.0.1)  // x
+println(nested)      // ((1, x), true)
+println(nested.0.1)  // x
 ```
 
 ## Reading by position
@@ -63,8 +63,8 @@ Write the position as a number after the dot. `t.0` is the first value, `t.1` th
 
 ```typescript
 let pair: tuple<int, string> = (1, "a")
-print(pair.0 + 10)   // 11
-print(pair.1)        // a
+println(pair.0 + 10)   // 11
+println(pair.1)        // a
 ```
 
 The position is written in the code, so it must be a number: `pair.i` for a variable `i` is an error. A position past the last one is also an error, and the checker says so before the program runs.
@@ -80,7 +80,7 @@ let pair: tuple<int, string> = (1, "a")
 
 pair.0 = 7       // replace the value at position 0
 pair.0 += 1      // compound assignment works too
-print(pair)      // (8, a)
+println(pair)      // (8, a)
 ```
 
 The new value must have the type of its position. `pair.0 = "no"` is a type error, and so is `pair.1 = 2`.
@@ -110,8 +110,8 @@ To change a value that comes from a call, store it in a `let` first.
 ```typescript
 let pair: tuple<int, string> = (1, "a")
 let (number, text) = pair
-print(number)   // 1
-print(text)     // a
+println(number)   // 1
+println(text)     // a
 ```
 
 The number of names must match the number of positions. `let (a, b, c) = pair` is an error (E0222): the tuple has 2 values, but 3 names are written.
@@ -125,8 +125,8 @@ Destructuring works with `let` only. A destructured name is a new variable, so c
 ```typescript
 let t: tuple<int, string..> = (1, "a", "b")
 let (first, more..) = t
-print(first)   // 1
-print(more)    // (a, b)
+println(first)   // 1
+println(more)    // (a, b)
 ```
 
 The rest keeps the kind of the tuple it came from: a variadic tuple's rest is variadic, so `more` can be given to a
@@ -136,7 +136,7 @@ variadic type of the same shape:
 let t: tuple<int, string..> = (1, "a", "b")
 let (first, more..) = t
 let keep: tuple<string..> = more
-print(keep)    // (a, b)
+println(keep)    // (a, b)
 ```
 
 Only a name written before the rest can be a position, and only a fixed one: `let (a, b, more..) = t` is an error
@@ -151,7 +151,7 @@ A tuple is shared, like an array. Assigning it to another name gives a second na
 let a: tuple<int, string> = (1, "a")
 let b = a
 b.0 = 9
-print(a)   // (9, a)
+println(a)   // (9, a)
 ```
 
 A function that receives a tuple receives the same tuple, so a change in the function shows in the caller:
@@ -163,7 +163,7 @@ fn bump(t: tuple<int, int>) {
 
 let p: tuple<int, int> = (1, 2)
 bump(p)
-print(p)   // (2, 2)
+println(p)   // (2, 2)
 ```
 
 To make an independent copy, build a new tuple from the old positions: `let c = (a.0, a.1)`. Tuples have no `.copy()` method.
@@ -175,7 +175,7 @@ To make an independent copy, build a new tuple from the old positions: `let c = 
 ```typescript
 let a: tuple<int, string> = (1, "a")
 let b: tuple<int, string> = (1, "a")
-print(a == b)   // true
+println(a == b)   // true
 ```
 
 ## Numbers in tuples
@@ -184,7 +184,7 @@ A tuple keeps the types of its numbers when it prints, so a `u64` or an `f32` po
 
 ```typescript
 let wide: tuple<u64, f32> = (18446744073709551615, 0.1)
-print(wide)   // (18446744073709551615, 0.1)
+println(wide)   // (18446744073709551615, 0.1)
 ```
 
 ## Tuples and arrays
@@ -233,8 +233,8 @@ A type that can be split into its elements in more than one way is refused where
 
 ```typescript
 let log: tuple<int.., string> = (1, 2, 3, "done")
-print(log.-1)   // done
-print(log.-2)   // 3
+println(log.-1)   // done
+println(log.-2)   // 3
 ```
 
 ### Writing positions

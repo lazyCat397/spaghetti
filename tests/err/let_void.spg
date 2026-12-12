@@ -1,5 +1,5 @@
 let hasItem = if (true) {
-    print("a")
+    println("a")
 } else {
-    print("b")
+    println("b")
 }

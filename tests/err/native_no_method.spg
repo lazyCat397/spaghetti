@@ -1,1 +1,1 @@
-print("x".nope())
+println("x".nope())

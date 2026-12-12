@@ -1,2 +1,2 @@
 #> timeout 5s
-print(1)
+println(1)

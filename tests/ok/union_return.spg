@@ -97,5 +97,5 @@ for (i in 0..150) {
         total += 2
     }
 }
-print(total)
-print(acc)
+println(total)
+println(acc)

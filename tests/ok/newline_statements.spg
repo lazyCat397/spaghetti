@@ -3,17 +3,17 @@
 // returns nothing
 let a = 1
 -1
-print(a)
+println(a)
 let f = 5
 let g = f
 (2)
-print(g)
+println(g)
 fn h() -> void {
     return
-    print("h")
+    println("h")
 }
 h()
 let s = "x"
 s
 .len()
-print(s.len())
+println(s.len())

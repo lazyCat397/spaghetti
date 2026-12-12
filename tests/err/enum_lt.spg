@@ -1,2 +1,2 @@
 enum Color { Red, Green }
-print(Color.Red < Color.Green)
+println(Color.Red < Color.Green)

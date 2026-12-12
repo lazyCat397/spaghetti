@@ -1,2 +1,2 @@
 struct Point { x: int, y: int }
-print(Point.nada())
+println(Point.nada())

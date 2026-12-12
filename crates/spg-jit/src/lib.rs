@@ -140,14 +140,14 @@ extern "C" fn spg_arr_release(p: i64) {
 }
 
 thread_local! {
-    /// the `print`s of native code that hasn't settled yet, one batch of argument values per call
-    static PENDING_OUTPUT: RefCell<Vec<Vec<spg_vm::value::Value>>> = RefCell::new(Vec::new());
+    /// the `print`s of native code that hasn't settled yet: one batch per call, with its newline flag
+    static PENDING_OUTPUT: RefCell<Vec<(bool, Vec<spg_vm::value::Value>)>> = RefCell::new(Vec::new());
 }
 
-/// `print` from native code. the arguments are queued, not written: the output is written only when the
-/// native code that made it finishes (see `settle_output`), since a region that gives up is run again by the VM,
-/// and that run prints the same things itself
-extern "C" fn spg_print(buf: *const i64, argc: i64, kinds: i64) {
+/// `print` and `println` from native code (`newline` is 1 for println). the arguments are queued, not written:
+/// the output is written only when the native code that made it finishes (see `take_output`), since a region
+/// that gives up is run again by the VM, and that run prints the same things itself
+extern "C" fn spg_print(buf: *const i64, argc: i64, kinds: i64, newline: i64) {
     let mut vals = Vec::with_capacity(argc as usize);
     for i in 0..argc as usize {
         // SAFETY: the code stored `argc` values at `buf`, and the kinds say how to read each
@@ -163,7 +163,7 @@ extern "C" fn spg_print(buf: *const i64, argc: i64, kinds: i64) {
             }
         });
     }
-    PENDING_OUTPUT.with(|p| p.borrow_mut().push(vals));
+    PENDING_OUTPUT.with(|p| p.borrow_mut().push((newline != 0, vals)));
 }
 
 // cranelift 0.138 takes MemFlagsData directly (it used to take MemFlags)
@@ -189,7 +189,7 @@ fn take_output(finished: bool) -> Option<Vec<String>> {
     if !finished {
         return Some(Vec::new());
     }
-    batches.iter().map(|vals| spg_vm::builtins::print_text(vals).ok()).collect()
+    batches.iter().map(|(newline, vals)| spg_vm::builtins::print_text(vals, *newline).ok()).collect()
 }
 
 /// writes the texts of `take_output`
@@ -1652,7 +1652,7 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
                 _ => return Err(Reason::Operands),
             }
         }
-        OpCode::CallBuiltin { id: BuiltinId::Print, argc } => {
+        OpCode::CallBuiltin { id: BuiltinId::Print | BuiltinId::PrintLn, argc } => {
             if *argc > 31 || st.len() < *argc {
                 return Err(Reason::Operands);
             }
@@ -3194,7 +3194,7 @@ fn lower(
             OpCode::CallBuiltin { id, argc } => {
                 let at = stack.len() - argc;
                 let args: Vec<(CV, K)> = stack.drain(at..).collect();
-                if matches!(id, BuiltinId::Print) {
+                if matches!(id, BuiltinId::Print | BuiltinId::PrintLn) {
                     // the values go to a stack buffer, their kinds packed two bits each; the helper queues the output
                     let slot = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (8 * args.len().max(1)) as u32, 3));
                     let mut kinds: i64 = 0;
@@ -3218,7 +3218,8 @@ fn lower(
                     let buf = b.ins().stack_addr(I64, slot, Offset32::new(0));
                     let n = b.ins().iconst(I64, args.len() as i64);
                     let kinds = b.ins().iconst(I64, kinds);
-                    b.ins().call(h.print, &[buf, n, kinds]);
+                    let newline = b.ins().iconst(I64, i64::from(matches!(id, BuiltinId::PrintLn)));
+                    b.ins().call(h.print, &[buf, n, kinds, newline]);
                     for &(v, k) in &args {
                         h.release(b, k, v);
                     }
@@ -3554,7 +3555,7 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
     let i2f = sig(&[I64, I64], Some(F64));
     let i4i = sig(&[I64, I64, I64, I64], Some(I64));
     let i3i = sig(&[I64, I64, I64], Some(I64));
-    let i3v = sig(&[I64, I64, I64], None);
+    let i4v = sig(&[I64, I64, I64, I64], None);
     let decls: Vec<(&'static str, FuncId)> = vec![
         ("spg_fmod", imp(&mut module, "spg_fmod", &f2f)?),
         ("spg_powf", imp(&mut module, "spg_powf", &f2f)?),
@@ -3569,7 +3570,7 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         ("spg_arr_retain", imp(&mut module, "spg_arr_retain", &i1v)?),
         ("spg_arr_release", imp(&mut module, "spg_arr_release", &i1v)?),
         ("spg_arr_len", imp(&mut module, "spg_arr_len", &i1i)?),
-        ("spg_print", imp(&mut module, "spg_print", &i3v)?),
+        ("spg_print", imp(&mut module, "spg_print", &i4v)?),
         ("spg_arr_get_int", imp(&mut module, "spg_arr_get_int", &i2i)?),
         ("spg_arr_get_bool", imp(&mut module, "spg_arr_get_bool", &i2i)?),
         ("spg_arr_get_float", imp(&mut module, "spg_arr_get_float", &i2f)?),

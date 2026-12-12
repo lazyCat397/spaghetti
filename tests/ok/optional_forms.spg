@@ -46,27 +46,27 @@ fn usaLambda(x: int?) -> int {
     return k()
 }
 
-print(acha([5, 6, 7], 6), acha([5, 6, 7], 9))
-print(double(4), double(none))
+println(acha([5, 6, 7], 6), acha([5, 6, 7], 9))
+println(double(4), double(none))
 let a: int? = none
 let b: int? = 10
-print(a ?? 99, b ?? 99)
-print(a == none, b != none, b == 10, a == b)
+println(a ?? 99, b ?? 99)
+println(a == none, b != none, b == 10, a == b)
 let list = No { value: 1, prox: No { value: 2, prox: No { value: 3, prox: none } } }
-print(sum(list), sum(none))
+println(sum(list), sum(none))
 let name: string? = "Ana"
 if (name != none && @str.len(name) > 2) {
-    print("hi ${name}")
+    println("hi ${name}")
 }
-print("${a} and ${b}")
+println("${a} and ${b}")
 let xs: array<int?> = [1, none, 3]
-print(xs)
-print(a ?? acha([1, 2], 2) ?? 0)
-print(two(2, 3), two(none, 1), usaLambda(4), usaLambda(none))
+println(xs)
+println(a ?? acha([1, 2], 2) ?? 0)
+println(two(2, 3), two(none, 1), usaLambda(4), usaLambda(none))
 let calls = 0
 fn count() -> int {
     calls += 1
     return 7
 }
-print(b ?? count(), calls)
-print(a ?? count(), calls)
+println(b ?? count(), calls)
+println(a ?? count(), calls)

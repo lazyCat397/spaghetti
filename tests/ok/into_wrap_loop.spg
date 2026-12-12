@@ -5,4 +5,4 @@ while (i < 1000) {
     acc = @into.int(w);
     i = i + 1;
 }
-print(acc);
+println(acc);

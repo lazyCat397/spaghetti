@@ -57,5 +57,5 @@ for (i in 0..120) {
     total += in_loop(i)
     total += in_loop(f)
 }
-print(total)
-print(acc)
+println(total)
+println(acc)

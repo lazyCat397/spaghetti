@@ -3,6 +3,26 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## print and println
+
+`print` no longer adds a newline at the end. The new `println` is the one that does. So `print` and `println` work as they do in most languages, and `printError` / `printlnError` do the same for the error output. See [Getting started](getting-started.md#printing).
+
+Before, `print` always ended the line:
+
+```typescript
+print("a")
+print("b")     // a and b on two lines
+```
+
+Now, to get the same output, use `println`:
+
+```typescript
+println("a")
+println("b")   // same output as before
+```
+
+Every existing call was renamed to `println` (and `printError` to `printlnError`), so programs keep the same output. Use `println` in new code, and `print` when the next output should stay on the same line.
+
 ## Tuples
 
 A tuple is a fixed group of values with a type for each position, such as `tuple<int, string>`. Before, a pair of values needed a struct with named fields, or two variables. Now a tuple holds them, and each position is read with a dot. See [Tuples](about/tuples.md).
@@ -16,14 +36,14 @@ struct Pair {
 }
 
 let p = Pair { first: 1, second: "a" }
-print(p.first)     // 1
+println(p.first)     // 1
 ```
 
 Now a tuple does the same job:
 
 ```typescript
 let p: tuple<int, string> = (1, "a")
-print(p.0)         // 1
+println(p.0)         // 1
 ```
 
 Read a position with `t.0`, `t.1`, and so on. The position is a number written in the code, and the checker rejects one that does not exist. A tuple nests, so `t.0.1` reads position 1 of the tuple at position 0.
@@ -33,8 +53,8 @@ Destructuring works with tuples too, the same way it works with arrays:
 ```typescript
 let pair: tuple<int, string> = (1, "a")
 let (number, text) = pair
-print(number)      // 1
-print(text)        // a
+println(number)      // 1
+println(text)        // a
 ```
 
 A `let` tuple changes by position, with `=` or a compound operator. A `const` tuple cannot change. A tuple that a call or a literal gives cannot change either, so store it in a `let` first:
@@ -43,10 +63,10 @@ A `let` tuple changes by position, with `=` or a compound operator. A `const` tu
 let pair: tuple<int, string> = (1, "a")
 pair.0 = 7
 pair.0 += 1
-print(pair)        // (8, a)
+println(pair)        // (8, a)
 
 const fixed: tuple<int, int> = (1, 2)
-print(fixed)       // (1, 2)
+println(fixed)       // (1, 2)
 ```
 
 A tuple with one value is `tuple<int>` as a type and keeps its comma as a value: `(5,)` is a tuple, and `(5)` is just the number. A tuple with no values is `tuple<>` and `()`. The limits are listed on the [tuples page](about/tuples.md#limits), with the rules for JIT and JSON.
@@ -60,7 +80,7 @@ enum Tree {
     Leaf,
     Node(Tree, Tree)
 }
-print(Tree.Node(Tree.Leaf, Tree.Leaf))   // Node(Leaf, Leaf)
+println(Tree.Node(Tree.Leaf, Tree.Leaf))   // Node(Leaf, Leaf)
 ```
 
 ## Enums with fields
@@ -88,7 +108,7 @@ fn area(s: Shape) -> float {
     }
 }
 
-print(area(Shape.Circle(2.0)))   // 12.0
+println(area(Shape.Circle(2.0)))   // 12.0
 ```
 
 Fields can be int, float, bool, string, a struct, an enum, an optional, an array, or a map. An enum can refer to itself, as a tree does, when a value can still end the recursion. See [Recursive types](about/structs-and-enums.md#recursive-types).
@@ -99,9 +119,9 @@ The integer types now have `&`, `|`, `^`, the unary `~`, the shifts `<<` and `>>
 
 ```typescript
 let flags: u8 = 0b1010_0000
-print(flags & 0xF0)   // 160
-print(~flags)         // 95
-print(1 << 10)        // 1024
+println(flags & 0xF0)   // 160
+println(~flags)         // 95
+println(1 << 10)        // 1024
 ```
 
 ## Named arguments for libraries
@@ -144,7 +164,7 @@ struct Config {
     title: string = "app"
 }
 
-print(Config { title: "game" }.width)   // 800
+println(Config { title: "game" }.width)   // 800
 ```
 
 ## Lambdas share variables, named arguments, generic structs
@@ -158,7 +178,7 @@ fn main() -> void {
     let total = 10
     let show = fn() -> int { return total }
     total = 99
-    print(show())   // 99, was 10
+    println(show())   // 99, was 10
 }
 main()
 ```
@@ -183,10 +203,10 @@ Standard library modules (`attach #cmp`) now work in executables built with `spg
 
 ```typescript
 let arr = [1, 2, 3]
-print(arr)
+println(arr)
 ```
 
-becomes `let arr=[1,2,3];print(arr)`.
+becomes `let arr=[1,2,3];println(arr)`.
 
 ## Generic functions
 
@@ -197,7 +217,7 @@ fn add<T: Numeric>(n: T) -> T {
     return n + T.from(1)
 }
 
-print(add(3.4), add(5), add(-3.2))   // 4.4 6 -2.2
+println(add(3.4), add(5), add(-3.2))   // 4.4 6 -2.2
 ```
 
 Inside a generic, `T.from(1)` converts a literal to `T` exactly. Nothing is converted behind your back: `1 + 1.0` is still an error. The full rules, and what is not there yet (explicit type arguments and generic enums), are in [Functions and lambdas](about/functions-and-lambdas.md#generic-functions).
@@ -218,13 +238,13 @@ There are now integer types of several sizes: `i8`, `i16`, `i32`, `u8`, `u16`, `
 
 ```typescript
 let small: i8 = 100
-print(small + 100)               // -56, the result wraps around the range
+println(small + 100)               // -56, the result wraps around the range
 let big: u64 = 18446744073709551615
-print(big)                       // 18446744073709551615
-print(@into.u8w(300))            // 44
+println(big)                       // 18446744073709551615
+println(@into.u8w(300))            // 44
 let x: f32 = 0.1
-print(x)                         // 0.1
-print(type(small))               // i8
+println(x)                         // 0.1
+println(type(small))               // i8
 ```
 
 `type(x)` gives the sized name (`i8`, `u64`, `f32`) for these types. `@array.sort` orders an `array<u64>` as unsigned numbers.
@@ -238,9 +258,9 @@ use (a, b) from "x.spg"
 from "x.spg" use (a, b)
 public (a, b) from "x.spg"
 
-for (x in [1, 2, 3]) { print(x) }
-for (i, v in ["x", "y"]) { print("${i}: ${v}") }
-for (k in 1..4 step 2) { print(k) }
+for (x in [1, 2, 3]) { println(x) }
+for (i, v in ["x", "y"]) { println("${i}: ${v}") }
+for (k in 1..4 step 2) { println(k) }
 ```
 
 `use a, b from "x.spg"` and `for x in list {` no longer compile. The error says which parenthesis is missing.
@@ -258,8 +278,8 @@ public namespace som {
     }
 }
 
-print(som.add(1, 2))   // 3
-print(som.calls)       // 1
+println(som.add(1, 2))   // 3
+println(som.calls)       // 1
 som.calls = 0          // error: namespace 'som' is read-only from outside
 ```
 
@@ -274,10 +294,10 @@ for (v in [3.0, 1.5, 2.0]) {
         best = v
     }
 }
-print(best)                          // 1.5
+println(best)                          // 1.5
 
-print(float::nan == float::nan)      // false: NaN is not equal to anything
-print(float::nan.isNaN())            // true
+println(float::nan == float::nan)      // false: NaN is not equal to anything
+println(float::nan.isNaN())            // true
 ```
 
 `float::inf` and `float::nan` join the type properties below. `@math.isNaN` works
@@ -290,11 +310,11 @@ Constants that belong to a type are read with `::`. They are resolved when the
 program is compiled, so they cost nothing at run time.
 
 ```typescript
-print(int::max)          // 9223372036854775807
-print(int::min)          // -9223372036854775808
-print(float::max)        // 1.7976931348623157e308
-print(float::min)        // -1.7976931348623157e308
-print(float::epsilon)    // 2.220446049250313e-16
+println(int::max)          // 9223372036854775807
+println(int::min)          // -9223372036854775808
+println(float::max)        // 1.7976931348623157e308
+println(float::min)        // -1.7976931348623157e308
+println(float::epsilon)    // 2.220446049250313e-16
 
 let limit: int = int::max - 1
 ```
@@ -305,7 +325,7 @@ whole list for `int` and `float`. The sized integers and `f32` have their own, s
 separate operator.
 
 Very large and very small floats now print in scientific notation: `print`
-shows `1.7976931348623157e308` instead of 309 digits, and `print(1e20)` shows
+shows `1.7976931348623157e308` instead of 309 digits, and `println(1e20)` shows
 `1e20`. Only the printed text changed, not the number. A float turned into a
 string keeps the old form, also inside an array or a map: `"${x}"`,
 `@into.string(x)` and `@into.string([x])` all give `100000000000000000000.0`.
@@ -323,9 +343,9 @@ int::methods.add(fn double() -> int {
     return me * 2
 })
 
-print("hello".shout())        // hello!
-print(21.double())            // 42
-print(string::methods)        // the built-in names, then the added ones
+println("hello".shout())        // hello!
+println(21.double())            // 42
+println(string::methods)        // the built-in names, then the added ones
 ```
 
 `string::methods` is a snapshot array of method names. The call is only at the top level of a file, and `public` in front makes a method visible to the files that attach its module. See [functions](about/functions-and-lambdas.md#methods-on-value-types).
@@ -334,7 +354,7 @@ print(string::methods)        // the built-in names, then the added ones
 
 ```typescript
 let (first, second) = [10, 20]
-print(first + second)   // 30
+println(first + second)   // 30
 
 struct Point {
     x: int,
@@ -343,7 +363,7 @@ struct Point {
 
 let point = Point { x: 3, y: 4 }
 let { x, y } = point
-print(x * y)            // 12
+println(x * y)            // 12
 ```
 
 Parentheses take array items by position. Braces take struct fields by name.
@@ -372,7 +392,7 @@ return values, `let`, struct fields, and `array<...>`.
 
 ```typescript
 fn show(value: string | float) {
-    print("${value}")
+    println("${value}")
 }
 
 show("text")
@@ -393,7 +413,7 @@ For the sized integers and `f32`, it gives their own name: `i8`, `u64`, `f32`.
 
 ```typescript
 if (type(value) == "string") {
-    print("got text")
+    println("got text")
 }
 ```
 
@@ -445,12 +465,12 @@ The keywords changed: `export` is now `public`, `import` is now `use`, and `inst
 ```typescript
 let names = ["ana", "bia"]
 for (i, name in names) {
-    print("${i}: ${name}")
+    println("${i}: ${name}")
 }
 
 let ages = ["ana": 30, "bia": 25]
 for (name, age in ages) {
-    print("${name} is ${age}")
+    println("${name} is ${age}")
 }
 ```
 

@@ -2,6 +2,6 @@
 use (double, origin) from "../lib/alias_geo.spg" as m
 from "../lib/alias_geo.spg" use (double) as n
 
-print(m.double(10))
-print(m.origin)
-print(n.double(6))
+println(m.double(10))
+println(m.origin)
+println(n.double(6))

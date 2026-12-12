@@ -3,5 +3,5 @@ attach #cmd
 try {
     cmd.run("programa-que-nao-existe-xyz", [])
 } catch (e: string) {
-    print(e)
+    println(e)
 }

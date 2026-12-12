@@ -10,4 +10,4 @@ fn h(n: int) -> int {
 let t = 0
 let c = 0
 while (c < 60) { t += h(c * 13 + 300); c += 1 }
-print(t)
+println(t)

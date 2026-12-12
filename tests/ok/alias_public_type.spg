@@ -3,6 +3,6 @@ attach "../lib/types_geo.spg" as g
 
 let c: g.Coord = 7
 let p: g.Shape = g.Point { x: 2, y: 3 }
-print(c)
-print(g.sum(g.Point { x: 4, y: 5 }))
-print(type(p))
+println(c)
+println(g.sum(g.Point { x: 4, y: 5 }))
+println(type(p))

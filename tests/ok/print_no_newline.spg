@@ -1,0 +1,8 @@
+// print writes its values with no newline at the end; println adds one
+print("a")
+print("b", 1)
+print()
+println("c")
+print("d")
+println()
+println("e")

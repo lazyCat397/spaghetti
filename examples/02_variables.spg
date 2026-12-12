@@ -4,4 +4,4 @@ points += 10
 
 const name: string = "Spaghetti"
 
-print(name, points)
+println(name, points)

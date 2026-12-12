@@ -9,7 +9,7 @@ sqlite.exec(path: "notes.db", sql: "CREATE TABLE IF NOT EXISTS notes (text TEXT)
 sqlite.exec(path: "notes.db", sql: "INSERT INTO notes VALUES (?)", params: ["buy milk"])
 
 for (row in sqlite.query(path: "notes.db", sql: "SELECT text FROM notes")) {
-    print(row["text"])
+    println(row["text"])
 }
 ```
 
@@ -37,8 +37,8 @@ sqlite.exec(path: ":memory:", sql: "CREATE TABLE people (name TEXT, age INTEGER)
 sqlite.exec(path: ":memory:", sql: "INSERT INTO people VALUES (?, ?)", params: ["Ana", "30"])
 
 let rows = sqlite.query(path: ":memory:", sql: "SELECT typeof(age) AS kind, age FROM people")
-print(rows[0]["kind"])   // integer
-print(rows[0]["age"])    // 30
+println(rows[0]["kind"])   // integer
+println(rows[0]["age"])    // 30
 ```
 
 To read a number, convert the text with `@into`:
@@ -48,7 +48,7 @@ attach #sqlite
 
 let rows = sqlite.query(path: ":memory:", sql: "SELECT 30 AS age")
 let age = @into.int(rows[0]["age"])
-print(age + 1)   // 31
+println(age + 1)   // 31
 ```
 
 ### How each value comes back
@@ -68,8 +68,8 @@ attach #sqlite
 
 sqlite.exec(path: ":memory:", sql: "CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES (NULL); INSERT INTO notes VALUES ('')")
 let rows = sqlite.query(path: ":memory:", sql: "SELECT typeof(text) AS kind FROM notes")
-print(rows[0]["kind"])   // null
-print(rows[1]["kind"])   // text
+println(rows[0]["kind"])   // null
+println(rows[1]["kind"])   // text
 ```
 
 ## Putting values in
@@ -81,7 +81,7 @@ attach #sqlite
 
 sqlite.exec(path: ":memory:", sql: "CREATE TABLE people (name TEXT, age INTEGER)")
 sqlite.exec(path: ":memory:", sql: "INSERT INTO people VALUES (?, ?)", params: ["O'Neil", "42"])
-print(sqlite.query(path: ":memory:", sql: "SELECT name FROM people")[0]["name"])   // O'Neil
+println(sqlite.query(path: ":memory:", sql: "SELECT name FROM people")[0]["name"])   // O'Neil
 ```
 
 With `params`, a call runs **one** statement. Give it a second one and the call fails with `Wrong number of parameters`. A call with no `params` may run several statements at once, separated by `;`:
@@ -127,6 +127,6 @@ attach #sqlite
 try {
     let rows = sqlite.query(path: ":memory:", sql: "SELECT * FROM nada")
 } catch (e) {
-    print(e)   // sqlite.query: no such table: nada
+    println(e)   // sqlite.query: no such table: nada
 }
 ```

@@ -5,4 +5,4 @@ fn primeiro<T>(xs: array<T>) -> T? {
 
 let a = primeiro([1, 2, 3])
 let b = primeiro(["x", "y"])
-print(a, b)
+println(a, b)

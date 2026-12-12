@@ -8,9 +8,9 @@ fn fill(a: array<int>, n: int) -> int {
 }
 let a: array<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 try {
-    print(fill(a, 20000))
+    println(fill(a, 20000))
 } catch (e) {
-    print("caught")
+    println("caught")
 }
-print(a[0])
-print(a[9])
+println(a[0])
+println(a[9])

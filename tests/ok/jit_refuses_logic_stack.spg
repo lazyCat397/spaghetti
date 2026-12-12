@@ -14,8 +14,8 @@ while (i < 400) {
     if (k(i, i > 300)) { hits = hits + 1 }
     i = i + 1
 }
-print(hits)
-print(h(true, false, true))
-print(h(false, false, false))
-print(k(3, true))
-print(k(1, true))
+println(hits)
+println(h(true, false, true))
+println(h(false, false, false))
+println(k(3, true))
+println(k(1, true))

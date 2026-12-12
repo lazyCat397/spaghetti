@@ -2,17 +2,17 @@
 let t: tuple<int, string.., bool> = (1, "a", "b", true)
 t.0 = 9
 t.0 += 1
-print(t)
+println(t)
 let u: tuple<int.., string> = (1, 2, "z")
 u.-1 = "q"
-print(u)
+println(u)
 let k: tuple<int, string..> = (4, "p")
 k.0 = 7
-print(k)
+println(k)
 let total = 0
 let acc: tuple<int.., string> = (0, "s")
 for (i in 0..200) {
     acc.-1 = "s"
     total += 1
 }
-print(total)
+println(total)

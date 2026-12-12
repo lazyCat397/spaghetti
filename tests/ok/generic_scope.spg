@@ -9,4 +9,4 @@ fn caller() -> int {
     let k = 100
     return f(5)
 }
-print(caller(), f(2))
+println(caller(), f(2))

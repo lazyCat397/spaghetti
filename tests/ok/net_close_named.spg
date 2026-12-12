@@ -6,10 +6,10 @@ let client = net.connect(host: "127.0.0.1", port: 45997)
 let server = net.accept(listener: listener)
 
 net.send(connection: client, text: "hi\n")
-print(net.readLine(connection: server))
+println(net.readLine(connection: server))
 
 net.close(number: client)
 net.close(number: server)
 net.close(number: listener)
 net.close(number: 999999)
-print("closed")
+println("closed")

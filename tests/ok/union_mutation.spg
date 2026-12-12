@@ -69,4 +69,4 @@ for (i in 0..150) {
     total += bump(f)
     total += walk(10)
 }
-print(total)
+println(total)

@@ -8,8 +8,8 @@ struct Box<T: Numeric> {
 }
 let a = Box { value: 3 }
 let b = a.map(fn(x: int) -> float { return x.float() * 1.5 })
-print(b.value)
+println(b.value)
 let c = b.map(fn(x: float) -> int { return x.int() * 2 })
-print(c.value)
+println(c.value)
 let d = Box { value: 2.5 }
-print(d.map(fn(x: float) -> float { return x + 1.0 }).value)
+println(d.map(fn(x: float) -> float { return x + 1.0 }).value)

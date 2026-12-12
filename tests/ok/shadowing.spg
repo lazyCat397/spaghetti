@@ -10,8 +10,8 @@ fn usaAmbos() -> int {
     return r
 }
 
-print(usaParam(5))
-print(usaLocal())
-print(usaAmbos())
-print(value())
-print(g)
+println(usaParam(5))
+println(usaLocal())
+println(usaAmbos())
+println(value())
+println(g)

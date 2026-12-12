@@ -1,7 +1,7 @@
 type A = int or string
 let x: A = "hi"
-print(x)
+println(x)
 fn f(n: int | float) -> int { return 1 }
-print(f(2))
-print(true or false)
-print(6 | 3)
+println(f(2))
+println(true or false)
+println(6 | 3)

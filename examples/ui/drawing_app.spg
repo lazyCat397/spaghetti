@@ -66,4 +66,4 @@ while (true) {
     counter.text = "Strokes: " + strokes.len().string()
 }
 
-print("see you next time")
+println("see you next time")

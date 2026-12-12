@@ -4,12 +4,12 @@ for (i in 0..20000) {
     let (first, more..) = t
     count += first
 }
-print(count)
+println(count)
 let w: tuple<int.., string> = (1, 2, "z")
 let writes = 0
 for (i in 0..20000) {
     w.-1 = "q"
     writes += 1
 }
-print(writes)
-print(w)
+println(writes)
+println(w)

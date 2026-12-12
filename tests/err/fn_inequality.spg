@@ -4,5 +4,5 @@ fn double(x: int) -> int {
 
 let f = double
 if (f != double) {
-    print("different")
+    println("different")
 }

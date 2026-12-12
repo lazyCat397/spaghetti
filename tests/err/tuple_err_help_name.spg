@@ -1,2 +1,2 @@
 let p: (int, int) = (1, 2)
-print(p.first)
+println(p.first)

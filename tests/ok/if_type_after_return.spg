@@ -4,4 +4,4 @@ fn g(x: int | string) -> int {
     }
     return x.len()
 }
-print(g(7), g("abc"))
+println(g(7), g("abc"))

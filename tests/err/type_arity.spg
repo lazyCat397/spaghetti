@@ -1,1 +1,1 @@
-print(type())
+println(type())

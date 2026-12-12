@@ -7,5 +7,5 @@ fn crunch() -> int {
     }
     return a
 }
-print("one")
-print(crunch())
+println("one")
+println(crunch())

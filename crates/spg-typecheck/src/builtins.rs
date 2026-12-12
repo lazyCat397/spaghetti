@@ -215,7 +215,10 @@ pub enum BuiltinId {
     // ---- I/O (print and friends) ----
     ReadLine,
     ReadLinePrompt,
+    // print and printError take no newline; println and printlnError add one
+    PrintLn,
     PrintError,
+    PrintLnError,
 
     // ---- time ----
 }
@@ -439,10 +442,15 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
 
     // ---- I/O (print and friends) ----
     add("print", BuiltinSig { id: BuiltinId::Print, params: vec![Ty::Any], return_type: Ty::Void });
+    add("println", BuiltinSig { id: BuiltinId::PrintLn, params: vec![Ty::Any], return_type: Ty::Void });
     add("type", BuiltinSig { id: BuiltinId::TypeOf, params: vec![Ty::Any], return_type: Ty::String });
     add(
         "printError",
         BuiltinSig { id: BuiltinId::PrintError, params: vec![Ty::Any], return_type: Ty::Void },
+    );
+    add(
+        "printlnError",
+        BuiltinSig { id: BuiltinId::PrintLnError, params: vec![Ty::Any], return_type: Ty::Void },
     );
     add("readLine", BuiltinSig { id: BuiltinId::ReadLine, params: vec![], return_type: Ty::String });
     add("readLine", BuiltinSig { id: BuiltinId::ReadLinePrompt, params: vec![Ty::String], return_type: Ty::String });

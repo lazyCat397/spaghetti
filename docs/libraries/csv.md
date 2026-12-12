@@ -6,7 +6,7 @@
 attach #csv
 
 let rows = csv.parse(text: "name,age\nAna,30\nBo,25")
-print(rows[1]["name"])   // Bo
+println(rows[1]["name"])   // Bo
 ```
 
 There are two ways to read CSV text and two ways to write it. Pick the one that matches the data you have.
@@ -27,8 +27,8 @@ There are two ways to read CSV text and two ways to write it. Pick the one that 
 ```typescript
 let people = csv.parse(text: "name,age,city\nAna,30,Recife\nBo,25")
 
-print(people[0]["city"])   // Recife
-print(people[1]["city"])   // (empty: the row was short)
+println(people[0]["city"])   // Recife
+println(people[1]["city"])   // (empty: the row was short)
 ```
 
 **`csv.rows(text)`** returns every line as a list of fields, as an `array<array<string>>`. The first line is included, because it is a row like any other. Short rows are not filled in, so each list has only the fields that were on its line.
@@ -36,8 +36,8 @@ print(people[1]["city"])   // (empty: the row was short)
 ```typescript
 let grid = csv.rows(text: "x,y\n1,2\n3")
 
-print(grid[0].len())   // 2
-print(grid[2].len())   // 1
+println(grid[0].len())   // 2
+println(grid[2].len())   // 1
 ```
 
 ## Writing
@@ -55,7 +55,7 @@ let text = csv.stringify(rows: [
     ["name": "Bo"]
 ])
 
-print(text)
+println(text)
 // name,note
 // Ana,"likes tea, not coffee"
 // Bo,
@@ -66,7 +66,7 @@ print(text)
 Every list must have the same number of fields. If they do not, the call throws an error. An empty list counts too: `[["a", "b"], []]` is an error.
 
 ```typescript
-print(csv.stringifyRows(rows: [["id", "label"], ["1", "small"], ["2", "big"]]))
+println(csv.stringifyRows(rows: [["id", "label"], ["1", "small"], ["2", "big"]]))
 ```
 
 ## Quoting

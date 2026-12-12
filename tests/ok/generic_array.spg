@@ -5,4 +5,4 @@ fn soma<T: Numeric>(xs: array<T>) -> T {
     }
     return total
 }
-print(soma([1, 2, 3]), soma([1.5, 2.5]))
+println(soma([1, 2, 3]), soma([1.5, 2.5]))

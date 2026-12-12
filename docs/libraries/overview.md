@@ -48,7 +48,7 @@ attach #ps
 let result = ps.run("Get-Date -Format yyyy")
 
 if (result.success) {
-    print("year: " + result.output)
+    println("year: " + result.output)
 }
 ```
 
@@ -89,7 +89,7 @@ attach #cmd
 let result = cmd.run("git", ["status"])
 
 if (result.success) {
-    print(result.output)
+    println(result.output)
 }
 ```
 
@@ -102,11 +102,11 @@ The `crypto` library works on text. A text is treated as its UTF-8 bytes. Hashes
 ```typescript
 attach #crypto
 
-print(crypto.sha256("abc"))
-print(crypto.uuid())
+println(crypto.sha256("abc"))
+println(crypto.uuid())
 
 let sealed = crypto.encrypt("my secret", "a long password")
-print(crypto.decrypt(sealed, "a long password"))
+println(crypto.decrypt(sealed, "a long password"))
 ```
 
 - Hashes: `sha1`, `sha256`, `sha512` and `md5`. `md5` and `sha1` are fine for checksums, never for passwords.

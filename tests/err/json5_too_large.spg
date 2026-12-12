@@ -5,4 +5,4 @@ while (i < 20) {
     i += 1
 }
 let parts = [s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s]
-print(len(@json.stringify(parts)))
+println(len(@json.stringify(parts)))

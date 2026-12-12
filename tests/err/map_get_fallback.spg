@@ -1,2 +1,2 @@
 let m: map<string, int> = ["a": 1]
-print(@map.get(m, "a", "z"))
+println(@map.get(m, "a", "z"))

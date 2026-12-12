@@ -9,10 +9,10 @@ struct Improvised {
 
 let example = Improvised {value: 126}
 example.value += 1
-print(example.value)
+println(example.value)
 example.value += 1
-print(example.value)
+println(example.value)
 example.value += 1
-print(example.value)
+println(example.value)
 let lit = Improvised {value: 500}
-print(lit.value)
+println(lit.value)

@@ -6,7 +6,7 @@ fn half(x: int | float) -> float {
         return x / 2.0
     }
 }
-print(half(5), half(5.0))
+println(half(5), half(5.0))
 
 // elif chain over three members: the last else is the one left
 fn label(x: int | float | string) -> string {
@@ -18,7 +18,7 @@ fn label(x: int | float | string) -> string {
         return "string " + x
     }
 }
-print(label(1), label(1.5), label("s"))
+println(label(1), label(1.5), label("s"))
 
 // negation: != swaps the branches; a two-member union leaves its other member in the else
 fn twice(x: int | float) -> float {
@@ -27,19 +27,19 @@ fn twice(x: int | float) -> float {
     }
     return (x * 2).float()
 }
-print(twice(4), twice(4.5))
+println(twice(4), twice(4.5))
 
 // and: the right side sees the member
 fn evenInt(x: int | string) -> bool {
     return type(x) == "int" and x % 2 == 0
 }
-print(evenInt(4), evenInt(3), evenInt("4"))
+println(evenInt(4), evenInt(3), evenInt("4"))
 
 // or: the right side sees the member not tested by the left one
 fn isNumber(x: int | float | string) -> bool {
     return type(x) == "int" or (type(x) == "float" and x > 0.0)
 }
-print(isNumber(2), isNumber(-1.5), isNumber("s"))
+println(isNumber(2), isNumber(-1.5), isNumber("s"))
 
 // while: the body sees the member
 fn countdown(x: int | string) -> int {
@@ -50,4 +50,4 @@ fn countdown(x: int | string) -> int {
     }
     return n
 }
-print(countdown(5))
+println(countdown(5))

@@ -5,11 +5,11 @@ fn makeCounter() -> int {
         n += step
         return n
     }
-    print(bump(1))
-    print(bump(10))
+    println(bump(1))
+    println(bump(10))
     return n
 }
-print(makeCounter())
+println(makeCounter())
 fn withCaptures() -> int {
     let base = 100
     fn addBase(x: int) -> int { return x + base }
@@ -17,11 +17,11 @@ fn withCaptures() -> int {
     let f = addBase
     return twice(1) + f(5)
 }
-print(withCaptures())
+println(withCaptures())
 fn outerFn() -> int {
     let k = 3
     fn viaSibling() -> int { return k * 2 }
     fn caller() -> int { return viaSibling() + 1 }
     return caller()
 }
-print(outerFn())
+println(outerFn())

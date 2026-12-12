@@ -1,1 +1,1 @@
-print(@math.clamp(1, 5, 2))
+println(@math.clamp(1, 5, 2))

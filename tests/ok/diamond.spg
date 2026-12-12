@@ -4,5 +4,5 @@ use (lerTotal) from "../lib/base.spg"
 addB()
 addC()
 addB()
-print(verC())
-print(lerTotal())
+println(verC())
+println(lerTotal())

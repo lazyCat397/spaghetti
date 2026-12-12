@@ -1,2 +1,2 @@
 let x: i16 = 40000;
-print(x);
+println(x);

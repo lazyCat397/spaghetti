@@ -1,29 +1,29 @@
 // array indexing test
 
 let nums: array<int> = [10, 20, 30, 40]
-print(nums[0])
-print(nums[3])
+println(nums[0])
+println(nums[3])
 
 nums[1] = 99
-print(nums[1])
+println(nums[1])
 
 let i: int = 2
-print(nums[i])
+println(nums[i])
 nums[i] = nums[i] + 1
-print(nums[2])
+println(nums[2])
 
 // index as a compound expression
-print(nums[i - 1])
+println(nums[i - 1])
 
 // array returned by a builtin, indexed directly
 let sorted: array<int> = @array.sort([5, 1, 3])
-print(sorted[0])
-print(sorted[2])
+println(sorted[0])
+println(sorted[2])
 
 // string coming from split, indexed
 let parts: array<string> = @str.split("a,b,c", ",")
-print(parts[0])
-print(parts[2])
+println(parts[0])
+println(parts[2])
 
 // out of bounds must raise a runtime error
-print(nums[99])
+println(nums[99])

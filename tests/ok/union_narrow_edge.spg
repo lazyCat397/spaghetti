@@ -29,4 +29,4 @@ for (i in 0..120) {
     total += captured(i)
     total += captured(1.5)
 }
-print(total)
+println(total)

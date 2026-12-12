@@ -21,4 +21,4 @@ while (true) {
     if (win.wasPressed(Key.Space)) { box.color = ui.rgb(0, 255, 120) }
 }
 
-print("bye")
+println("bye")

@@ -12,10 +12,10 @@ struct Counter<T: Numeric> {
 }
 let c = Counter { total: 1 }
 c.add(4)
-print(c.total)
+println(c.total)
 try {
     c.add(-100)
 } catch (e) {
-    print(e)
+    println(e)
 }
-print(c.total)
+println(c.total)

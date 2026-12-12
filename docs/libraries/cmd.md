@@ -8,9 +8,9 @@ attach #cmd
 let result = cmd.run("git", ["--version"])
 
 if (result.success) {
-    print("git says: " + result.output)
+    println("git says: " + result.output)
 } else {
-    print("git failed with code " + @into.string(result.code))
+    println("git failed with code " + @into.string(result.code))
 }
 ```
 
@@ -30,7 +30,7 @@ The program runs directly. There is no shell between your script and the program
 try {
     cmd.run("sleep", ["10"], 2000)
 } catch (e) {
-    print("gave up: " + e)
+    println("gave up: " + e)
 }
 ```
 
@@ -52,7 +52,7 @@ let options = [
 ]
 
 let result = cmd.runWith("cat", [], options)
-print(result.output)
+println(result.output)
 ```
 
 Values in the options are always text, so write `"5000"` and not `5000`.
@@ -76,7 +76,7 @@ A program that ends with a non-zero code is **not** an error for `cmd`. The call
 let result = cmd.run("git", ["status"])
 
 if (!result.success) {
-    print("code " + @into.string(result.code) + ": " + result.error)
+    println("code " + @into.string(result.code) + ": " + result.error)
 }
 ```
 
@@ -86,9 +86,9 @@ if (!result.success) {
 
 ```typescript
 if (cmd.exists("git")) {
-    print("git is installed")
+    println("git is installed")
 } else {
-    print("install git first")
+    println("install git first")
 }
 ```
 
@@ -107,7 +107,7 @@ These cases throw an error, which you can catch with `try`:
 try {
     let result = cmd.run("no-such-program", [])
 } catch (e) {
-    print("could not run it: " + e)
+    println("could not run it: " + e)
 }
 ```
 
@@ -120,5 +120,5 @@ The `#> safe-party` directive turns on limits for code you did not write. In tha
 attach #cmd
 
 cmd.run("git", ["--version"])   // throws: cmd.run is off in safe-party mode
-print(cmd.exists("git"))        // works
+println(cmd.exists("git"))        // works
 ```

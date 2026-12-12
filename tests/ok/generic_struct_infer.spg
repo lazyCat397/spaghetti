@@ -11,10 +11,10 @@ struct Holder {
 let a = Box { value: 3 }
 let b: Box<float> = Box { value: 2.5 }
 let d: Box<int> = Box { value: 1 }
-print(a.value)
-print(b.value)
-print(d.value)
+println(a.value)
+println(b.value)
+println(d.value)
 let h = Holder { inner: Box { value: 4 } }
-print(h.inner.value)
+println(h.inner.value)
 let list: array<Cell<string>> = [Cell { value: "a" }, Cell { value: "b" }]
-print(list[1].value)
+println(list[1].value)

@@ -5,4 +5,4 @@ fn f() -> int {
     g()
     return x
 }
-print(f())
+println(f())

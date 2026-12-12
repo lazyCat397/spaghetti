@@ -1,1 +1,1 @@
-print(@math.abs(x: 2));
+println(@math.abs(x: 2));

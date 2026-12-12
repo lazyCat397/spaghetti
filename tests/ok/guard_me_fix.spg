@@ -8,6 +8,6 @@ struct Clamp {
 }
 let c = Clamp {value: 3}
 c.value += 20
-print(c.value)
+println(c.value)
 c.value = 99
-print(c.value)
+println(c.value)

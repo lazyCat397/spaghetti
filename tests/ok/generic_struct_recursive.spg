@@ -18,10 +18,10 @@ fn sum(n: Node<int>) -> int {
     return n.value + sum(rest)
 }
 let c = Node { value: 1, next: Node { value: 2, next: Node { value: 3, next: none } } }
-print(sum(c))
+println(sum(c))
 let x = Node { value: 1.5, next: none }
 let y = Node { value: 2.5, next: x }
 let f = y.next
-if (f != none) { print(f.value) }
+if (f != none) { println(f.value) }
 let p = Ping { value: 7, pong: none }
-print(p.value)
+println(p.value)

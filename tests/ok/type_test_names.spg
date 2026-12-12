@@ -1,11 +1,11 @@
 enum Cor { Vermelho, Azul }
 let c = Cor.Vermelho;
 if (type(c) == "Cor") {
-    print("enum ok");
+    println("enum ok");
 }
 if (type(5) == "int") {
-    print("int ok");
+    println("int ok");
 }
 if (type(none) == "none") {
-    print("none ok");
+    println("none ok");
 }

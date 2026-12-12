@@ -1,2 +1,2 @@
 let y: i8 = -129;
-print(y);
+println(y);

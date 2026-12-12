@@ -15,4 +15,4 @@ fn reset(b: Box) {
 
 let b = Box { value: 1 };
 b.value = 3;
-print("value: ${b.value}")
+println("value: ${b.value}")

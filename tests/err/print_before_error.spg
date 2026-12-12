@@ -1,6 +1,6 @@
-print("a")
-printError("E1")
-print("b")
+println("a")
+printlnError("E1")
+println("b")
 let z: int = 0
-print(10 / z)
-print("never")
+println(10 / z)
+println("never")

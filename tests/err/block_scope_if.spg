@@ -1,5 +1,5 @@
 if (true) {
     let x = 2
-    print(x)
+    println(x)
 }
-print(x)
+println(x)

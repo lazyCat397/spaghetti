@@ -11,10 +11,10 @@ enum Shape {
 let a = Shape.Named("x", Box { tags: ["t"] })
 let b = Shape.Named("x", Box { tags: ["t"] })
 let c = Shape.Named("x", Box { tags: ["u"] })
-print(a == b, a != b, a == c)
-print(Shape.Circle(1.5) == Shape.Circle(1.5), Shape.Circle(1.5) == Shape.Circle(2.5))
-print(Shape.Dot == Shape.Dot, Shape.Dot != Shape.Circle(0.0))
+println(a == b, a != b, a == c)
+println(Shape.Circle(1.5) == Shape.Circle(1.5), Shape.Circle(1.5) == Shape.Circle(2.5))
+println(Shape.Dot == Shape.Dot, Shape.Dot != Shape.Circle(0.0))
 let same = a
-print(same == a)
+println(same == a)
 let shapes = [Shape.Circle(1.0), Shape.Dot]
-print(shapes)
+println(shapes)

@@ -20,7 +20,7 @@ net.send(connection: client, text: "hello, " + name + "\n")
 
 net.close(number: client)
 net.close(number: listener)
-print("server done")
+println("server done")
 ```
 
 Then the client, in another program:
@@ -30,7 +30,7 @@ attach #net
 
 let conn = net.connect(host: "127.0.0.1", port: 46010)
 net.send(connection: conn, text: "ana\n")
-print(net.readLine(connection: conn))   // hello, ana
+println(net.readLine(connection: conn))   // hello, ana
 net.close(number: conn)
 ```
 
@@ -59,10 +59,10 @@ Use `"127.0.0.1"` to accept connections from this machine only. Use `"0.0.0.0"` 
 ```typescript
 try {
     while (true) {
-        print(net.readLine(connection: conn))
+        println(net.readLine(connection: conn))
     }
 } catch (e) {
-    print("connection ended")
+    println("connection ended")
 }
 ```
 

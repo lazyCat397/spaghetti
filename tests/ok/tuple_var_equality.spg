@@ -1,14 +1,14 @@
 // == and != on variadic tuples compare their items in order (a fix on its own: the compiler had no opcode for them)
 let a: tuple<int.., u64> = (1, 2, 18446744073709551615)
 let b: tuple<int.., u64> = (1, 2, 18446744073709551615)
-print(a == b)
-print(a != b)
+println(a == b)
+println(a != b)
 let c: tuple<int.., u64> = (1, 2, 5)
-print(a == c)
-print(a != c)
+println(a == c)
+println(a != c)
 // a shorter tuple of the same type is not equal
 let short: tuple<int.., u64> = (18446744073709551615,)
-print(a == short)
+println(a == short)
 // a tuple built by a function (no tags) equals the one built by a literal
 fn mk() -> tuple<int.., u64> { return (1, 2, 18446744073709551615) }
-print(mk() == a)
+println(mk() == a)

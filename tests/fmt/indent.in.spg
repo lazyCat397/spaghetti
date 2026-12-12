@@ -16,7 +16,7 @@ let p = {
 }
 if (a > 0 &&
     b > 0) {
-    print(a)
+    println(a)
 }
 let g = a
     + 2
@@ -26,7 +26,7 @@ let h = f(
 let a = 1 +
 2 +
 3
-print(a)
+println(a)
 fn total(a: int) -> int {
 let s = a +
 1
@@ -35,7 +35,7 @@ return s
 let v = run(fn() {
 let w = 3 *
 4
-print(w)
+println(w)
 })
 let blank = 1 +
 

@@ -3,13 +3,13 @@ let n = 0
 do {
     n++
 } while (n < 3)
-print(n)
+println(n)
 
 let never = 10
 do {
     never++
 } while (never < 5)
-print(never)
+println(never)
 
 // continue goes to the condition check; break leaves the loop
 let k = 0
@@ -24,17 +24,17 @@ do {
         break
     }
 } while (k < 10)
-print(seen, k)
+println(seen, k)
 
 // x in arr / k in map
 let names = ["ana", "bia"]
-print("ana" in names, "caio" in names)
+println("ana" in names, "caio" in names)
 let ages: map<string, int> = ["ana": 31]
-print("ana" in ages, "bob" in ages)
-print(3 in [1, 2, 3], 9 in [1, 2, 3])
+println("ana" in ages, "bob" in ages)
+println(3 in [1, 2, 3], 9 in [1, 2, 3])
 
 // first / last: none for an empty array
 let nums = [4, 5, 6]
-print(@array.first(nums), @array.last(nums))
+println(@array.first(nums), @array.last(nums))
 let empty: array<int> = []
-print(@array.first(empty) == none, @array.last(empty) == none)
+println(@array.first(empty) == none, @array.last(empty) == none)

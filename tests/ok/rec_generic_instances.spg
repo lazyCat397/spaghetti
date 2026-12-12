@@ -13,5 +13,5 @@ fn read(b: Box<int>) -> int {
 
 let b = Box { value: 7 }
 let c = Box { value: Item { value: 3, next: none } }
-print(read(b))
-print(c.value.value)
+println(read(b))
+println(c.value.value)

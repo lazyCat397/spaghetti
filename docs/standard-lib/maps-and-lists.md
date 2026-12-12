@@ -13,35 +13,35 @@ Functions that change the collection say so. The others return a new value and l
 **`@array.len(a)`** returns the number of items as an `int`.
 
 ```typescript
-print(@array.len([1, 2, 3]))   // 3
+println(@array.len([1, 2, 3]))   // 3
 ```
 
 **`@array.contains(a, x)`** returns `true` if `x` is in `a`.
 
 ```typescript
-print(@array.contains([1, 2], 2))   // true
+println(@array.contains([1, 2], 2))   // true
 ```
 
 **`@array.indexOf(a, x)`** returns the position of the first item equal to `x`, or `-1` if there is none.
 
 ```typescript
-print(@array.indexOf(["b", "a"], "a"))   // 1
-print(@array.indexOf([1, 2], 9))         // -1
+println(@array.indexOf(["b", "a"], "a"))   // 1
+println(@array.indexOf([1, 2], 9))         // -1
 ```
 
 **`@array.slice(a, start, end)`** returns a new array with the items from `start` up to `end`. The `end` position is not included. Both positions must be inside the array, or it is a runtime error.
 
 ```typescript
-print(@array.slice([3, 10, 7], 0, 2))   // [3, 10]
-print(@array.slice([3, 10, 7], 1, 1))   // []
+println(@array.slice([3, 10, 7], 0, 2))   // [3, 10]
+println(@array.slice([3, 10, 7], 1, 1))   // []
 ```
 
 **`@array.first(a)`** and **`@array.last(a)`** return the first and the last item as an optional. For an empty array, both return `none`.
 
 ```typescript
-print(@array.first([3, 10, 7]))   // 3
-print(@array.last([3, 10, 7]))    // 7
-print(@array.first([]))           // none
+println(@array.first([3, 10, 7]))   // 3
+println(@array.last([3, 10, 7]))    // 7
+println(@array.first([]))           // none
 ```
 
 ### Adding and removing
@@ -51,14 +51,14 @@ print(@array.first([]))           // none
 ```typescript
 let a: array<int> = [1]
 @array.push(a, 2)
-print(a)   // [1, 2]
+println(a)   // [1, 2]
 ```
 
 **`@array.pop(a)`** removes the last item and returns it. On an empty array it is a runtime error.
 
 ```typescript
 let a: array<int> = [1, 2]
-print(@array.pop(a), a)   // 2 [1]
+println(@array.pop(a), a)   // 2 [1]
 ```
 
 **`@array.insert(a, i, x)`** puts `x` at position `i`, moving the items after it one step forward. `i` can be from `0` up to the length of `a`, inclusive. Inserting at the length adds to the end. It changes `a` and returns nothing.
@@ -67,14 +67,14 @@ print(@array.pop(a), a)   // 2 [1]
 let a: array<int> = [1]
 @array.insert(a, 0, 5)
 @array.insert(a, 2, 9)
-print(a)   // [5, 1, 9]
+println(a)   // [5, 1, 9]
 ```
 
 **`@array.remove(a, i)`** removes the item at position `i` and returns it. It changes `a`. A position outside the array is a runtime error.
 
 ```typescript
 let a: array<int> = [1, 2, 3]
-print(@array.remove(a, 1), a)   // 2 [1, 3]
+println(@array.remove(a, 1), a)   // 2 [1, 3]
 ```
 
 **`@array.clear(a)`** removes every item. It changes `a` and returns nothing.
@@ -82,7 +82,7 @@ print(@array.remove(a, 1), a)   // 2 [1, 3]
 ```typescript
 let a: array<int> = [1, 2]
 @array.clear(a)
-print(a)   // []
+println(a)   // []
 ```
 
 ### Ordering and combining
@@ -92,33 +92,33 @@ print(a)   // []
 ```typescript
 let a: array<int> = [3, 1, 2]
 @array.sort(a)
-print(a)   // [1, 2, 3]
+println(a)   // [1, 2, 3]
 ```
 
 **`@array.reverse(a)`** reverses the order. It changes `a` and also returns it.
 
 ```typescript
 let a: array<int> = [1, 2, 3]
-print(@array.reverse(a))   // [3, 2, 1]
+println(@array.reverse(a))   // [3, 2, 1]
 ```
 
 **`@array.concat(a, b)`** returns a new array with the items of `a` followed by the items of `b`. Neither input changes. Both must have the same item type.
 
 ```typescript
-print(@array.concat([1, 2], [3]))   // [1, 2, 3]
+println(@array.concat([1, 2], [3]))   // [1, 2, 3]
 ```
 
 **`@array.join(a, sep)`** joins an array of strings into one string, with `sep` between the items. `a` must be `array<string>`.
 
 ```typescript
-print(@array.join(["a", "b", "c"], ", "))   // a, b, c
+println(@array.join(["a", "b", "c"], ", "))   // a, b, c
 ```
 
 **`@array.sum(a)`** adds up the items and returns the total, with the same type as the items. `a` must be `array<int>` or `array<float>`. An empty array gives `0`.
 
 ```typescript
-print(@array.sum([1, 2, 3]))    // 6
-print(@array.sum([1.5, 2.0]))   // 3.5
+println(@array.sum([1, 2, 3]))    // 6
+println(@array.sum([1.5, 2.0]))   // 3.5
 ```
 
 ### Transforming arrays
@@ -146,7 +146,7 @@ let product = @array.reduce(nums, fn(acc: int, x: int) -> int {
     return acc * x
 }, 1)
 
-print(squares, evens, product)
+println(squares, evens, product)
 // [1, 4, 9, 16] [2, 4] 24
 ```
 
@@ -159,17 +159,17 @@ See [collections.md](../about/collections.md#transforming-arrays) for more about
 **`@array.range(start, stop, step)`** does the same with a step between values. The step cannot be `0`.
 
 ```typescript
-print(@array.range(1, 4))       // [1, 2, 3]
-print(@array.range(0, 10, 3))   // [0, 3, 6, 9]
-print(@array.range(10, 0, -3))  // [10, 7, 4, 1]
-print(@array.range(5, 1))       // []
+println(@array.range(1, 4))       // [1, 2, 3]
+println(@array.range(0, 10, 3))   // [0, 3, 6, 9]
+println(@array.range(10, 0, -3))  // [10, 7, 4, 1]
+println(@array.range(5, 1))       // []
 ```
 
 **`@array.fill(n, x)`** returns an array with `n` copies of `x`. `x` must be an `int`, `float`, `bool` or `string`. Arrays and structs are not allowed, because every copy would point to the same value.
 
 ```typescript
-print(@array.fill(3, "x"))   // [x, x, x]
-print(@array.fill(0, 5))     // []
+println(@array.fill(3, "x"))   // [x, x, x]
+println(@array.fill(0, 5))     // []
 ```
 
 ### Errors
@@ -185,7 +185,7 @@ let a = [1]
 Wrong array type for a function that needs strings:
 
 ```typescript
-print(@array.join([1, 2], ","))
+println(@array.join([1, 2], ","))
 // '@array.join' argument #1 expects array<string>, got array<int>
 ```
 
@@ -207,7 +207,7 @@ let a = [1]
 Zero step in `range`:
 
 ```typescript
-print(@array.range(0, 3, 0))
+println(@array.range(0, 3, 0))
 // runtime error: range step cannot be zero
 ```
 
@@ -220,15 +220,15 @@ print(@array.range(0, 3, 0))
 ```typescript
 let ages: map<string, int> = ["ana": 30]
 
-print(@map.has(ages, "ana"))   // true
-print(@map.has(ages, "zz"))    // false
+println(@map.has(ages, "ana"))   // true
+println(@map.has(ages, "zz"))    // false
 ```
 
 **`@map.get(m, k, fallback)`** returns the value for `k`, or `fallback` if the key is not there. The fallback must have the value type of the map.
 
 ```typescript
-print(@map.get(ages, "ana", 0))   // 30
-print(@map.get(ages, "zz", -1))   // -1
+println(@map.get(ages, "ana", 0))   // 30
+println(@map.get(ages, "zz", -1))   // -1
 ```
 
 Reading a missing key with `m[k]` is a runtime error, so use `@map.get` or check with `@map.has` first.
@@ -236,7 +236,7 @@ Reading a missing key with `m[k]` is a runtime error, so use `@map.get` or check
 **`@map.len(m)`** returns the number of entries.
 
 ```typescript
-print(@map.len(ages))   // 1
+println(@map.len(ages))   // 1
 ```
 
 ### Removing
@@ -245,7 +245,7 @@ print(@map.len(ages))   // 1
 
 ```typescript
 let m: map<string, int> = ["a": 1]
-print(@map.remove(m, "a"), @map.remove(m, "a"))   // true false
+println(@map.remove(m, "a"), @map.remove(m, "a"))   // true false
 ```
 
 ### Listing
@@ -257,8 +257,8 @@ print(@map.remove(m, "a"), @map.remove(m, "a"))   // true false
 ```typescript
 let ages: map<string, int> = ["ana": 31, "bia": 26]
 
-print(@map.keys(ages))     // [ana, bia]
-print(@map.values(ages))   // [31, 26]
+println(@map.keys(ages))     // [ana, bia]
+println(@map.values(ages))   // [31, 26]
 ```
 
 **`@map.keysOf(m, v)`** returns an array with every key whose value is `v`. If several keys share the value, all of them come back. If none do, the result is empty. The type of `v` must be the value type of the map.
@@ -266,8 +266,8 @@ print(@map.values(ages))   // [31, 26]
 ```typescript
 let ages: map<string, int> = ["ana": 31, "bia": 26]
 
-print(@map.keysOf(ages, 31))   // [ana]
-print(@map.keysOf(ages, 99))   // []
+println(@map.keysOf(ages, 31))   // [ana]
+println(@map.keysOf(ages, 99))   // []
 ```
 
 ### Transforming maps
@@ -289,8 +289,8 @@ let doubled = @map.map(prices, fn(k: string, v: int) -> int {
     return v * 2
 })
 
-print(cheap)     // [bread: 5]
-print(doubled)   // [bread: 10, milk: 16]
+println(cheap)     // [bread: 5]
+println(doubled)   // [bread: 10, milk: 16]
 ```
 
 ### Errors
@@ -299,14 +299,14 @@ Wrong key type:
 
 ```typescript
 let ages: map<string, int> = ["ana": 30]
-print(@map.has(ages, 1))
+println(@map.has(ages, 1))
 // '@map.has' argument #2 expects string, got int
 ```
 
 Wrong fallback type:
 
 ```typescript
-print(@map.get(ages, "ana", "x"))
+println(@map.get(ages, "ana", "x"))
 // '@map.get' argument #3 expects int, got string
 ```
 

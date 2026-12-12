@@ -1,2 +1,2 @@
 type X = 5
-print(1)
+println(1)

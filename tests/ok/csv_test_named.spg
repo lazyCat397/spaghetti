@@ -3,10 +3,10 @@ attach #csv
 attach #test
 
 let rows = csv.parse(text: "name,age\nAna,30\nBo,25")
-print(rows[1]["name"])
-print(csv.rows(text: "a,b\n1,2").len())
-print(csv.stringify(rows: rows))
-print(csv.stringifyRows(rows: [["x", "y"], ["1", "2"]]))
+println(rows[1]["name"])
+println(csv.rows(text: "a,b\n1,2").len())
+println(csv.stringify(rows: rows))
+println(csv.stringifyRows(rows: [["x", "y"], ["1", "2"]]))
 test.expect(actual: 2, expected: 2)
 test.expect(expected: "a", actual: "a")
-print("done")
+println("done")

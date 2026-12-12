@@ -1,11 +1,11 @@
 // print takes any number of arguments of any type: values are joined by ONE space
-print()
-print("a")
-print(1, 2)
-print("x", 1, 2.5, true, 'raw "q"')
-print([1, 2], "arr")
-print(@str.len("abc"), @array.len([1, 2, 3]))
-print(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+println()
+println("a")
+println(1, 2)
+println("x", 1, 2.5, true, 'raw "q"')
+println([1, 2], "arr")
+println(@str.len("abc"), @array.len([1, 2, 3]))
+println(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 
 // arguments are evaluated left to right, once each
 let n = 0
@@ -13,17 +13,17 @@ fn next() -> int {
     n += 1
     return n
 }
-print(next(), next(), next())
-print(n)
+println(next(), next(), next())
+println(n)
 
 // empty strings still get their separators
-print("", "")
-print("", "", "")
-print("only", "")
-print()
+println("", "")
+println("", "", "")
+println("only", "")
+println()
 
 // printError follows the same rule (the test captures stderr too, in order)
-printError("e", 1, false)
-print("after")
-printError()
-print("last")
+printlnError("e", 1, false)
+println("after")
+printlnError()
+println("last")

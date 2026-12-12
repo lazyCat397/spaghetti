@@ -1,2 +1,2 @@
 enum Color { Red }
-print(@into.int(Color.Red))
+println(@into.int(Color.Red))

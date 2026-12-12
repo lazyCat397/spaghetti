@@ -1,1 +1,1 @@
-print(@sys.exit("1"))
+println(@sys.exit("1"))

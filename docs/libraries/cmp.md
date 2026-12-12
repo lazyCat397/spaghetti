@@ -5,7 +5,7 @@
 ```typescript
 attach #cmp
 
-print(cmp.nearFloat(0.1 + 0.2, 0.3, 0.000001))   // true
+println(cmp.nearFloat(0.1 + 0.2, 0.3, 0.000001))   // true
 ```
 
 The tolerance is always an argument. Nothing is hidden: when you read a comparison, you can see how much difference it allows.
@@ -23,11 +23,11 @@ Every comparison is **inclusive**: a difference equal to the tolerance counts as
 ```typescript
 attach #cmp
 
-print(cmp.nearFloat(a: 1.0, b: 1.5, tol: 0.5))         // true: the difference is exactly the tolerance
-print(cmp.nearFloat(a: 1.0, b: 1.6, tol: 0.5))         // false
-print(cmp.nearFloatRel(a: 100.0, b: 101.0, pct: 1.0))  // true: 1% of 101 is 1.01
-print(cmp.nearFloatRel(a: 100.0, b: 102.0, pct: 1.0))  // false: 2 is more than 1.02
-print(cmp.nearInt(a: 10, b: 13, tol: 3))               // true
+println(cmp.nearFloat(a: 1.0, b: 1.5, tol: 0.5))         // true: the difference is exactly the tolerance
+println(cmp.nearFloat(a: 1.0, b: 1.6, tol: 0.5))         // false
+println(cmp.nearFloatRel(a: 100.0, b: 101.0, pct: 1.0))  // true: 1% of 101 is 1.01
+println(cmp.nearFloatRel(a: 100.0, b: 102.0, pct: 1.0))  // false: 2 is more than 1.02
+println(cmp.nearInt(a: 10, b: 13, tol: 3))               // true
 ```
 
 Two cases to know:
@@ -45,11 +45,11 @@ Two cases to know:
 ```typescript
 attach #cmp
 
-print(cmp.nearString(a: "kitten", b: "sitting", maxEdits: 3))         // true: three edits
-print(cmp.nearString(a: "kitten", b: "sitting", maxEdits: 2))         // false
-print(cmp.nearString(a: "Ana", b: "ana", maxEdits: 0))                // false: case matters
-print(cmp.nearStringIgnoreCase(a: "Ana", b: "ana", maxEdits: 0))      // true
-print(cmp.nearStringIgnoreCase(a: "Ção", b: "ção", maxEdits: 0))      // true
+println(cmp.nearString(a: "kitten", b: "sitting", maxEdits: 3))         // true: three edits
+println(cmp.nearString(a: "kitten", b: "sitting", maxEdits: 2))         // false
+println(cmp.nearString(a: "Ana", b: "ana", maxEdits: 0))                // false: case matters
+println(cmp.nearStringIgnoreCase(a: "Ana", b: "ana", maxEdits: 0))      // true
+println(cmp.nearStringIgnoreCase(a: "Ção", b: "ção", maxEdits: 0))      // true
 ```
 
 ## Arrays
@@ -65,12 +65,12 @@ Each array function first checks that both arrays have the same length. If they 
 ```typescript
 attach #cmp
 
-print(cmp.nearArray(a: [1.0, 2.0], b: [1.05, 1.95], tol: 0.1))        // true
-print(cmp.nearArray(a: [1.0, 2.0], b: [2.0, 1.0], tol: 0.1))          // false: the order is different
-print(cmp.nearIntArray(a: [1, 5], b: [2, 4], tol: 1))                 // true
-print(cmp.nearStringArray(a: ["cat", "dog"], b: ["cot", "dog"], maxEdits: 1)) // true: one edit in the first pair
-print(cmp.nearArrayUnordered(a: [1.0, 2.0], b: [2.05, 0.95], tol: 0.1)) // true: the order does not matter
-print(cmp.nearArray(a: [], b: [], tol: 0.1))                          // true
+println(cmp.nearArray(a: [1.0, 2.0], b: [1.05, 1.95], tol: 0.1))        // true
+println(cmp.nearArray(a: [1.0, 2.0], b: [2.0, 1.0], tol: 0.1))          // false: the order is different
+println(cmp.nearIntArray(a: [1, 5], b: [2, 4], tol: 1))                 // true
+println(cmp.nearStringArray(a: ["cat", "dog"], b: ["cot", "dog"], maxEdits: 1)) // true: one edit in the first pair
+println(cmp.nearArrayUnordered(a: [1.0, 2.0], b: [2.05, 0.95], tol: 0.1)) // true: the order does not matter
+println(cmp.nearArray(a: [], b: [], tol: 0.1))                          // true
 ```
 
 ## Notes

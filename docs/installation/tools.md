@@ -27,7 +27,7 @@ A line that ends with a binary operator, or with `=`, continues in the next line
 let a = 1 +
     2 +
     3
-print(a)   // 6
+println(a)   // 6
 ```
 
 Inside `()`, `[]` and `{}`, the bracket already indents its lines, and the operator adds nothing more. A line that starts with an operator is not a continuation: the language reads it as a new statement, and the formatter leaves it where it is.
@@ -39,16 +39,16 @@ Inside `()`, `[]` and `{}`, the bracket already indents its lines, and the opera
 ```typescript
 let ex = 2
 if (ex == 2) {
-   print(true)
+   println(true)
 } else {
-   print(false)
+   println(false)
 }
 ```
 
 becomes:
 
 ```typescript
-let ex=2;if(ex==2){print(true)}else{print(false)}
+let ex=2;if(ex==2){println(true)}else{println(false)}
 ```
 
 ### Flags

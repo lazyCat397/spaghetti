@@ -6,21 +6,21 @@ struct Point {
 }
 
 let p: Point = Point { x: 1, y: 2 }
-print(p.x)
-print(p.y)
+println(p.x)
+println(p.y)
 
 // escrita simples
 p.x = 100
-print(p.x)
+println(p.x)
 
 // compound assignment on a field
 p.y += 50
-print(p.y)
+println(p.y)
 p.x *= 2
-print(p.x)
+println(p.x)
 
 // printing a struct directly
-print(p)
+println(p)
 
 // struct with a float and a string field
 struct Player {
@@ -30,10 +30,10 @@ struct Player {
 }
 
 let hero: Player = Player { name: "Aragorn", health: 100.0, level: 5 }
-print(hero.name)
-print(hero.health)
+println(hero.name)
+println(hero.health)
 hero.health -= 25.5
-print(hero.health)
+println(hero.health)
 
 // struct nested inside a struct
 struct Line {
@@ -42,31 +42,31 @@ struct Line {
 }
 
 let l: Line = Line { start: Point { x: 0, y: 0 }, end: Point { x: 10, y: 10 } }
-print(l.start.x)
-print(l.end.y)
+println(l.start.x)
+println(l.end.y)
 l.start.x = 5
-print(l.start.x)
+println(l.start.x)
 l.end.y += 1
-print(l.end.y)
+println(l.end.y)
 
 // array of structs
 let points: array<Point> = [Point { x: 1, y: 1 }, Point { x: 2, y: 2 }]
-print(points[0].x)
-print(points[1].y)
+println(points[0].x)
+println(points[1].y)
 points[0].x = 99
-print(points[0].x)
+println(points[0].x)
 points[1].y += 100
-print(points[1].y)
+println(points[1].y)
 
 // struct inside an array inside a struct
 struct Path {
     points: array<Point>
 }
 let path: Path = Path { points: [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }] }
-print(path.points[0].x)
-print(path.points[1].y)
+println(path.points[0].x)
+println(path.points[1].y)
 path.points[0].x += 1000
-print(path.points[0].x)
+println(path.points[0].x)
 
 // function taking and returning a struct
 fn makeOrigin() -> Point {
@@ -78,21 +78,21 @@ fn distSq(a: Point, b: Point) -> int {
     return dx * dx + dy * dy
 }
 let origin: Point = makeOrigin()
-print(origin.x)
-print(distSq(Point { x: 0, y: 0 }, Point { x: 3, y: 4 }))
+println(origin.x)
+println(distSq(Point { x: 0, y: 0 }, Point { x: 3, y: 4 }))
 
 // side effect evaluated only once in a field compound assignment
 fn getPoint(pt: Point) -> Point {
-    print("getPoint chamado")
+    println("getPoint chamado")
     return pt
 }
 getPoint(p).x += 1
-print(p.x)
+println(p.x)
 
 // struct literal inside a condition (the ambiguity we resolved)
 if (p.x == 201) {
-    print("condition ok, no ambiguity with struct literal")
+    println("condition ok, no ambiguity with struct literal")
 }
 for (i in [1, 2, 3]) {
-    print(i)
+    println(i)
 }

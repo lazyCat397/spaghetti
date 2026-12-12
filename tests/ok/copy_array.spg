@@ -1,5 +1,5 @@
 const c = [1, 2]
 let m = c.copy()
 m.push(3)
-print(len(m))
-print(len(c))
+println(len(m))
+println(len(c))

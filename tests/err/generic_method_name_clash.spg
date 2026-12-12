@@ -5,4 +5,4 @@ struct Box<T> {
         return me
     }
 }
-print(1)
+println(1)

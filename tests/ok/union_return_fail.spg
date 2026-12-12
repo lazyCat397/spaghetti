@@ -13,8 +13,8 @@ for (i in 0..200) {
         total += 1
     }
 }
-print(total)
+println(total)
 let boom = grow(9)
-print(boom)
-print(type(boom))
-print(grow(1))
+println(boom)
+println(type(boom))
+println(grow(1))

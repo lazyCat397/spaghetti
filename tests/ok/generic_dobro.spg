@@ -3,4 +3,4 @@ fn dobro<T: int | float>(n: T) -> T {
     return copia + n
 }
 
-print(dobro(3.4), dobro(5), dobro(-3.2))
+println(dobro(3.4), dobro(5), dobro(-3.2))

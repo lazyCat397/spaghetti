@@ -1,2 +1,2 @@
 #> strikt
-print(1)
+println(1)

@@ -2,22 +2,22 @@ let t: (int,string)=(1,"a");
 let one: (int,) = (5,);
 let u=(1,2);
 let p = (1,(2,3));
-print(p.0);
-print(p.1.0);
-print(p.1.1);
+println(p.0);
+println(p.1.0);
+println(p.1.1);
 p.0=7;
 p.0+=1;
 let (a,b)=u;
 let x = (1, 2.5);
-print(x.1 + 1.0);
+println(x.1 + 1.0);
 let arr = [1,2,3];
-print(arr[0]);
-print(f(1,2));
+println(arr[0]);
+println(f(1,2));
 let g = (1 + 2) * 3;
 let p = ((1, 2), 3.5);
 p.0.1 = 9;
 p.0.1 += 2;
-print(p.0.1 + 0.5);
+println(p.0.1 + 0.5);
 let q = ( 5 ,);
 let r = (1 ,2 );
 let v = (1, 2).0;
@@ -41,7 +41,7 @@ for (i in 0..2) {
 }
 let (x, y) = pair(3);
 if (p.0 == 0) {
-    print((x, y));
+    println((x, y));
 }
 let x = 1 < (2);
 let y = (1 < 2);

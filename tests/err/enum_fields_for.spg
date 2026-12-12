@@ -1,2 +1,2 @@
 enum Shape { Dot, Circle(float) }
-for (x in Shape) { print(x) }
+for (x in Shape) { println(x) }

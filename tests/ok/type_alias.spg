@@ -8,10 +8,10 @@ let data: map<string, Value> = [
     "alive": true
 ]
 
-print(data["name"])
-print(data["age"])
-print(data["height"])
-print(data["alive"])
+println(data["name"])
+println(data["age"])
+println(data["height"])
+println(data["alive"])
 
 type Num = int | float
 
@@ -19,5 +19,5 @@ fn twice(n: Num) -> Num {
     if (type(n) == "int") { return n * 2 } else { return n * 2.0 }
 }
 
-print(twice(4))
-print(twice(1.25))
+println(twice(4))
+println(twice(1.25))

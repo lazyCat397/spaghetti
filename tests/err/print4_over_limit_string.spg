@@ -6,4 +6,4 @@ while (i < 20) {
 }
 let parts = [s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s, s]
 let text = @into.string(parts)
-print(len(text))
+println(len(text))

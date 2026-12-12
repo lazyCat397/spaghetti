@@ -3,4 +3,4 @@ struct Pair<T> {
     b: T
 }
 let p = Pair { a: 1, b: 2.0 }
-print(p.a)
+println(p.a)

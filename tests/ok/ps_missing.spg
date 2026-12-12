@@ -1,8 +1,8 @@
 // without PowerShell on the PATH, ps.* must say so instead of crashing. needs `attach #ps`
 attach #ps
-print(ps.isAvailable())
+println(ps.isAvailable())
 try {
     ps.run("Get-Date")
 } catch (e: string) {
-    print(e)
+    println(e)
 }

@@ -1,0 +1,9 @@
+// a hot loop is compiled natively: print and println must keep their meaning there too
+for (i in 0..120) {
+    print(i % 10)
+}
+println()
+for (i in 0..3) {
+    println(i)
+}
+print("end")

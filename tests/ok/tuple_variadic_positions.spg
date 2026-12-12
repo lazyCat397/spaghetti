@@ -1,20 +1,20 @@
 let a: tuple<int.., string> = (1, 2, "z")
-print(a.-1)
-print(a.-2)
+println(a.-1)
+println(a.-2)
 let b: tuple<int.., string..> = (1, "x", "y")
-print(b.-1)
+println(b.-1)
 let c: tuple<string, int..> = ("h", 4, 5)
-print(c.0)
+println(c.0)
 let d: tuple<int.., string, bool> = (9, "s", true)
-print(d.-2)
-print(d.-1)
+println(d.-2)
+println(d.-1)
 let e: tuple<int.., string..> = (7, "w")
-print(e.-2)
+println(e.-2)
 let hv: tuple<int.., string> = (1, 2, "a")
 let count = 0
 for (i in 0..20000) {
     let last = hv.-1
     count += 1
 }
-print(count)
-print(hv.-1)
+println(count)
+println(hv.-1)

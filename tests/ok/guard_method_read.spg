@@ -15,10 +15,10 @@ struct Range {
 
 let r = Range { lo: 1, hi: 9 }
 r.hi = 4
-print("hi: ${r.hi}")
+println("hi: ${r.hi}")
 try {
     r.hi = 0
 } catch (e) {
-    print("refused: ${e}")
+    println("refused: ${e}")
 }
-print("hi after refusal: ${r.hi}")
+println("hi after refusal: ${r.hi}")

@@ -68,7 +68,7 @@ The part in brackets is the build id: the short git hash of the source the binar
 Create a file named `hello.spg` with this line:
 
 ```typescript
-print("Hello, Spaghetti!")
+println("Hello, Spaghetti!")
 ```
 
 Run it:
@@ -85,6 +85,34 @@ Hello, Spaghetti!
 
 You can also open the file in VSCode and press **Ctrl+F5** to run it.
 
+### Printing
+
+`println` writes its values and then a newline, so each call ends its own line:
+
+```typescript
+println("one")
+println("two")
+```
+
+```
+one
+two
+```
+
+`print` writes the same way, but with no newline at the end, so the next output continues on the same line:
+
+```typescript
+print("loading")
+print("...")
+println(" done")
+```
+
+```
+loading... done
+```
+
+Both take any number of values of any type, joined by one space. `printError` and `printlnError` do the same for the error output. Use `println` most of the time.
+
 ### A longer tour
 
 This program uses the main parts of the language. Copy it into a file named `tour.spg` and run it:
@@ -94,21 +122,21 @@ This program uses the main parts of the language. Copy it into a file named `tou
 let score = 10
 const name: string = "Spaghetti"
 score += 5
-print(name, score)
+println(name, score)
 
 // functions take typed parameters and return a typed value
 fn double(n: int) -> int {
     return n * 2
 }
-print(double(score))
+println(double(score))
 
 // if, with elif and else
 if (score > 10) {
-    print("big")
+    println("big")
 } elif (score == 10) {
-    print("exact")
+    println("exact")
 } else {
-    print("small")
+    println("small")
 }
 
 // a loop over a range, where the end is not included
@@ -116,28 +144,28 @@ let total = 0
 for (n in 1..4) {
     total += n
 }
-print("total:", total)
+println("total:", total)
 
 // arrays and maps
 let fruits: array<string> = ["apple", "pear"]
 fruits.push("plum")
-print(fruits.len(), fruits[2])
+println(fruits.len(), fruits[2])
 
 let stock: map<string, int> = ["apple": 3]
 stock["pear"] = 5
-print(stock)
+println(stock)
 
 // structs
 struct Point { x: int, y: int }
 let p = Point { x: 1, y: 2 }
-print(p.x + p.y)
+println(p.x + p.y)
 
 // a union: the value can be one of several types
 let id: int | string = 7
-print(type(id))
+println(type(id))
 
 // text with interpolation
-print("Hello, ${name}! Score: ${score}")
+println("Hello, ${name}! Score: ${score}")
 ```
 
 Its output:
@@ -168,7 +196,7 @@ c = 2
 
 ```typescript
 let n = 1
-print(n + "a")
+println(n + "a")
 // type error in t.spg at line 2, column 9: operator Add not supported for int and string
 ```
 

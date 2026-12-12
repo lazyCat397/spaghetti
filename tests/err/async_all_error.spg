@@ -5,4 +5,4 @@ fn bad() -> task<int> {
 
 let xs: array<task<int>> = []
 xs.push(bad())
-print(@task.all(xs))
+println(@task.all(xs))

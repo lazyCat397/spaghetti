@@ -4,4 +4,4 @@ fn f() -> int {
     }
     return g()
 }
-print(f())
+println(f())

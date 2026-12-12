@@ -7,4 +7,4 @@ fn run() -> int {
     a[ix] = 7
     return 0
 }
-print(run())
+println(run())

@@ -1,14 +1,14 @@
 // sized types in variadic tuples (literals and values the types cannot prove), and in enum fields
 let t: tuple<i16..> = (1, 2, 3)
-print(t)
+println(t)
 let f: tuple<f32..> = (0.1, 0.5)
-print(f)
+println(f)
 fn mk() -> tuple<int, int> { return (1, 2) }
 let r: tuple<i8..> = mk()
-print(r)
+println(r)
 enum S { T(i16), U(u64), F(f32) }
-print(S.T(5))
-print(S.U(18446744073709551615))
-print(S.F(0.1))
+println(S.T(5))
+println(S.U(18446744073709551615))
+println(S.F(0.1))
 let e: tuple<S..> = (S.T(3), S.F(0.5))
-print(e)
+println(e)

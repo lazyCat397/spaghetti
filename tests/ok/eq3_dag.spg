@@ -7,4 +7,4 @@ let s3 = Leaf { v: 8 }
 let r1 = [s, s]
 let r2 = [s2, s2]
 let r3 = [s, s3]
-print(r1 == r2, r1 == r3)
+println(r1 == r2, r1 == r3)

@@ -1,1 +1,1 @@
-print(@mth.sqrt(4.0))
+println(@mth.sqrt(4.0))

@@ -4,4 +4,4 @@ fn f(x: int | float | string) -> int {
     }
     return x % 2
 }
-print(f(3))
+println(f(3))

@@ -3,5 +3,5 @@ attach #ps
 try {
     ps.run("Get-Date")
 } catch (e: string) {
-    print(e)
+    println(e)
 }

@@ -4,14 +4,14 @@ fn isEven(n: int | float) -> bool {
         "float" { return (n % 2.0 == 0.0) }
     }
 }
-print(isEven(4), isEven(3), isEven(4.0), isEven(3.5))
+println(isEven(4), isEven(3), isEven(4.0), isEven(3.5))
 fn f(n: int | string) -> string {
     when (type(n)) {
         "int" { return "int " + (n + 1).string() }
         else { return "other" }
     }
 }
-print(f(4), f("x"))
+println(f(4), f("x"))
 fn g(n: int | string) -> int {
     when (type(n)) {
         "int" {
@@ -21,4 +21,4 @@ fn g(n: int | string) -> int {
         else { return 1 }
     }
 }
-print(g(2))
+println(g(2))

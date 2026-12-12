@@ -10,4 +10,4 @@ struct Wrap<T> {
     }
 }
 let w = Wrap { value: 1 }
-print(w.value)
+println(w.value)

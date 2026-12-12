@@ -1,6 +1,6 @@
-for (i in 0...3) { print(i) }
-for (i in 3...1 step -1) { print(i) }
+for (i in 0...3) { println(i) }
+for (i in 3...1 step -1) { println(i) }
 let n = 2;
-for (i in 1...n) { print(i) }
+for (i in 1...n) { println(i) }
 let s: u8 = 250;
-for (i in s...254) { print(i) }
+for (i in s...254) { println(i) }

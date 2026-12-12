@@ -6,25 +6,25 @@ let h = 0
 fn arith(a: int, b: int) -> int {
     let r = 0
     r = a + 7
-    print(r)
+    println(r)
     r = a - 7
-    print(r)
+    println(r)
     r = a * 3
-    print(r)
+    println(r)
     r = a / 4
-    print(r)
+    println(r)
     r = a % 4
-    print(r)
+    println(r)
     r = a * b
-    print(r)
+    println(r)
     r = a - b
-    print(r)
+    println(r)
     r += a
-    print(r)
+    println(r)
     r -= 2
-    print(r)
+    println(r)
     a += -5
-    print(a)
+    println(a)
     return r + b * 2 - 1
 }
 fn cmp(a: int) -> int {
@@ -69,13 +69,13 @@ fn globals() -> int {
     g += 5
     return g + h
 }
-print(arith(20, 3))
-print(arith(-9, 4))
-print(cmp(5))
-print(cmp(4))
-print(cmp(8))
-print(structs(P { x: 4, y: 9 }))
-print(arrays([1, 2, 3], 1))
-print(floats(2.0, 3.0))
-print(globals())
-print(globals())
+println(arith(20, 3))
+println(arith(-9, 4))
+println(cmp(5))
+println(cmp(4))
+println(cmp(8))
+println(structs(P { x: 4, y: 9 }))
+println(arrays([1, 2, 3], 1))
+println(floats(2.0, 3.0))
+println(globals())
+println(globals())

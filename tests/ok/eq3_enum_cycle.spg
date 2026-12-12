@@ -8,4 +8,4 @@ xs.push(v)
 let ys: array<Holder> = []
 let w = Holder.Wrap(ys)
 ys.push(w)
-print(v == v, v == w, v == Holder.Empty)
+println(v == v, v == w, v == Holder.Empty)

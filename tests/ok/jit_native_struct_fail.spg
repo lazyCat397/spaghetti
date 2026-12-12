@@ -36,14 +36,14 @@ fn setFail(p: P, n: int) -> int {
 let caught = 0
 let i = 0
 while (i < 5) {
-    try { print(localFail(i + 1)) } catch (e) { caught = caught + 1 }
-    try { print(stackFail(i + 1)) } catch (e) { caught = caught + 1 }
-    try { print(retFail(i + 1)) } catch (e) { caught = caught + 1 }
+    try { println(localFail(i + 1)) } catch (e) { caught = caught + 1 }
+    try { println(stackFail(i + 1)) } catch (e) { caught = caught + 1 }
+    try { println(retFail(i + 1)) } catch (e) { caught = caught + 1 }
     let keep = mk(7, "orig")
-    try { print(setFail(keep, i + 1)) } catch (e) { caught = caught + 1 }
+    try { println(setFail(keep, i + 1)) } catch (e) { caught = caught + 1 }
     // the VM must see the struct as it was before the failed native call
-    print(keep.n)
-    print(keep.text)
+    println(keep.n)
+    println(keep.text)
     i = i + 1
 }
-print(caught)
+println(caught)

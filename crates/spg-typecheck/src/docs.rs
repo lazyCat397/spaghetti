@@ -5,8 +5,10 @@
 pub fn builtin_doc(name: &str) -> Option<&'static str> {
     Some(match name {
         // ---- globals ----
-        "print" => "print a value and a newline to the output",
-        "printError" => "print a value and a newline to the error output",
+        "print" => "print a value to the output, with no newline at the end",
+        "println" => "print a value to the output, then a newline",
+        "printError" => "print a value to the error output, with no newline at the end",
+        "printlnError" => "print a value to the error output, then a newline",
         "type" => "the type of a value, as text: int, float, bool, string, array, map, function, task, none, or the declared name of a struct or enum",
         "len" => "number of characters of a string, or elements of an array",
         "readLine" => "read one line from the input, with an optional prompt",

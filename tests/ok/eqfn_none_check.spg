@@ -2,9 +2,9 @@ fn d(x: int) -> int {
     return x * 2
 }
 let f: (fn(int) -> int)? = d
-print(f == none, f != none)
+println(f == none, f != none)
 if (f != none) {
-    print(f(4))
+    println(f(4))
 }
 let g: (fn(int) -> int)? = none
-print(g == none)
+println(g == none)

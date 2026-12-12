@@ -1,5 +1,5 @@
 // `array::` and `int::bits`: type properties on arrays, read-only
-print(int::bits)
+println(int::bits)
 let names = array::methods;
-print(@array.contains(names, "push"))
-print(@array.contains(names, "sum"))
+println(@array.contains(names, "push"))
+println(@array.contains(names, "sum"))

@@ -29,4 +29,4 @@ for (i in 0..200) {
         total += 5000
     }
 }
-print(total)
+println(total)

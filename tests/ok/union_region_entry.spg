@@ -27,8 +27,8 @@ for (a in 0..120) {
         u = make(b + a)
     }
 }
-print(ints)
-print(floats)
+println(ints)
+println(floats)
 // three members, read before assigned, entered many times
 let w: int | float | bool = 5
 let bools = 0
@@ -43,9 +43,9 @@ for (a in 0..80) {
         w = three(a * b)
     }
 }
-print(bools)
-print(others)
-print(type(w))
+println(bools)
+println(others)
+println(type(w))
 // the narrowed value is used in arithmetic, inside the loop
 let sum = 0
 let v: int | float = 1
@@ -55,4 +55,4 @@ for (i in 0..3000) {
         sum += v
     }
 }
-print(sum)
+println(sum)

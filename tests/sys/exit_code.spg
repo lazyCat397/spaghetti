@@ -1,5 +1,5 @@
-print("before", @sys.args())
+println("before", @sys.args())
 try {
     @sys.exit(7)
-} catch (e) { print("NEVER") }
-print("not here")
+} catch (e) { println("NEVER") }
+println("not here")

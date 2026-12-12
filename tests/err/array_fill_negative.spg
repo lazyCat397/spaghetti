@@ -1,1 +1,1 @@
-print(@array.fill(-1, 0))
+println(@array.fill(-1, 0))

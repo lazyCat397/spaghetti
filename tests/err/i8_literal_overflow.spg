@@ -1,2 +1,2 @@
 const X: i8 = 300;
-print(X);
+println(X);
