@@ -570,7 +570,10 @@ impl<W: Write> Server<W> {
                 });
                 // `:` also opens completion, but only `int::` uses it: a lone `:` (struct field, map entry) offers nothing
                 let by_colon = params.get("context").and_then(|c| c.get("triggerCharacter")).and_then(Json::as_str) == Some(":");
-                let items = if by_colon && !matches!(self.dot_context(uri, cursor), DotContext::TypeProp(_)) {
+                // `let x: ` is the other place a colon opens the list: a type name
+                let colon_opens = matches!(self.dot_context(uri, cursor), DotContext::TypeProp(_))
+                    || self.type_completion(uri, cursor).is_some();
+                let items = if by_colon && !colon_opens {
                     Vec::new()
                 } else {
                     self.completion(uri, cursor)
