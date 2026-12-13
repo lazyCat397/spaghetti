@@ -43,8 +43,8 @@ public namespace terminal {
     public fn askFloat(prompt: string) -> float {
         while (true) {
             let raw = readLine(prompt)
-            let low = @str.toLower(@str.trim(raw))
-            if (@str.contains(low, "n") || @str.contains(low, "i")) {
+            let low = @string.toLower(@string.trim(raw))
+            if (@string.contains(low, "n") || @string.contains(low, "i")) {
                 printlnError("Oops! ${raw} is not a valid number. Try again.")
             } else {
                 try {
@@ -69,7 +69,7 @@ public namespace terminal {
     /// ask the user a yes or no question, asking again until the answer is one of them
     public fn askYesNo(prompt: string) -> bool {
         while (true) {
-            let low = @str.toLower(@str.trim(readLine(prompt + " [y/n]: ")))
+            let low = @string.toLower(@string.trim(readLine(prompt + " [y/n]: ")))
             if (low == "y" || low == "yes" ) { return true }
             elif (low == "n" || low == "no" ) { return false }
             printlnError("Oops! Answer with y or n.")
@@ -91,22 +91,22 @@ public namespace terminal {
 
     /// a line made of char, repeated width times
     public fn rule(width: int, char: string) -> string {
-        return @str.repeat(char, width)
+        return @string.repeat(char, width)
     }
 
     /// text centered in a field of width characters. text wider than width is returned as it is
     public fn center(text: string, width: int) -> string {
-        let space = width - @str.len(text)
+        let space = width - @string.len(text)
         if (space <= 0) { return text }
         let left = space / 2
         let right = space - left
-        return @str.repeat(" ", left) + text + @str.repeat(" ", right)
+        return @string.repeat(" ", left) + text + @string.repeat(" ", right)
     }
 
     /// text inside a box of + - and | characters, on three lines
     public fn box(text: string) -> string {
-        let width = @str.len(text)
-        let edge = "+" + @str.repeat("-", width + 2) + "+"
+        let width = @string.len(text)
+        let edge = "+" + @string.repeat("-", width + 2) + "+"
         return edge + "\n| " + text + " |\n" + edge
     }
 

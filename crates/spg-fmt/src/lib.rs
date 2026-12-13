@@ -35,7 +35,7 @@ enum Piece {
     Gap(usize),
     /// a line comment `// ...`: it ends its line
     Comment(String),
-    /// a block comment `/{ ... }/`: it may span lines and does not end the line
+    /// a block comment `/* ... */`: it may span lines and does not end the line
     Block(String),
     Atom(Atom),
 }
@@ -133,11 +133,11 @@ fn scan(src: &str) -> Vec<Piece> {
             i += 1;
             continue;
         }
-        if ch == '/' && c.get(i + 1) == Some(&'{') {
-            // `/{ ... }/` ends at the first `}/` (no nesting, as the lexer reads it)
+        if ch == '/' && c.get(i + 1) == Some(&'*') {
+            // `/* ... */` ends at the first `*/` (no nesting, as the lexer reads it)
             let start = i;
             let mut j = i + 2;
-            while j + 1 < c.len() && !(c[j] == '}' && c[j + 1] == '/') {
+            while j + 1 < c.len() && !(c[j] == '*' && c[j + 1] == '/') {
                 j += 1;
             }
             if j + 1 < c.len() {
@@ -270,7 +270,23 @@ fn is_unary_position(prev: Option<&Atom>) -> bool {
 }
 
 /// whether a space goes between two atoms on the same line
-fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bool {
+/// a `{` that opens a curly, not a block: it comes after a token that starts a value (`(`, `,`, `=`,
+/// `:`, an operator, `return`, `throw`, `attach`). a block comes after `)`, a name, `else`, `do`, ...
+fn is_curly_open(prev: Option<&Atom>) -> bool {
+    match prev {
+        None => false,
+        Some(p) => match p.class {
+            // `?`, `<`, `>` and `->` end a type (`-> int? {`, `map<K, V> {`): a block follows them
+            Class::Punct => !matches!(p.text.as_str(), ")" | "]" | "}" | "?" | "<" | ">" | ">>" | "->"),
+            Class::Keyword => matches!(p.text.as_str(), "return" | "throw" | "attach"),
+            _ => false,
+        },
+    }
+}
+
+/// `curly` is true when `prev` is the `{` of a curly or `next` is the `}` that closes one: a curly
+/// hugs its braces, `{1, 2}`, unlike a block, `{ x }`
+fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize, curly: bool) -> bool {
     let p = prev.text.as_str();
     let n = next.text.as_str();
     if prev_unary && (p == "-" || p == "!" || p == "~") {
@@ -321,10 +337,10 @@ fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize) -> bo
         return false;
     }
     if p == "{" {
-        return n != "}";
+        return !curly && n != "}";
     }
     if n == "}" {
-        return p != "{";
+        return !curly && p != "{";
     }
     true
 }
@@ -360,6 +376,11 @@ fn opens_generic(name: &str) -> bool {
 
 pub fn format_source(src: &str) -> String {
     remember_generic_structs(src);
+    format_pieces(scan(src), src)
+}
+
+/// the canonical layout of already scanned pieces. `src` only tells the line ending the file uses
+fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
     let mut out = String::new();
     let mut started = false;
     let mut at_line_start = true;
@@ -369,6 +390,8 @@ pub fn format_source(src: &str) -> String {
     // the paren depth at each open `{`: a block inside `f(fn() { ... })` is indented by its braces,
     // not by the call's parens that were already open when the block began
     let mut open_paren: Vec<i64> = Vec::new();
+    // one entry per open `{`: true when it opens a curly (see `is_curly_open`)
+    let mut curly_stack: Vec<bool> = Vec::new();
     let mut generic: usize = 0;
     let mut prev: Option<Atom> = None;
     // the line that was just left ends with a binary operator: the next line is a continuation, one level deeper.
@@ -380,7 +403,7 @@ pub fn format_source(src: &str) -> String {
     // the atom before `prev` is `fn`: `prev` is a function's name, so a `<` after it opens type parameters
     let mut fn_name_prev = false;
 
-    for piece in scan(src) {
+    for piece in pieces {
         match piece {
             Piece::Gap(newlines) => {
                 if !started || newlines == 0 {
@@ -425,7 +448,10 @@ pub fn format_source(src: &str) -> String {
                 } else if let Some(p) = &prev {
                     // `fn add<T: Numeric>`: the type parameters hug the name
                     let hug_type_params = fn_name_prev && atom.text == "<";
-                    if !hug_type_params && needs_space(p, &atom, prev_unary, generic) {
+                    // a curly's own braces hug its values: `{1, 2}`, `{}`
+                    let curly_edge = (p.text == "{" && curly_stack.last() == Some(&true))
+                        || (atom.text == "}" && curly_stack.last() == Some(&true));
+                    if !hug_type_params && needs_space(p, &atom, prev_unary, generic, curly_edge) {
                         out.push(' ');
                     }
                 }
@@ -435,10 +461,12 @@ pub fn format_source(src: &str) -> String {
                     "{" => {
                         brace += 1;
                         open_paren.push(paren);
+                        curly_stack.push(is_curly_open(prev.as_ref()));
                     }
                     "}" => {
                         brace -= 1;
                         open_paren.pop();
+                        curly_stack.pop();
                     }
                     "(" | "[" => paren += 1,
                     ")" | "]" => paren -= 1,
@@ -536,6 +564,12 @@ pub enum FmtError {
     AstChanged,
     /// the encoded text would not run the same program with the names swapped back
     EncodeChanged,
+    /// the file does not parse, so the program cannot be compared
+    NotParsed,
+    /// the new names would clash or land on a reserved word (the message says which)
+    CaseConflict(String),
+    /// the renamed program would parse to a different tree
+    CaseChanged,
 }
 
 impl std::fmt::Display for FmtError {
@@ -548,6 +582,9 @@ impl std::fmt::Display for FmtError {
             FmtError::NotStable => write!(f, "formatting the result again changes it (not written)"),
             FmtError::AstChanged => write!(f, "the compact text would parse to a different program (not written)"),
             FmtError::EncodeChanged => write!(f, "the encoded text would not run the same program (not written)"),
+            FmtError::NotParsed => write!(f, "the file does not parse, so it cannot be checked (not written)"),
+            FmtError::CaseConflict(why) => write!(f, "could not rename: {} (not written)", why),
+            FmtError::CaseChanged => write!(f, "renaming would change the program (not written)"),
         }
     }
 }
@@ -583,6 +620,12 @@ pub fn check(src: &str) -> Result<String, FmtError> {
 
 mod encode;
 pub use encode::encode_sources;
+
+// the opt-in transforms of `spg fmt --case` and `spg fmt --expand`
+mod case;
+mod expand;
+pub use case::rename_case;
+pub use expand::expand_blocks;
 
 /// the layout `spg fmt` writes. canonical is the default; compact drops the
 /// indentation, the blank lines and every space that isn't needed
@@ -1158,15 +1201,30 @@ mod block_comment_tests {
 
     #[test]
     fn block_comments_follow_the_same_rule_as_line_comments() {
-        let src = "/{ secret\n  two lines }/\nlet a = 1\n";
+        let src = "/* secret\n  two lines */\nlet a = 1\n";
         assert_eq!(format_compact(src, false), "let a=1\n");
-        assert_eq!(format_compact(src, true), "/{ secret\n  two lines }/ let a=1\n");
+        assert_eq!(format_compact(src, true), "/* secret\n  two lines */ let a=1\n");
         assert!(check_layout(src, Layout::Compact { keep_comments: false }).is_ok());
         assert!(check_layout(src, Layout::Compact { keep_comments: true }).is_ok());
     }
 
     #[test]
     fn canonical_keeps_block_comments() {
-        assert!(format_source("/{ note }/\nlet a = 1\n").contains("/{ note }/"));
+        assert!(format_source("/* note */\nlet a = 1\n").contains("/* note */"));
     }
 }
+
+#[cfg(test)]
+mod curly_spacing_tests {
+    use super::*;
+
+    #[test]
+    fn a_curly_hugs_its_braces_and_a_block_keeps_its_spaces() {
+        assert_eq!(format_source("f({ 1 , 2 })\n"), "f({1, 2})\n");
+        assert_eq!(format_source("attach {#cmp,\"x.spg\"}\n"), "attach {#cmp, \"x.spg\"}\n");
+        assert_eq!(format_source("let a = {}\n"), "let a = {}\n");
+        // a block after a type (`-> int? {`) is a block, not a curly
+        assert_eq!(format_source("fn g() -> int?{return none}\n"), "fn g() -> int? { return none }\n");
+    }
+}
+

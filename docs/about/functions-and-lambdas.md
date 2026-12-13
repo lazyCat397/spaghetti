@@ -319,7 +319,7 @@ The call is only added at the top level of a file: inside a function or a block 
 
 ```typescript
 string::methods.add(fn repeated(times: int) -> string {
-    return @str.repeat(me, times)
+    return @string.repeat(me, times)
 })
 ```
 

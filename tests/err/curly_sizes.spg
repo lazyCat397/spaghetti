@@ -1,0 +1,5 @@
+fn pair(a: int, b: string) -> string {
+    return "${a}-${b}"
+}
+
+println(pair({1, 2}, {"a"}))

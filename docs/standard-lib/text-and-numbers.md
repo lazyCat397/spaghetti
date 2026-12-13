@@ -1,12 +1,12 @@
-# Text and numbers: `@str`, `@math` and `@into`
+# Text and numbers: `@string`, `@math` and `@into`
 
 This page covers the built-in functions for working with strings and numbers, and for converting between types.
 
-- `@str` works with text.
+- `@string` works with text.
 - `@math` works with numbers.
 - `@into` converts a value from one type to another.
 
-Each function can be called in the usual way, `@str.trim(s)`, or as a method on the value, `s.trim()`. The method form puts the value first. Both forms do the same thing.
+Each function can be called in the usual way, `@string.trim(s)`, or as a method on the value, `s.trim()`. The method form puts the value first. Both forms do the same thing.
 
 ## Strings
 
@@ -64,21 +64,21 @@ Raw strings are useful for text that contains a lot of quotes or backslashes, li
 
 ### Length
 
-`@str.len` counts characters, not bytes. So accented letters count as one each:
+`@string.len` counts characters, not bytes. So accented letters count as one each:
 
 ```typescript
-println(@str.len("olá"))   // 3
+println(@string.len("olá"))   // 3
 println("".len())          // 0
 ```
 
 ### Changing case and spaces
 
 ```typescript
-println(@str.toUpper("abc"))       // ABC
-println(@str.toLower("ABC"))       // abc
-println(@str.trim("  Hello  "))    // Hello
-println(@str.trimStart("  Hello")) // Hello
-println(@str.trimEnd("Hello  "))   // Hello
+println(@string.toUpper("abc"))       // ABC
+println(@string.toLower("ABC"))       // abc
+println(@string.trim("  Hello  "))    // Hello
+println(@string.trimStart("  Hello")) // Hello
+println(@string.trimEnd("Hello  "))   // Hello
 ```
 
 `trim` removes spaces from both ends. `trimStart` and `trimEnd` remove them from one end only.
@@ -88,9 +88,9 @@ println(@str.trimEnd("Hello  "))   // Hello
 `padStart` and `padEnd` make a string at least a given length. The default fill is a space. You can pass a different fill:
 
 ```typescript
-println(@str.padStart("7", 3))          //   7
-println(@str.padStart("7", 3, "0"))     // 007
-println(@str.padEnd("ab", 4, "."))      // ab..
+println(@string.padStart("7", 3))          //   7
+println(@string.padStart("7", 3, "0"))     // 007
+println(@string.padEnd("ab", 4, "."))      // ab..
 ```
 
 If the string is already long enough, it is returned as is.
@@ -100,17 +100,17 @@ If the string is already long enough, it is returned as is.
 `contains`, `startsWith` and `endsWith` answer yes or no:
 
 ```typescript
-println(@str.contains("Hello", "ell"))    // true
-println(@str.startsWith("Hello", "He"))   // true
-println(@str.endsWith("Hello", "lo"))     // true
+println(@string.contains("Hello", "ell"))    // true
+println(@string.startsWith("Hello", "He"))   // true
+println(@string.endsWith("Hello", "lo"))     // true
 ```
 
 `indexOf` gives the position of the first match, and `lastIndexOf` gives the last one. Positions count characters, and they start at `0`. If nothing matches, both return `-1`:
 
 ```typescript
-println(@str.indexOf("hello", "l"))       // 2
-println(@str.lastIndexOf("hello", "l"))   // 3
-println(@str.indexOf("hello", "z"))       // -1
+println(@string.indexOf("hello", "l"))       // 2
+println(@string.lastIndexOf("hello", "l"))   // 3
+println(@string.indexOf("hello", "z"))       // -1
 ```
 
 ### Taking parts of a string
@@ -118,19 +118,19 @@ println(@str.indexOf("hello", "z"))       // -1
 `charAt` gives one character as a string:
 
 ```typescript
-println(@str.charAt("Hello", 1))   // e
+println(@string.charAt("Hello", 1))   // e
 ```
 
 `substring` takes from a start position up to an end position. The end is not included:
 
 ```typescript
-println(@str.substring("Hello", 1, 4))   // ell
+println(@string.substring("Hello", 1, 4))   // ell
 ```
 
 `slice` is another name for `substring`, with the same rules. It is handy when you come from languages that call it that:
 
 ```typescript
-println(@str.slice("Hello", 1, 4))   // ell
+println(@string.slice("Hello", 1, 4))   // ell
 ```
 
 Asking past the end of the string is a runtime error. Check the length first if you are not sure.
@@ -138,9 +138,9 @@ Asking past the end of the string is a runtime error. Check the length first if 
 `split` breaks a string into an array. Empty pieces are kept:
 
 ```typescript
-println(@str.split("a,b,c", ","))   // [a, b, c]
-println(@str.split("a,,b", ","))    // [a, , b]
-println(@str.split("abc", ""))      // [a, b, c]
+println(@string.split("a,b,c", ","))   // [a, b, c]
+println(@string.split("a,,b", ","))    // [a, , b]
+println(@string.split("abc", ""))      // [a, b, c]
 ```
 
 ### Replacing and repeating
@@ -148,13 +148,13 @@ println(@str.split("abc", ""))      // [a, b, c]
 `replace` changes every match:
 
 ```typescript
-println(@str.replace("a-b-c", "-", "+"))   // a+b+c
+println(@string.replace("a-b-c", "-", "+"))   // a+b+c
 ```
 
 `repeat` joins copies of a string:
 
 ```typescript
-println(@str.repeat("ab", 3))    // ababab
+println(@string.repeat("ab", 3))    // ababab
 println("A".repeat(0) + "|")     // |
 ```
 
@@ -163,8 +163,8 @@ println("A".repeat(0) + "|")     // |
 Passing a number where a string is expected:
 
 ```typescript
-println(@str.toUpper(42))
-// '@str.toUpper' argument #1 expects string, got int
+println(@string.toUpper(42))
+// '@string.toUpper' argument #1 expects string, got int
 ```
 
 ## Numbers
@@ -425,4 +425,4 @@ println(@into.int(1.0 / 0.0))   // 9223372036854775807
 
 - `int` and `float` never convert on their own. Use `@into` to change one into the other.
 - `@math` functions do not accept a value of the wrong type. Convert it first.
-- `@str.len` and the string positions count characters, not bytes.
+- `@string.len` and the string positions count characters, not bytes.

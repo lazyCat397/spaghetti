@@ -89,6 +89,7 @@ ok diamond.spg          '120\n120'
 ok same_name.spg        '10'
 ok struct_forms.spg           '11\n21\n4\n6\n77\n40'
 ok destructuring_let.spg '30\n12\n7.5\noi mundo\n0\n11'
+ok curly_expansion.spg 'HI\nHELLO\n42\n8\n1-a\n2-b\nn=7\nn=8\n2\ntrue\nfalse'
 ok tuple_write_regression.spg '(7, 2)\n(2, 2)\n(8, 2)\n(2, 2)\n(1, 3)\n(1, ab)\n(2.5, 2)\n[2, 2]\n(6, 8)'
 err tuple_err_type.spg 'E0224'
 err tuple_err_call_place.spg 'E0223'
@@ -100,6 +101,11 @@ ok json_shape.spg '[18446744073709551615,1]\n[18446744073709551615,0.1]\n[\n  18
 err tuple_err_const.spg 'E0300'
 ok tuple_angle_empty.spg '(x, 72, true)\n(5,)\n()\ntrue\na\n2\n[1, 2]\n[]'
 err tuple_err_angle_comma.spg 'E0100' "expected ',' or '>' (tuple<A, B>)"
+err curly_type.spg 'E0004' 'got string'
+err curly_let.spg 'E0115' 'let'
+err curly_sizes.spg 'E0115' 'same size' 'found 2 and 1'
+err curly_nested.spg 'E0115' 'another curly'
+err curly_place.spg 'E0240'
 err tuple_err_empty_pos.spg 'E0221' 'an empty tuple has no positions'
 ok tuple_variadic_types.spg '(10, 12, x, y)\n(x, y)\n()\n(x, 64, y)\n(1, x)\n(1, x)'
 err tuple_err_variadic_ambiguous.spg 'E0230'
@@ -572,10 +578,10 @@ err ns_clock_antigo.spg     "undefined function 'clock'"
 err ns_reservado_let.spg    "'@math' is a library namespace, not a name" ':1:5'
 err ns_reservado_fn.spg     "'@time' is a library namespace, not a name" ':1:4'
 err ns_reservado_param.spg  "'@array' is a library namespace, not a name"
-err ns_reservado_struct.spg "'@str' is a library namespace, not a name" ':1:8'
+err ns_reservado_struct.spg "'@string' is a library namespace, not a name" ':1:8'
 err ns_no_member.spg       "namespace '@math' used without a member"
 err ns_membro_inexistente.spg "namespace '@math' has no member 'foo'"
-err ns_desconhecido.spg     "unknown namespace '@mth'" 'available: @str, @array, @map, @into, @math, @sys, @task, @file, @json, @time, @char' ':1:9'
+err ns_desconhecido.spg     "unknown namespace '@mth'" 'available: @string, @array, @map, @into, @math, @sys, @task, @file, @json, @time, @char' ':1:9'
 err ns_arroba_solto.spg     "'@' must be followed by a namespace name" ':1:14'
 err ns_sintaxe_antiga.spg   "undefined variable 'math'"
 err ns_string_antigo.spg    "expected an expression"
@@ -592,7 +598,7 @@ err pi_negativo.spg         '@math.pi expects a non-negative number of decimal p
 err e_negativo.spg          '@math.e expects a non-negative number of decimal places, got -3'
 err pi_float.spg            "'@math.pi' argument #1 expects int, got float"
 err into_bool.spg           "'@into.int' argument #1 expects float, got bool"
-err ns_str_type.spg         "'@str.toUpper' argument #1 expects string, got int"
+err ns_str_type.spg         "'@string.toUpper' argument #1 expects string, got int"
 err opt_div_zero.spg        'division by zero'
 err opt_index_oob.spg       'index out of bounds: 7 (array has 3 element(s))'
 
@@ -762,15 +768,15 @@ err array_remove_oob.spg       "index out of bounds: 2 (array has 2 element(s))"
 err array_fill_negative.spg    "@array.fill needs a count of 0 or more, got -1"
 err math_clamp_bounds.spg      "the lower bound (5) is greater than the upper bound (2)"
 
-# ---- full @str (pad, lastIndexOf, trimStart/End), empty pop, homogeneous array literal ----
+# ---- full @string (pad, lastIndexOf, trimStart/End), empty pop, homogeneous array literal ----
 err array_pop_empty.spg       "@array.pop on an empty array"
 err array_lit_mixed_num.spg   "all items of an array must have the same type: expected int, found float" ":1:9"
 err array_lit_mixed_type.spg  "expected string, found int"
-err str_pad_type.spg          "'@str.padStart' argument #2 expects int, got string"
+err str_pad_type.spg          "'@string.padStart' argument #2 expects int, got string"
 
-# ---- native methods: s.len(), xs.push(1), m.has(k) = @str/@array/@map with the value first ----
+# ---- native methods: s.len(), xs.push(1), m.has(k) = @string/@array/@map with the value first ----
 ok native_methods.spg  '[7, 3, 1, 2, 10] 5 true 2 23\n10 7 [3, 1, 2]\nNAÏVE 3 3 true 005\n3 4 [9, 2, 1, 3]\ntrue 1 -1 [a] true 0\n[x, y] 2 x-y\n[r: [1, 2]] 2 1\ntrue true'
-err native_no_method.spg     "type string has no method 'nope'" "@str functions that take it first"
+err native_no_method.spg     "type string has no method 'nope'" "@string functions that take it first"
 err native_not_receiver.spg  "type array<int> has no method 'range'"
 err native_arity.spg         "'@array.push' expects 1 argument(s), got 0"
 err native_argtype.spg       "'@array.push' argument #1 expects int, got string"

@@ -1367,7 +1367,7 @@ impl Checker {
         Some(TypedExpr::Coalesce { left: Box::new(left), right: Box::new(right), ty })
     }
 
-    /// a call to a builtin (`@str.len(s)`, `print(...)`, ...) whose args
+    /// a call to a builtin (`@string.len(s)`, `print(...)`, ...) whose args
     /// are already checked. `name` must be in the builtin table (callers test
     /// `builtin_signatures().contains_key(..)` first). check before you call.
     ///
@@ -2755,7 +2755,7 @@ impl Checker {
                 // loop below is the array loop and nothing downstream sees a string
                 let typed_iterable = if matches!(typed_iterable.ty(), Ty::String) {
                     TypedExpr::Call { pos: None,
-                        callee: Box::new(TypedExpr::Ident { name: "@str.split".to_string(), ty: Ty::Void }),
+                        callee: Box::new(TypedExpr::Ident { name: "@string.split".to_string(), ty: Ty::Void }),
                         args: vec![typed_iterable, TypedExpr::StringLit(String::new())],
                         ty: Ty::Array(Box::new(Ty::String)),
                         builtin: Some(BuiltinId::Split),
@@ -3365,6 +3365,9 @@ impl Checker {
                     value: typed_value,
                 })
             }
+
+            // `attach {}` with nothing in it: the expansion already removed it; nothing to check
+            Stmt::Empty { .. } => None,
 
             Stmt::Break { pos } => {
                 if self.loop_depth == 0 {
@@ -4491,7 +4494,7 @@ impl Checker {
             Ty::Array(elem) => (BuiltinId::ArrayContains, (**elem).clone(), "@array.contains"),
             Ty::Map(key, _) => (BuiltinId::MapHas, (**key).clone(), "@map.has"),
             // `x in s` on a string: is x inside s, as a substring (`"" in s` is true, as in Python)
-            Ty::String => (BuiltinId::StrContains, Ty::String, "@str.contains"),
+            Ty::String => (BuiltinId::StrContains, Ty::String, "@string.contains"),
             other => {
                 let right_ty = other.clone();
                 self.errors.push(TypeError::InvalidOperandTypes {
@@ -4884,6 +4887,12 @@ impl Checker {
         self.settle_generic_requests();
         match expr {
             Expr::TypeProp { ty, name, pos } => self.check_type_prop(ty, name, pos),
+            // a curly that survived the expansion (see spg-parser curly.rs): it sits where it can't expand
+            // no type to give it: the error stops this expression's check, so nothing cascades
+            Expr::Curly(_, pos) => {
+                self.errors.push(TypeError::CurlyOutOfPlace { pos: pos.clone() });
+                None
+            }
             Expr::IntLit(n, _) => Some(TypedExpr::IntLit(*n)),
             // without a u64 expected, it is an error: the value does not fit an int
             Expr::UIntLit(n, pos) => {

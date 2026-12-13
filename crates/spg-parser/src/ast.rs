@@ -254,6 +254,9 @@ pub enum Expr {
         body: Block,
         pos: Pos,
     },
+    /// `{a, b}`: a curly. it is expanded before the checker (see `curly.rs`) into one copy of the
+    /// statement per element, so it never exists as a value at runtime
+    Curly(Vec<Expr>, Pos),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -403,6 +406,8 @@ pub enum Stmt {
     /// `break`: exits the nearest enclosing while/for-in loop.
     /// rejected by the typechecker outside of a loop.
     Break { pos: Pos },
+    /// `attach {}`: nothing to attach. the curly expansion drops it before the checker
+    Empty { pos: Pos },
 
     /// `continue`: skips to the next iteration of the nearest
     /// enclosing loop. rejected outside a loop, same as `break`.
@@ -602,7 +607,8 @@ impl Expr {
     /// where the expression starts, when the variant carries a position
     pub fn pos(&self) -> Option<&Pos> {
         match self {
-            Expr::IntLit(_, p)
+            Expr::Curly(_, p)
+            | Expr::IntLit(_, p)
             | Expr::UIntLit(_, p)
             | Expr::FloatLit(_, p)
             | Expr::StringLit(_, p)
@@ -641,7 +647,8 @@ impl Stmt {
     /// where the statement starts (an expression statement takes its expression's position)
     pub fn pos(&self) -> Option<&Pos> {
         match self {
-            Stmt::Let { pos, .. }
+            Stmt::Empty { pos }
+            | Stmt::Let { pos, .. }
             | Stmt::Const { pos, .. }
             | Stmt::IfStmt { pos, .. }
             | Stmt::Match { pos, .. }

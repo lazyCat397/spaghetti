@@ -55,7 +55,7 @@ println(a == none, b != none, b == 10, a == b)
 let list = No { value: 1, prox: No { value: 2, prox: No { value: 3, prox: none } } }
 println(sum(list), sum(none))
 let name: string? = "Ana"
-if (name != none && @str.len(name) > 2) {
+if (name != none && @string.len(name) > 2) {
     println("hi ${name}")
 }
 println("${a} and ${b}")

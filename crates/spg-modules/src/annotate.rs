@@ -120,7 +120,7 @@ fn annotate_stmt(stmt: &mut Stmt, file: &str) {
             }
         }
 
-        Stmt::Break { pos } | Stmt::Continue { pos } => stamp(pos, file),
+        Stmt::Break { pos } | Stmt::Continue { pos } | Stmt::Empty { pos } => stamp(pos, file),
         Stmt::Throw { value, pos } => {
             stamp(pos, file);
             annotate_expr(value, file);
@@ -212,7 +212,7 @@ fn annotate_expr(expr: &mut Expr, file: &str) {
             stamp(pos, file);
             annotate_expr(object, file);
         }
-        Expr::ArrayLit(items, pos) => {
+        Expr::ArrayLit(items, pos) | Expr::Curly(items, pos) => {
             stamp(pos, file);
             for i in items {
                 annotate_expr(i, file);

@@ -80,6 +80,9 @@ pub enum TypeError {
     /// a literal above i64::MAX where it is not a u64 (`target` is what it was expected to be, int if none)
     UIntOutOfRange { value: u64, target: Ty, pos: Pos },
 
+    /// a curly where it does not expand (only a call, an assignment, a return, a throw or an attach takes one)
+    CurlyOutOfPlace { pos: Pos },
+
     /// `@into.i8(300)` with a literal: the value does not fit. known at compile time. the `w` name wraps it
     IntoOutOfRange { value: i64, ty: Ty, pos: Pos },
 
@@ -301,7 +304,7 @@ pub enum TypeError {
     ThrowNotString { found: Ty, pos: Pos },
     /// `catch (e: Point)`: what `catch` gets is the thrown string. Point is not a string.
     CatchNotString { found: Ty, pos: Pos },
-    /// `s.nope()` / `xs.nope()` / `m.nope()`: no builtin of `@str`/`@array`/`@map` with that
+    /// `s.nope()` / `xs.nope()` / `m.nope()`: no builtin of `@string`/`@array`/`@map` with that
     /// name takes the value first. nope.
     NoSuchNativeMethod { found: Ty, method: String, pos: Pos },
     /// `"x".tag()` where `tag` is a method of this type declared in another file without `public`
@@ -361,6 +364,7 @@ impl TypeError {
             | TypeError::IntOutOfRange { pos, .. }
             | TypeError::IntoOutOfRange { pos, .. }
             | TypeError::UIntOutOfRange { pos, .. }
+            | TypeError::CurlyOutOfPlace { pos }
             | TypeError::FloatOutOfRange { pos, .. }
             | TypeError::UnknownTypeName { pos, .. }
             | TypeError::NeedsAttach { pos, .. }
@@ -614,6 +618,10 @@ impl TypeError {
             TypeError::FloatOutOfRange { value, .. } => write!(
                 f, "{}the value {} does not fit f32 (its largest value is about 3.4e38)",
                 self.location(), value
+            ),
+            TypeError::CurlyOutOfPlace { .. } => write!(
+                f, "{}a curly {{...}} can only be an argument of a call, a method receiver, the value of an assignment, a return or a throw, or an item of `attach`",
+                self.location()
             ),
             TypeError::UIntOutOfRange { value, target, .. } => write!(
                 f, "{}the value {} does not fit {}: a number above 9223372036854775807 needs a u64",
@@ -961,7 +969,7 @@ impl TypeError {
                 ),
                 _ => {
                     let ns = match found {
-                        Ty::String => "@str",
+                        Ty::String => "@string",
                         Ty::Array(_) => "@array",
                         _ => "@map",
                     };
@@ -1393,6 +1401,7 @@ impl TypeError {
             TypeError::MatchDuplicateCase { .. } => "E0015",
             TypeError::UnknownTypeProperty { .. } => "E0016",
             TypeError::UIntOutOfRange { .. } => "E0018",
+            TypeError::CurlyOutOfPlace { .. } => "E0240",
             TypeError::IntoOutOfRange { .. } => "E0019",
             TypeError::FloatOutOfRange { .. } => "E0020",
             TypeError::UnknownTypeName { .. } => "E0021",
@@ -1489,6 +1498,7 @@ impl TypeError {
             TypeError::MatchDuplicateCase { .. } => "a case can be written only once in a 'when'".to_string(),
             TypeError::UnknownTypeProperty { .. } => "the type has no property with that name".to_string(),
             TypeError::UIntOutOfRange { .. } => "the value does not fit the unsigned type it is used as".to_string(),
+            TypeError::CurlyOutOfPlace { .. } => "a curly is in a place where it can't expand".to_string(),
             TypeError::IntoOutOfRange { .. } => "the conversion would change the value: it does not fit the target type".to_string(),
             TypeError::FloatOutOfRange { .. } => "the number is too large for a float".to_string(),
             TypeError::UnknownTypeName { .. } => "a type must be a built-in type or a struct or enum declared in the program".to_string(),
@@ -1597,6 +1607,9 @@ impl TypeError {
             ],
             TypeError::MatchDuplicateCase { value, .. } => vec![format!("remove the second '{}' case", value)],
             TypeError::UnknownTypeProperty { name, .. } => vec![format!("check the spelling of '{}'", name)],
+            TypeError::CurlyOutOfPlace { .. } => vec![
+                "move the curly into the arguments of a call, or write its values as separate statements".to_string(),
+            ],
             TypeError::UIntOutOfRange { target, .. } => vec![
                 format!("pick a value in the range of {}: {}", target, sized_range(target)),
                 "or use a wider unsigned type, such as u64".to_string(),

@@ -3341,7 +3341,7 @@ mod tests {
         }
         assert!(!after_dot.iter().any(|l| l == "print" || l == "toUpper" || l == "now"), "leaked non-math items");
         let global = labels(10.0);
-        for want in ["print", "len", "@math", "@time", "@array", "@into", "@str"] {
+        for want in ["print", "len", "@math", "@time", "@array", "@into", "@string"] {
             assert!(global.iter().any(|l| l == want), "missing {} in global completion", want);
         }
         assert!(!global.iter().any(|l| l.contains('.')), "qualified names must not be offered globally");
@@ -3650,6 +3650,23 @@ mod tests {
         assert!(!labels.iter().any(|l| l == "id" || l == "win"), "the handle leaks: {:?}", labels);
     }
 
+    #[test]
+    fn a_curly_of_strings_completes_with_string_members() {
+        // `{"hi", "hello"}.`: the elements share the type string, so the list is the string's members
+        let items = complete_at("compl_curly", "println({\"hi\", \"hello\"}.)\n", 0, 24);
+        let labels = labels_of(&items);
+        assert!(labels.iter().any(|l| l == "toUpper"), "missing toUpper in {:?}", labels);
+        assert!(!labels.iter().any(|l| l == "let"), "keywords leak into a member list: {:?}", labels);
+    }
+
+    #[test]
+    fn a_curly_of_mixed_types_offers_no_members() {
+        // `{1, "a"}.`: the elements have no type in common, so there is no member list to offer
+        let items = complete_at("compl_curly_mixed", "println({1, \"a\"}.)\n", 0, 17);
+        let labels = labels_of(&items);
+        assert!(!labels.iter().any(|l| l == "toUpper" || l == "contains"), "members of a mixed curly: {:?}", labels);
+    }
+
     fn labels_of(items: &[Json]) -> Vec<String> {
         items.iter().filter_map(|i| i.get("label").and_then(Json::as_str).map(String::from)).collect()
     }
@@ -3698,7 +3715,7 @@ mod tests {
         let items = complete_at("compl_pick", "let a = @ma\n", 0, 11);
         // while the name after `@` is typed, only namespaces are offered
         assert_eq!(items.len(), spg_lexer::namespaces().len(), "{:?}", labels_of(&items));
-        for ns in ["str", "array", "map", "into", "math", "time", "file", "sys", "json"] {
+        for ns in ["string", "array", "map", "into", "math", "time", "file", "sys", "json"] {
             let label = format!("@{}", ns);
             let it = items.iter()
                 .find(|i| i.get("label").and_then(Json::as_str) == Some(label.as_str()) && i.get("kind").and_then(Json::as_f64) == Some(9.0))
@@ -3725,7 +3742,7 @@ mod tests {
 
     #[test]
     fn string_is_only_a_type_now() {
-        // `string` used to be both a type and a namespace. with `@str` it's just the type
+        // `string` used to be both a type and a namespace. with `@string` it's just the type
         let items = complete_at("compl_str_only", "let a: st\n", 0, 9);
         let strings: Vec<&Json> = items.iter().filter(|i| i.get("label").and_then(Json::as_str) == Some("string")).collect();
         assert_eq!(strings.len(), 1);
@@ -3735,7 +3752,7 @@ mod tests {
 
     #[test]
     fn dot_after_a_namespace_lists_members_with_or_without_a_partial_name() {
-        for (n, text, col) in [("a", "let a = @time.\n", 14), ("b", "let a = @time.no\n", 16), ("c", "  print(@str.\n", 14)] {
+        for (n, text, col) in [("a", "let a = @time.\n", 14), ("b", "let a = @time.no\n", 16), ("c", "  print(@string.\n", 16)] {
             let items = complete_at(&format!("compl_dot_{}", n), text, 0, col);
             let labels = labels_of(&items);
             assert!(!labels.is_empty(), "no members for {:?}", text);

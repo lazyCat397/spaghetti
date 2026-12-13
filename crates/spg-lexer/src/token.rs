@@ -10,7 +10,7 @@ pub enum TokenKind {
     Str(String),
     Bool(bool),
     Ident(String),
-    /// `@math`, `@str`, ... the name gets stored WITHOUT the `@`
+    /// `@math`, `@string`, ... the name gets stored WITHOUT the `@`
     Namespace(String),
 
     /// `#http` (right after `attach`): a standard library. the name is stored WITHOUT the `#`

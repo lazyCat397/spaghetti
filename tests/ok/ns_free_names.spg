@@ -17,4 +17,4 @@ let s: str = str { x: 5 }
 println(time(s.x))
 println(sum([1, 2, 3]))
 println(@math.sqrt(math * 8.0))
-println(@str.toUpper(transform))
+println(@string.toUpper(transform))

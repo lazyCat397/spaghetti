@@ -6,7 +6,7 @@ let b = Box { w: 3 };
 println(b.area(s: 2, k: 4));
 println(b.area(k: 2));
 println(b.area(k: 2, s: 9));
-string::methods.add(fn rep(times: int = 2) -> string { return @str.repeat(me, times); });
+string::methods.add(fn rep(times: int = 2) -> string { return @string.repeat(me, times); });
 println("ab".rep(times: 3));
 println("ab".rep());
 println("ab".rep(2));

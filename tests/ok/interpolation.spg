@@ -3,7 +3,7 @@ let age = 30
 let xs = [1, 2, 3]
 println("hi ${name}, I am ${age} years old")
 println("sum ${age + 1} and ${xs.len()} items")
-println("nested: ${"x${name}y"} / ${@str.len("}")}")
+println("nested: ${"x${name}y"} / ${@string.len("}")}")
 println("raw \${name} and $5 and ${ 2 * 3 }")
 println("${1.5}|${true}|${xs}")
 let s = "${name}".len()

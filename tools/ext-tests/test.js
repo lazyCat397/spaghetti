@@ -40,7 +40,7 @@ test("typing '.' after a namespace lists only its members", async () => {
 
 test("typing '@' offers exactly the five namespaces", async () => {
   const items = await complete('let a = @\n', 9);
-  assert.deepStrictEqual(labels(items).sort(), ['@array', '@into', '@math', '@str', '@time']);
+  assert.deepStrictEqual(labels(items).sort(), ['@array', '@into', '@math', '@string', '@time']);
 });
 
 test("a namespace picked from the list replaces '@ma' with '@math.' and re-triggers", async () => {

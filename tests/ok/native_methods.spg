@@ -15,4 +15,4 @@ println(b.tags, b.tags.len(), b.tags.join("-"))
 let grid: map<string, array<int>> = ["r": [1]]
 grid["r"].push(2)
 println(grid, grid["r"].len(), grid.values().len())
-println(xs.len() == @array.len(xs), "x".len() == @str.len("x"))
+println(xs.len() == @array.len(xs), "x".len() == @string.len("x"))

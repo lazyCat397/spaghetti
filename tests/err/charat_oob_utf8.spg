@@ -1,6 +1,6 @@
 fn run() -> int {
     let s = "naïve"
-    println(@str.charAt(s, 5))
+    println(@string.charAt(s, 5))
     return 0
 }
 println(run())

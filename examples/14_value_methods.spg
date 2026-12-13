@@ -11,7 +11,7 @@ int::methods.add(fn double() -> int {
 
 // other parameters come after the name, as usual
 string::methods.add(fn repeated(times: int) -> string {
-    return @str.repeat(me, times)
+    return @string.repeat(me, times)
 })
 
 println("hello".shout())  // hello!

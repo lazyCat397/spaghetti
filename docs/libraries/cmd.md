@@ -68,7 +68,7 @@ Every `run` function returns a `CmdResult` with four fields:
 | `output` | `string` | everything the program printed to standard output |
 | `error` | `string` | everything the program printed to standard error |
 
-The output is kept as the program wrote it, so a line usually ends with a line break. Use `@str.trim(result.output)` if you want the text without it.
+The output is kept as the program wrote it, so a line usually ends with a line break. Use `@string.trim(result.output)` if you want the text without it.
 
 A program that ends with a non-zero code is **not** an error for `cmd`. The call returns normally and `success` is `false`. You get an error (a thrown message, caught with `try`) only when the program could not be started, when it ran out of time, or when the options are wrong.
 

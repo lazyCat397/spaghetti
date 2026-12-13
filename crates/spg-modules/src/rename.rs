@@ -394,7 +394,7 @@ impl<'a> Renamer<'a> {
             // the time a module body gets here, they're gone
             Stmt::Use { .. } | Stmt::ReExport { .. } | Stmt::Attach { .. } => {}
 
-            Stmt::Break { .. } | Stmt::Continue { .. } => {}
+            Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Empty { .. } => {}
             Stmt::Throw { value, .. } => self.rename_expr(value),
 
             Stmt::ExprStmt(e) => self.rename_expr(e),
@@ -452,7 +452,7 @@ impl<'a> Renamer<'a> {
             Expr::Element { object, .. } | Expr::Slice { object, .. } => {
                 self.rename_expr(object);
             }
-            Expr::ArrayLit(items, _) => {
+            Expr::ArrayLit(items, _) | Expr::Curly(items, _) => {
                 for i in items {
                     self.rename_expr(i);
                 }

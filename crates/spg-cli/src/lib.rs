@@ -34,6 +34,7 @@ USAGE:
                                     comments (the standard library stays readable)
                                     
     spg fmt <file|folder>... [--check | --stdout] [--min | --min-nc]
+                            [--case] [--expand]
                                     format .spg files (rewrites them; --check lists the
                                     ones that would change; --stdout prints the result)
                                     --min: compact layout, comments kept (no indentation,
@@ -835,9 +836,13 @@ fn show_syntax_error(e: &spg_modules::ModuleError) -> Option<String> {
 /// typecheck and compile a program whose files are already resolved
 fn compile_resolved(program: spg_parser::ast::Program, optimize: bool, strict: bool) -> Result<Program, i32> {
     let typed = spg_typecheck::type_check_with(program, strict).map_err(|errors| {
+        // a curly copies its statement, so one bad element can be reported once per copy: the same
+        // text at the same spot is printed once
+        let mut seen = std::collections::HashSet::new();
+        let errors: Vec<String> = errors.iter().map(show_type_error).filter(|text| seen.insert(text.clone())).collect();
         eprintln!("{} type error(s) found:", errors.len());
-        for e in &errors {
-            eprintln!("{}\n", show_type_error(e));
+        for text in &errors {
+            eprintln!("{}\n", text);
         }
         1
     })?;
@@ -855,11 +860,16 @@ fn fmt_cmd(args: &[String]) -> i32 {
     let mut check = false;
     let mut to_stdout = false;
     let mut layout = spg_fmt::Layout::Canonical;
+    // opt-in transforms, applied in this order: --case renames, then --expand opens the blocks
+    let mut case = false;
+    let mut expand = false;
     let mut paths: Vec<&str> = Vec::new();
     for a in args {
         match a.as_str() {
             "--check" => check = true,
             "--stdout" => to_stdout = true,
+            "--case" => case = true,
+            "--expand" => expand = true,
             "--min" | "--min-nc" => {
                 if layout != spg_fmt::Layout::Canonical {
                     return usage_error("'--min' and '--min-nc' cannot be used together");
@@ -872,6 +882,9 @@ fn fmt_cmd(args: &[String]) -> i32 {
     }
     if check && to_stdout {
         return usage_error("'--check' and '--stdout' cannot be used together");
+    }
+    if (case || expand) && layout != spg_fmt::Layout::Canonical {
+        return usage_error("'--case' and '--expand' work on the canonical layout only");
     }
     if paths.is_empty() {
         return usage_error("missing file or folder to format");
@@ -899,7 +912,17 @@ fn fmt_cmd(args: &[String]) -> i32 {
                 continue;
             }
         };
-        match spg_fmt::check_layout(&src, layout) {
+        let result = if case || expand {
+            apply_transforms(&src, case, expand).map(|(out, notes)| {
+                for note in notes {
+                    eprintln!("note: {}: {}", file.display(), note);
+                }
+                out
+            })
+        } else {
+            spg_fmt::check_layout(&src, layout)
+        };
+        match result {
             Err(e) => {
                 eprintln!("error: {}: {}", file.display(), e);
                 failed += 1;
@@ -934,6 +957,21 @@ fn fmt_cmd(args: &[String]) -> i32 {
     } else {
         0
     }
+}
+
+/// `--case` then `--expand`, each one checked by its own proof. returns the text and the notes
+fn apply_transforms(src: &str, case: bool, expand: bool) -> Result<(String, Vec<String>), spg_fmt::FmtError> {
+    let mut text = src.to_string();
+    let mut notes = Vec::new();
+    if case {
+        let (out, n) = spg_fmt::rename_case(&text)?;
+        text = out;
+        notes = n;
+    }
+    if expand {
+        text = spg_fmt::expand_blocks(&text)?;
+    }
+    Ok((text, notes))
 }
 
 /// a file as given, or every `.spg` under a folder (sorted, so output is stable)

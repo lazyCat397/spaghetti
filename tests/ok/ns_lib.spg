@@ -3,7 +3,7 @@ public fn hypotenuse(a: float, b: float) -> float {
 }
 
 public fn shout(s: string) -> string {
-    return @str.toUpper(@str.trim(s))
+    return @string.toUpper(@string.trim(s))
 }
 
 public fn clockOk() -> bool {

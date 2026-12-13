@@ -540,10 +540,10 @@ fn bracket_is_map(tokens: &[Token], open: usize) -> bool {
     false
 }
 
-/// `@str` / `@array` / `@map` for a value of this type text, if it's a native one
+/// `@string` / `@array` / `@map` for a value of this type text, if it's a native one
 fn native_namespace(ty: &str) -> Option<&'static str> {
     if ty == "string" {
-        Some("str")
+        Some("string")
     } else if ty == "array" || ty.starts_with("array<") {
         Some("array")
     } else if ty == "map" || ty.starts_with("map<") {
@@ -593,7 +593,7 @@ fn native_methods_table(ns: &str) -> Vec<Member> {
         let takes_receiver = |sig: &spg_typecheck::builtins::BuiltinSig| {
             matches!(
                 (ns, sig.params.first()),
-                ("str", Some(Ty::String)) | ("array", Some(Ty::AnyArray)) | ("array", Some(Ty::Array(_))) | ("map", Some(Ty::AnyMap))
+                ("string", Some(Ty::String)) | ("array", Some(Ty::AnyArray)) | ("array", Some(Ty::Array(_))) | ("map", Some(Ty::AnyMap))
             )
         };
         let Some(sig) = overloads.iter().find(|s| takes_receiver(s)) else { continue };
@@ -1271,6 +1271,18 @@ fn tuple_literal_type(tokens: &[Token], depth: &[i32], at: usize, open: usize, e
 fn expr_type(tokens: &[Token], depth: &[i32], at: usize, end: usize, decls: &Decls) -> Option<String> {
     match &tokens.get(end)?.kind {
         T::Str(_) => Some("string".to_string()),
+        T::RBrace => {
+            let open = matching_open(tokens, end)?;
+            // `{"a", "b"}.`: a curly takes the type its elements share
+            if opens_curly(tokens, open) {
+                return curly_type(tokens, depth, at, open, end, decls);
+            }
+            // `Point { x: 1 }`: the struct it builds
+            match kind(tokens, open.checked_sub(1)?) {
+                Some(T::Ident(n)) if decls.structs.contains_key(n) => Some(literal_struct_type(tokens, open, end, n, decls)),
+                _ => None,
+            }
+        }
         // `t.0`, `p.1.0`: a position of the tuple before the dot
         T::Int(n) if end >= 2 && kind(tokens, end - 1) == Some(&T::Dot) => {
             let base = expr_type(tokens, depth, at, end - 2, decls)?;
@@ -1333,7 +1345,7 @@ fn expr_type(tokens: &[Token], depth: &[i32], at: usize, end: usize, decls: &Dec
                 // `recv.f(...)`
                 Some(dot) => {
                     let recv_end = dot.checked_sub(1)?;
-                    // `@str.trim(s)`: a builtin of a namespace
+                    // `@string.trim(s)`: a builtin of a namespace
                     if let Some(T::Namespace(ns)) = kind(tokens, recv_end) {
                         return builtin_return(ns, &callee);
                     }
@@ -1370,19 +1382,56 @@ fn expr_type(tokens: &[Token], depth: &[i32], at: usize, end: usize, decls: &Dec
                 }
             }
         }
-        T::RBrace => {
-            // `Point { x: 1 }`: the struct it builds
-            let open = matching_open(tokens, end)?;
-            match kind(tokens, open.checked_sub(1)?) {
-                Some(T::Ident(n)) if decls.structs.contains_key(n) => Some(literal_struct_type(tokens, open, end, n, decls)),
-                _ => None,
-            }
-        }
         _ => None,
     }
 }
 
 /// index of the `(`, `[` or `{` that opens the group closed at token `close`
+/// true when the `{` at `open` starts a curly rather than a block: it follows a token that starts a
+/// value (`(`, `,`, `=`, `:`, `[`, an operator, `return`, `throw`, `attach`). the same rule as the
+/// formatter (spg-fmt `is_curly_open`) and the parser's curly expansion
+pub fn opens_curly(tokens: &[Token], open: usize) -> bool {
+    if kind(tokens, open) != Some(&T::LBrace) || open == 0 {
+        return false;
+    }
+    matches!(
+        kind(tokens, open - 1),
+        Some(
+            T::LParen | T::Comma | T::Colon | T::LBracket | T::Eq | T::Return | T::Throw | T::Attach
+                | T::Plus | T::Minus | T::Star | T::Slash | T::Percent | T::Amp | T::Pipe | T::Caret
+                | T::Not | T::PlusEq | T::MinusEq | T::StarEq | T::SlashEq
+        )
+    )
+}
+
+/// the type of a curly `{a, b}` whose `}` is `close`: the type of every element, when they all agree.
+/// None when the elements differ or one of them can't be typed (the editor then offers nothing)
+fn curly_type(tokens: &[Token], depth: &[i32], at: usize, open: usize, close: usize, decls: &Decls) -> Option<String> {
+    // the last token of each element: the token before each top-level comma, and the one before `}`
+    let mut ends = Vec::new();
+    let mut nest = 0i32;
+    for j in open + 1..close {
+        match kind(tokens, j) {
+            Some(T::LParen | T::LBracket | T::LBrace) => nest += 1,
+            Some(T::RParen | T::RBracket | T::RBrace) => nest -= 1,
+            Some(T::Comma) if nest == 0 => ends.push(j - 1),
+            _ => {}
+        }
+    }
+    if close > open + 1 {
+        ends.push(close - 1);
+    }
+    let mut found: Option<String> = None;
+    for end in ends {
+        let ty = expr_type(tokens, depth, at, end, decls)?;
+        match &found {
+            Some(prev) if *prev != ty => return None,
+            _ => found = Some(ty),
+        }
+    }
+    found
+}
+
 fn matching_open(tokens: &[Token], close: usize) -> Option<usize> {
     let (open_k, close_k) = match &tokens.get(close)?.kind {
         T::RParen => (T::LParen, T::RParen),

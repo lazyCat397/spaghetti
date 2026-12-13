@@ -10,7 +10,7 @@ let u1: int = @time.unix()
 // to measure a section, subtract two @time.unix() readings (whole ms)
 println(@time.unix() - u1 >= 60)
 println(@time.unix() - u1 < 1000)
-println(@str.endsWith(@time.elapsed(), "s"))
+println(@string.endsWith(@time.elapsed(), "s"))
 println(len(start) > 0)
 
 // @time.unix(): whole ms since 1970, wall clock
@@ -19,10 +19,10 @@ println(@time.unix() > 1700000000000)
 // @time.now(): ISO-8601 UTC string, e.g. 2026-09-30T14:03:22Z
 let now: string = @time.now()
 println(len(now))
-println(@str.charAt(now, 4))
-println(@str.charAt(now, 10))
-println(@str.endsWith(now, "Z"))
-println(@into.int(@str.substring(now, 0, 4)) >= 2026)
+println(@string.charAt(now, 4))
+println(@string.charAt(now, 10))
+println(@string.endsWith(now, "Z"))
+println(@into.int(@string.substring(now, 0, 4)) >= 2026)
 
 // sleep(0) is fine
 @time.sleep(0)

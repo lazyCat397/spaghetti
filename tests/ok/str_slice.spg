@@ -1,3 +1,3 @@
-// @str.slice: same as @str.substring, start included, end excluded
-println(@str.slice("hi something", 3, 12))
-println(@str.slice("héllo", 1, 3))
+// @string.slice: same as @string.substring, start included, end excluded
+println(@string.slice("hi something", 3, 12))
+println(@string.slice("héllo", 1, 3))

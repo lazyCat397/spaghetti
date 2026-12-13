@@ -1,6 +1,6 @@
 fn run() -> int {
     let s = "naïve"
-    println(@str.substring(s, 0, 9))
+    println(@string.substring(s, 0, 9))
     return 0
 }
 println(run())

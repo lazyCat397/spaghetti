@@ -8,7 +8,7 @@ fn run() -> int {
     let g = -3.5
     println(@array.len(a))
     println(len(a))
-    println(@str.len(u))
+    println(@string.len(u))
     println(len(u))
     println(@array.contains(a, 4))
     println(@array.contains(a, 9))

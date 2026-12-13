@@ -22,6 +22,9 @@ pub enum ParseError {
         col: usize,
     },
     MissingElseInIfExpr { line: usize, col: usize },
+    /// a curly used where it can't expand (in a `let`, with another curly inside it, or with
+    /// curlies of different sizes in one statement)
+    CurlyError { message: String, line: usize, col: usize },
     UnexpectedEof { expected: String },
     /// a namespace (`@math`, `@time`, ...) in a place that needs a plain
     /// name: variable, function, param, struct, field, type or import
@@ -64,6 +67,7 @@ impl fmt::Display for ParseError {
                 "expected {}, found {:?} at line {}, column {}",
                 expected, found, line, col
             ),
+            ParseError::CurlyError { message, line, col } => write!(f, "{} (line {}, column {})", message, line, col),
             ParseError::MissingElseInIfExpr { line, col } => write!(
                 f,
                 "'if' used as an expression requires a mandatory 'else' (line {}, column {})",
@@ -230,6 +234,7 @@ impl Parser {
             stmts.push(self.parse_stmt()?);
             stmts.append(&mut self.pending);
         }
+        let stmts = crate::curly::expand_stmts(stmts)?;
         Ok((Program { stmts, natives: Vec::new() }, self.public_aliases))
     }
 
@@ -924,9 +929,52 @@ impl Parser {
 
     /// `attach "./file.spg"` (every export of the file, no name list) or `attach #http`
     /// (a standard library: native, or from the stdlib folder)
+    /// `{a, b, c}`: the `{` is already consumed. a curly holds expressions (see `curly.rs` for what
+    /// it expands to). an empty curly is allowed: it expands to nothing
+    fn parse_curly(&mut self, pos: Pos) -> Result<Expr, ParseError> {
+        let mut items = Vec::new();
+        while !self.check(&TokenKind::RBrace) {
+            items.push(self.parse_expr()?);
+            if !self.check(&TokenKind::RBrace) {
+                self.expect(TokenKind::Comma, "',' or '}' in a curly")?;
+            }
+        }
+        self.expect(TokenKind::RBrace, "'}'")?;
+        Ok(Expr::Curly(items, pos))
+    }
+
     fn parse_attach(&mut self) -> Result<Stmt, ParseError> {
         let pos = self.peek_pos();
-        self.advance(); // install
+        self.advance(); // attach
+        if self.check(&TokenKind::LBrace) {
+            return self.parse_attach_curly(pos);
+        }
+        self.parse_attach_item(pos)
+    }
+
+    /// `attach {#ui, "otherlib.spg"}`: one attach per item, in order. the first one is returned,
+    /// the rest go to `pending`, which the statement loop appends right after it
+    fn parse_attach_curly(&mut self, pos: Pos) -> Result<Stmt, ParseError> {
+        self.advance(); // {
+        let mut items = Vec::new();
+        while !self.check(&TokenKind::RBrace) {
+            let item_pos = self.peek_pos();
+            items.push(self.parse_attach_item(item_pos)?);
+            if !self.check(&TokenKind::RBrace) {
+                self.expect(TokenKind::Comma, "',' or '}' in the attach list")?;
+            }
+        }
+        self.expect(TokenKind::RBrace, "'}'")?;
+        if items.is_empty() {
+            return Ok(Stmt::Empty { pos });
+        }
+        let first = items.remove(0);
+        self.pending.extend(items);
+        Ok(first)
+    }
+
+    /// one module of an attach: `#name`, or a path string, with an optional `as` for files
+    fn parse_attach_item(&mut self, pos: Pos) -> Result<Stmt, ParseError> {
         let from = match self.advance().kind {
             TokenKind::StdLib(name) => {
                 if matches!(&self.peek().kind, TokenKind::Ident(s) if s == "as") {
@@ -2411,6 +2459,7 @@ impl Parser {
             TokenKind::Float(f) => Ok(Expr::FloatLit(f, pos)),
             TokenKind::Str(s) => Ok(Expr::StringLit(s, pos)),
             TokenKind::Bool(b) => Ok(Expr::BoolLit(b, pos)),
+            TokenKind::LBrace => self.parse_curly(pos),
             TokenKind::NoneLit => Ok(Expr::NoneLit(pos)),
             TokenKind::Namespace(name) => self.parse_namespace_access(name, pos),
             TokenKind::Function => {
@@ -2677,6 +2726,7 @@ impl ParseError {
         match self {
             ParseError::Unexpected { line, col, .. }
             | ParseError::MissingElseInIfExpr { line, col }
+            | ParseError::CurlyError { line, col, .. }
             | ParseError::ReservedName { line, col, .. }
             | ParseError::NamespaceWithoutMember { line, col, .. }
             | ParseError::RangeOutsideFor { line, col }
@@ -2700,6 +2750,7 @@ impl ParseError {
         match self {
             ParseError::Unexpected { .. } => "E0100",
             ParseError::MissingElseInIfExpr { .. } => "E0101",
+            ParseError::CurlyError { .. } => "E0115",
             ParseError::UnexpectedEof { .. } => "E0102",
             ParseError::ReservedName { .. } => "E0103",
             ParseError::NamespaceWithoutMember { .. } => "E0104",
@@ -2725,6 +2776,7 @@ impl ParseError {
                 format!("expected {}, found {}", expected, spg_lexer::token::describe(found))
             }
             ParseError::MissingElseInIfExpr { .. } => "'if' used as a value needs an 'else'".to_string(),
+            ParseError::CurlyError { message, .. } => message.clone(),
             ParseError::UnexpectedEof { expected } => format!("unexpected end of file, expected {}", expected),
             ParseError::ReservedName { name, .. } => format!("'@{}' is a library namespace, not a name", name.trim_start_matches('@')),
             ParseError::NamespaceWithoutMember { name, .. } => format!("namespace '@{}' used without a member", name),
@@ -2766,6 +2818,7 @@ impl ParseError {
         let text = match self {
             ParseError::Unexpected { .. } => "the statement is not complete or the text is not what the grammar expects here".to_string(),
             ParseError::MissingElseInIfExpr { .. } => "an 'if' that gives a value must give one on every path".to_string(),
+            ParseError::CurlyError { .. } => "a curly is copied into one statement per element, so it needs a statement to copy and one size for all its curlies".to_string(),
             ParseError::UnexpectedEof { .. } => "the file ends while a block, a bracket or a statement is still open".to_string(),
             ParseError::ReservedName { .. } => "namespaces (@math, @time...) are reserved: they can't name variables, functions, types or fields".to_string(),
             ParseError::AmbiguousTuple { .. } => "two variadic elements take the same items, so one sequence has two splits".to_string(),
@@ -2793,6 +2846,13 @@ impl ParseError {
     pub fn help(&self) -> Vec<String> {
         match self {
             ParseError::TypeAliasDuplicate { name, .. } => vec![format!("keep one 'type {} = ...' line and remove the other", name)],
+            ParseError::CurlyError { message, .. } => vec![if message.starts_with("a curly can't be the value") {
+                "give the declaration one value, and put the curly in the calls that use the name".to_string()
+            } else if message.starts_with("the curlies of one") {
+                "give every curly of the statement the same number of elements".to_string()
+            } else {
+                "write the elements as plain values, without a curly inside the curly".to_string()
+            }],
             ParseError::AmbiguousTuple { .. } => vec![
                 "give the variadic elements different types, or put a fixed element between them".to_string(),
             ],

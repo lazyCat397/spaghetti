@@ -3873,12 +3873,59 @@ impl NativeTable {
                 if assigned.contains(&s) {
                     return Err(assigned_refusal(plain, head, exit, s));
                 }
+                 
                 continue;
             }
             if !matches!(k, K::Int | K::Float | K::Bool | K::Union(_)) {
                 return Err(refusal(Reason::LocalKind));
             }
             stores.push((s, k));
+                    /*
+                    * i think i've reached the point where i understand the codebase
+                    * just well enough to know that i don't understand the codebase
+                    * every little thing has a reason for existing, every weird
+                    * special case is here because something else depends on it,
+                    * every abstraction was introduced to make something simpler
+                    * and somehow the result is that nothing is simple anymore
+                    * i keep finding things i wrote myself and having to reverse
+                    * engineer what the fuck i was trying to accomplish
+                    *
+                    * not even old code, sometimes this is from last week, or even yesterday
+                    *
+                    * there is a very specific kind of humiliation in being the only
+                    * person responsible for a system and still having to ask it
+                    * questions like a stranger
+                    * and the worst thing is that it works
+                    * not always, obviously, but enough that i can't just throw it
+                    * away and start again, which is probably what i deserve at this
+                    * point
+                    *
+                    * there's a vm somewhere, a compiler somewhere, a jit somewhere,
+                    * all of them passing values between representations of things
+                    * that are supposedly the same thing but aren't quite the same
+                    * thing anymore
+                    *
+                    * i made all of this
+                    * i remember being excited about all of this
+                    * i remember thinking it would be fun to make a language, give it
+                    * arrays and closures and a formatter and a language server, make
+                    * something that people could actually use
+                    *
+                    * now i spend an entire evening trying to understand why a value
+                    * that was an int three compilation stages ago is suddenly a
+                    * union, and somehow this is my life
+                    *
+                    * i don't even hate it
+                    * that's the really stupid part
+                    *    
+                    * i still want it to work
+                    * i still want spaghetti to be good
+                    * i still get excited when something finally clicks and a test
+                    * that has been failing for three days suddenly passes
+                    *
+                    * but sometimes i wish i could just open a file and read it
+                    * just that
+                    */
         }
         let mut loads_mask = vec![false; nlocals];
         for &(s, _) in &loads {

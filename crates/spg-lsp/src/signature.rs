@@ -347,6 +347,9 @@ pub fn call_site(tokens: &[Token], at: usize) -> Option<(usize, usize)> {
         match tokens[j].kind {
             T::RBrace => braces += 1,
             T::LBrace if braces > 0 => braces -= 1,
+            // a curly around the cursor is one argument of the call: the commas inside it are its
+            // own elements, so they are not counted (the search goes on, past the curly's `{`)
+            T::LBrace if crate::members::opens_curly(tokens, j) => commas = 0,
             T::LBrace => return None,
             _ if braces > 0 => {}
             T::RParen => depth += 1,
@@ -456,5 +459,34 @@ mod optional_tests {
             .unwrap();
         let sigs = declared(&t);
         assert_eq!(sigs[0].label(), "f(a: int?, b: array<string?>, g: fn(int?) -> int?) -> int?");
+    }
+}
+
+#[cfg(test)]
+mod curly_tests {
+    use super::*;
+
+    #[test]
+    fn a_curly_argument_is_one_argument_of_the_call() {
+        // `pair({1, 2}, {"a", |`: the cursor is in the second curly, which is the second argument
+        let t = spg_lexer::Lexer::new("pair({1, 2}, {\"a\", ").tokenize().unwrap();
+        let at = t.len();
+        assert_eq!(call_at(&t, at).map(|(name, active)| (name, active)), Some(("pair".to_string(), 1)));
+    }
+
+    #[test]
+    fn commas_inside_a_curly_do_not_count() {
+        // `pair({1, |`: the comma inside the curly separates its elements, not the call's arguments
+        let t = spg_lexer::Lexer::new("pair({1, ").tokenize().unwrap();
+        let at = t.len();
+        assert_eq!(call_at(&t, at).map(|(name, active)| (name, active)), Some(("pair".to_string(), 0)));
+    }
+
+    #[test]
+    fn a_block_still_ends_the_search() {
+        // `f() { x, |`: a block is not an argument, so no call surrounds the cursor
+        let t = spg_lexer::Lexer::new("f() { x, ").tokenize().unwrap();
+        let at = t.len();
+        assert_eq!(call_at(&t, at), None);
     }
 }

@@ -7,4 +7,4 @@ println([a])
 println(@into.string([a]))
 let f: float = float::max
 println(f)
-println(@str.len(@into.string(f)))
+println(@string.len(@into.string(f)))

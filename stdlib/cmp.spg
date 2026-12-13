@@ -25,7 +25,7 @@ public namespace cmp {
 
     /// like nearString, ignoring case
     public fn nearStringIgnoreCase(a: string, b: string, maxEdits: int) -> bool {
-        return editDistance(@str.toLower(a), @str.toLower(b)) <= maxEdits
+        return editDistance(@string.toLower(a), @string.toLower(b)) <= maxEdits
     }
 
     /// true when two float arrays have the same length and each pair is near. order matters
@@ -108,8 +108,8 @@ public namespace cmp {
 
     /// helper: classic two-row Levenshtein
     fn editDistance(a: string, b: string) -> int {
-        let n = @str.len(a)
-        let m = @str.len(b)
+        let n = @string.len(a)
+        let m = @string.len(b)
         let prev: array<int> = []
         let j = 0
         while (j <= m) {
@@ -119,11 +119,11 @@ public namespace cmp {
         let i = 1
         while (i <= n) {
             let cur: array<int> = [i]
-            let ca = @str.charAt(a, i - 1)
+            let ca = @string.charAt(a, i - 1)
             j = 1
             while (j <= m) {
                 let cost = 1
-                if (ca == @str.charAt(b, j - 1)) {
+                if (ca == @string.charAt(b, j - 1)) {
                     cost = 0
                 }
                 let up = prev[j] + 1

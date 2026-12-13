@@ -4,22 +4,22 @@ fn run() -> int {
     let c = "çaé"
     let i = 2
     let n = 0
-    println(@str.charAt(a, 0))
-    println(@str.charAt(a, 5))
-    println(@str.charAt(u, 2))
-    println(@str.charAt(u, 8))
-    println(@str.charAt(c, 0))
-    println(@str.charAt(c, 1))
-    println(@str.charAt(c, 2))
-    println(@str.charAt(a, i))
-    println(@str.substring(a, 2, 4))
-    println(@str.substring(u, 2, 6))
-    println(@str.substring(u, 0, 9))
-    println(@str.substring(c, 1, 3))
-    println("[" + @str.substring(a, 3, 3) + "]")
-    println("[" + @str.substring("", 0, 0) + "]")
-    while (n < @str.len(u)) {
-        println(@str.charAt(u, n))
+    println(@string.charAt(a, 0))
+    println(@string.charAt(a, 5))
+    println(@string.charAt(u, 2))
+    println(@string.charAt(u, 8))
+    println(@string.charAt(c, 0))
+    println(@string.charAt(c, 1))
+    println(@string.charAt(c, 2))
+    println(@string.charAt(a, i))
+    println(@string.substring(a, 2, 4))
+    println(@string.substring(u, 2, 6))
+    println(@string.substring(u, 0, 9))
+    println(@string.substring(c, 1, 3))
+    println("[" + @string.substring(a, 3, 3) + "]")
+    println("[" + @string.substring("", 0, 0) + "]")
+    while (n < @string.len(u)) {
+        println(@string.charAt(u, n))
         n += 1
     }
     return n

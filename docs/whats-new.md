@@ -3,6 +3,59 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Curlies: `{a, b}` repeats a statement
+
+A curly is a list of values in braces. It is not a value and not a type: before the checker runs, the statement that holds it is copied once per element, and each copy takes the next element. So a curly spreads values through a statement.
+
+```typescript
+println({"hi", "hello"}.toUpper())
+// the same as:
+println("hi".toUpper())
+println("hello".toUpper())
+```
+
+```typescript
+fn double(n: int) -> int {
+    return n * 2
+}
+
+println(double({21, 4}))   // 42 and 8
+```
+
+When a statement has several curlies, they are paired by position, so every curly must have the same number of elements. An empty curly, `{}`, makes no copies at all.
+
+```typescript
+fn pair(a: int, b: string) -> string {
+    return "${a}-${b}"
+}
+
+println(pair({1, 2}, {"a", "b"}))   // 1-a and 2-b
+```
+
+A curly works as an argument, as the receiver of a method, as the value of an assignment, a return or a throw, and as the list of `attach`. `attach {#cmp, "otherlib.spg"}` is the same as two `attach` lines.
+
+```typescript
+attach {#cmp, "otherlib.spg"}
+```
+
+Because the copies are checked one by one, a bad element is a normal compile error on the curly's own text: `double({42, "hi"})` fails because `"hi"` is not an int, before the program runs.
+
+Curlies are refused in three places: as the value of a `let` or `const`, with another curly inside them, and with curlies of different sizes in one statement. A curly in the header of an `if`, `while` or `for` is also refused.
+
+## Block comments in C style, and @string
+
+Block comments now use the same form as in C: `/* ... */`. The old `/{ ... }/` form is gone. Like before, a block comment does not nest, and it ends at the first `*/`.
+
+```typescript
+/*
+ * This is a block comment.
+ * It can span several lines.
+ */
+println("done")
+```
+
+The namespace for text is now `@string`, the same as the other namespaces (`@array`, `@map`, `@math`...). The old `@str` is gone: `@string.len(s)` replaces `@str.len(s)`, and the same goes for every function in it.
+
 ## print and println
 
 `print` no longer adds a newline at the end. The new `println` is the one that does. So `print` and `println` work as they do in most languages, and `printError` / `printlnError` do the same for the error output. See [Getting started](getting-started.md#printing).
@@ -498,6 +551,6 @@ Full example: `examples/13_loops_and_operators.spg`.
 
 ## Other
 
-- `@str.slice(text, start, end)` is a second name for `@str.substring`. The start is included and the end is not.
+- `@string.slice(text, start, end)` is a second name for `@string.substring`. The start is included and the end is not.
 - `spg --version` now shows the build id, so you can tell which binary is running:
   `spg 1.0.0 (a1b2c3d)`. Use it when two copies of `spg` are installed.

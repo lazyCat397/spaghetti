@@ -1,7 +1,7 @@
-println("[" + @str.padStart("7", 3, "0") + "]", "[" + @str.padStart("ab", 5) + "]", "[" + @str.padEnd("ab", 5, "xy") + "]", "[" + @str.padEnd("ab", 5) + "]")
-println(@str.padStart("long", 2, "-"), @str.padEnd("x", 3, ""), @str.padStart("é", 3, "·"))
-println(@str.lastIndexOf("a-b-c", "-"), @str.lastIndexOf("abc", "z"), @str.lastIndexOf("aéaé", "é"), @str.indexOf("aéaé", "é"))
-println("[" + @str.trimStart("  hi  ") + "]", "[" + @str.trimEnd("  hi  ") + "]", "[" + @str.trim("  hi  ") + "]")
+println("[" + @string.padStart("7", 3, "0") + "]", "[" + @string.padStart("ab", 5) + "]", "[" + @string.padEnd("ab", 5, "xy") + "]", "[" + @string.padEnd("ab", 5) + "]")
+println(@string.padStart("long", 2, "-"), @string.padEnd("x", 3, ""), @string.padStart("é", 3, "·"))
+println(@string.lastIndexOf("a-b-c", "-"), @string.lastIndexOf("abc", "z"), @string.lastIndexOf("aéaé", "é"), @string.indexOf("aéaé", "é"))
+println("[" + @string.trimStart("  hi  ") + "]", "[" + @string.trimEnd("  hi  ") + "]", "[" + @string.trim("  hi  ") + "]")
 let a = [1, 2, 3]
 println(@array.pop(a), @array.pop(a), a, @array.len(a))
 println([[], [1]], [[1], []])

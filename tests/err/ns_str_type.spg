@@ -1,1 +1,1 @@
-println(@str.toUpper(5))
+println(@string.toUpper(5))

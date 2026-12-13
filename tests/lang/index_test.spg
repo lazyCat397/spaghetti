@@ -21,7 +21,7 @@ println(sorted[0])
 println(sorted[2])
 
 // string coming from split, indexed
-let parts: array<string> = @str.split("a,b,c", ",")
+let parts: array<string> = @string.split("a,b,c", ",")
 println(parts[0])
 println(parts[2])
 

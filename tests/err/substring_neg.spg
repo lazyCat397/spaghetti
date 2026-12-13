@@ -1,6 +1,6 @@
 fn run() -> int {
     let s = "abc"
-    println(@str.substring(s, -1, 2))
+    println(@string.substring(s, -1, 2))
     return 0
 }
 println(run())

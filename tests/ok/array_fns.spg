@@ -6,7 +6,7 @@ println(@array.len(evens), evens[0], evens[1])
 let total = @array.reduce(nums, fn(acc: int, x: int) -> int { return acc + x }, 100)
 println(total)
 let words = ["ana", "bo", "carla"]
-let lens = @array.map(words, fn(w: string) -> int { return @str.len(w) })
+let lens = @array.map(words, fn(w: string) -> int { return @string.len(w) })
 println(lens[2])
 let nothing = @array.filter(nums, fn(x: int) -> bool { return x > 99 })
 println(@array.len(nothing))

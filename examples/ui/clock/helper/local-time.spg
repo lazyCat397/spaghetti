@@ -15,7 +15,7 @@ public fn utcOffsetMinutes() -> int {
     let offset = FALLBACK_OFFSET_MIN
     try {
         let r = ps.run("[int][DateTimeOffset]::Now.Offset.TotalMinutes")
-        offset = @str.trim(r.output).int()
+        offset = @string.trim(r.output).int()
     } catch (e) {
         // PowerShell not available: keep the fallback
     }

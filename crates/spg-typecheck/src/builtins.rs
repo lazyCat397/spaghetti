@@ -103,7 +103,7 @@ pub enum BuiltinId {
     SysReadLine,
     SysReadAll,
 
-    // ---- more @str (still going) ----
+    // ---- more @string (still going) ----
     PadStart,
     PadStartFill,
     PadEnd,
@@ -456,18 +456,18 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
     add("readLine", BuiltinSig { id: BuiltinId::ReadLinePrompt, params: vec![Ty::String], return_type: Ty::String });
 
     // ---- strings (utf-8 says hi) ----
-    add("@str.len", BuiltinSig { id: BuiltinId::Len, params: vec![Ty::String], return_type: Ty::Int });
+    add("@string.len", BuiltinSig { id: BuiltinId::Len, params: vec![Ty::String], return_type: Ty::Int });
     add(
-        "@str.toUpper",
+        "@string.toUpper",
         BuiltinSig { id: BuiltinId::ToUpper, params: vec![Ty::String], return_type: Ty::String },
     );
     add(
-        "@str.toLower",
+        "@string.toLower",
         BuiltinSig { id: BuiltinId::ToLower, params: vec![Ty::String], return_type: Ty::String },
     );
-    add("@str.trim", BuiltinSig { id: BuiltinId::Trim, params: vec![Ty::String], return_type: Ty::String });
+    add("@string.trim", BuiltinSig { id: BuiltinId::Trim, params: vec![Ty::String], return_type: Ty::String });
     add(
-        "@str.split",
+        "@string.split",
         BuiltinSig {
             id: BuiltinId::Split,
             params: vec![Ty::String, Ty::String],
@@ -475,7 +475,7 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
         },
     );
     add(
-        "@str.substring",
+        "@string.substring",
         BuiltinSig {
             id: BuiltinId::Substring,
             params: vec![Ty::String, Ty::Int, Ty::Int],
@@ -484,7 +484,7 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
     );
     // same rules as substring: start included, end excluded
     add(
-        "@str.slice",
+        "@string.slice",
         BuiltinSig {
             id: BuiltinId::Substring,
             params: vec![Ty::String, Ty::Int, Ty::Int],
@@ -492,11 +492,11 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
         },
     );
     add(
-        "@str.charAt",
+        "@string.charAt",
         BuiltinSig { id: BuiltinId::CharAt, params: vec![Ty::String, Ty::Int], return_type: Ty::String },
     );
     add(
-        "@str.contains",
+        "@string.contains",
         BuiltinSig {
             id: BuiltinId::StrContains,
             params: vec![Ty::String, Ty::String],
@@ -510,7 +510,7 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
         BuiltinSig { id: BuiltinId::ArrayContains, params: vec![Ty::AnyArray, Ty::Any], return_type: Ty::Bool },
     );
     add(
-        "@str.startsWith",
+        "@string.startsWith",
         BuiltinSig {
             id: BuiltinId::StartsWith,
             params: vec![Ty::String, Ty::String],
@@ -518,11 +518,11 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
         },
     );
     add(
-        "@str.endsWith",
+        "@string.endsWith",
         BuiltinSig { id: BuiltinId::EndsWith, params: vec![Ty::String, Ty::String], return_type: Ty::Bool },
     );
     add(
-        "@str.replace",
+        "@string.replace",
         BuiltinSig {
             id: BuiltinId::Replace,
             params: vec![Ty::String, Ty::String, Ty::String],
@@ -530,7 +530,7 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
         },
     );
     add(
-        "@str.indexOf",
+        "@string.indexOf",
         BuiltinSig {
             id: BuiltinId::StrIndexOf,
             params: vec![Ty::String, Ty::String],
@@ -542,7 +542,7 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
         BuiltinSig { id: BuiltinId::ArrayIndexOf, params: vec![Ty::AnyArray, Ty::Any], return_type: Ty::Int },
     );
     add(
-        "@str.repeat",
+        "@string.repeat",
         BuiltinSig { id: BuiltinId::Repeat, params: vec![Ty::String, Ty::Int], return_type: Ty::String },
     );
     // `@into.string` takes int, float or bool. that's the whole list.
@@ -633,26 +633,26 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
     add("@sys.readLine", BuiltinSig { id: BuiltinId::SysReadLine, params: vec![], return_type: s.clone() });
     add("@sys.readAll", BuiltinSig { id: BuiltinId::SysReadAll, params: vec![], return_type: s.clone() });
 
-    // ---- more @str (still going) ----
+    // ---- more @string (still going) ----
     // padStart/padEnd(s, width [, fill]): grow `s` to `width` chars with `fill` (default " "),
     // repeated and cut as needed. a shorter width or empty fill leaves `s` alone.
-    add("@str.padStart", BuiltinSig { id: BuiltinId::PadStart, params: vec![Ty::String, Ty::Int], return_type: Ty::String });
+    add("@string.padStart", BuiltinSig { id: BuiltinId::PadStart, params: vec![Ty::String, Ty::Int], return_type: Ty::String });
     add(
-        "@str.padStart",
+        "@string.padStart",
         BuiltinSig { id: BuiltinId::PadStartFill, params: vec![Ty::String, Ty::Int, Ty::String], return_type: Ty::String },
     );
-    add("@str.padEnd", BuiltinSig { id: BuiltinId::PadEnd, params: vec![Ty::String, Ty::Int], return_type: Ty::String });
+    add("@string.padEnd", BuiltinSig { id: BuiltinId::PadEnd, params: vec![Ty::String, Ty::Int], return_type: Ty::String });
     add(
-        "@str.padEnd",
+        "@string.padEnd",
         BuiltinSig { id: BuiltinId::PadEndFill, params: vec![Ty::String, Ty::Int, Ty::String], return_type: Ty::String },
     );
     // index (in chars) of the LAST occurrence, or -1. last, not first. pay attention.
     add(
-        "@str.lastIndexOf",
+        "@string.lastIndexOf",
         BuiltinSig { id: BuiltinId::StrLastIndexOf, params: vec![Ty::String, Ty::String], return_type: Ty::Int },
     );
-    add("@str.trimStart", BuiltinSig { id: BuiltinId::TrimStart, params: vec![Ty::String], return_type: Ty::String });
-    add("@str.trimEnd", BuiltinSig { id: BuiltinId::TrimEnd, params: vec![Ty::String], return_type: Ty::String });
+    add("@string.trimStart", BuiltinSig { id: BuiltinId::TrimStart, params: vec![Ty::String], return_type: Ty::String });
+    add("@string.trimEnd", BuiltinSig { id: BuiltinId::TrimEnd, params: vec![Ty::String], return_type: Ty::String });
 
     add("@array.insert", BuiltinSig { id: BuiltinId::ArrayInsert, params: vec![Ty::AnyArray, Ty::Int, Ty::Any], return_type: Ty::Void });
     add("@array.remove", BuiltinSig { id: BuiltinId::ArrayRemove, params: vec![Ty::AnyArray, Ty::Int], return_type: Ty::Any });
@@ -864,7 +864,7 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
     add("@guard.enter", BuiltinSig { id: BuiltinId::GuardEnter, params: vec![Ty::String], return_type: Ty::Int });
     add("@guard.leave", BuiltinSig { id: BuiltinId::GuardLeave, params: vec![Ty::String], return_type: Ty::Void });
 
-    // ---- the one global shortcut: `len` (@str.len / @array.len). the only cheat code. ----
+    // ---- the one global shortcut: `len` (@string.len / @array.len). the only cheat code. ----
     add("len", BuiltinSig { id: BuiltinId::Len, params: vec![Ty::String], return_type: Ty::Int });
     add("len", BuiltinSig { id: BuiltinId::ArrayLenBuiltin, params: vec![Ty::AnyArray], return_type: Ty::Int });
 
@@ -873,7 +873,7 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
 
 /// the namespaces whose functions can be called as methods: `x.fn(...)` is
 /// `@ns.fn(x, ...)` whenever the first param of `@ns.fn` takes `x`
-pub const METHOD_NAMESPACES: [&str; 5] = ["str", "array", "map", "math", "into"];
+pub const METHOD_NAMESPACES: [&str; 5] = ["string", "array", "map", "math", "into"];
 
 /// builtins that never act as methods, even with an int/float first param:
 /// constants, a random source, and the two builders whose first

@@ -74,8 +74,8 @@
     "comments": {
       "patterns": [
         {
-          "begin": "/\\{",
-          "end": "\\}/",
+          "begin": "/\\*",
+          "end": "\\*/",
           "name": "comment.block.spg"
         },
         {
@@ -317,7 +317,7 @@
           }
         },
         {
-          "match": "(?<![.A-Za-z0-9_@])(@(?:str|array|map|into|math|time|file|sys|json|task|char))(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "match": "(?<![.A-Za-z0-9_@])(@(?:string|array|map|into|math|time|file|sys|json|task|char))(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "entity.name.namespace.spg"
@@ -331,7 +331,7 @@
           }
         },
         {
-          "match": "(?<![.A-Za-z0-9_@])@(?:str|array|map|into|math|time|file|sys|json|task|char)\\b(?=\\s*\\.)",
+          "match": "(?<![.A-Za-z0-9_@])@(?:string|array|map|into|math|time|file|sys|json|task|char)\\b(?=\\s*\\.)",
           "name": "entity.name.namespace.spg"
         },
         {
