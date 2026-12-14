@@ -21,7 +21,8 @@ Every example runs on Spaghetti 1.0.0. If an example prints something different 
 The compiler does not enforce these conventions. They are how the code in this book is written, so that it reads the same way everywhere:
 
 - Structs use PascalCase: `PlayerState`, `Point`.
-- Variables, functions and namespaces use camelCase: `playerCount`, `computeScore`, `mathUtils`.
+- Variables and functions use camelCase: `playerCount`, `computeScore`.
+- Namespaces use lowercase with no separator: `mathutils`.
 - Constants use UPPER_SNAKE_CASE: `MAX_LIVES`, `DEFAULT_NAME`.
 
 The standard library already follows the same pattern, with names such as `readLines`, `getString` and `appendLine`, so the code in the reference pages and the code in this book look alike.

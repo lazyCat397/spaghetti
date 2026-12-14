@@ -174,7 +174,7 @@ The output is:
 A namespace groups functions and state under one name, without creating any values. There is no `Point`-like instance to build. You just call the functions:
 
 ```typescript
-namespace mathUtils {
+namespace mathutils {
     let calls = 0
 
     fn add(a: int, b: int) -> int {
@@ -183,9 +183,9 @@ namespace mathUtils {
     }
 }
 
-println(mathUtils.add(2, 3))
-println(mathUtils.add(10, 20))
-println(mathUtils.calls)
+println(mathutils.add(2, 3))
+println(mathutils.add(10, 20))
+println(mathutils.calls)
 ```
 
 The output is:
@@ -196,7 +196,7 @@ The output is:
 2
 ```
 
-Inside the namespace, `calls` is a variable that belongs to `mathUtils`. Each call to `add` changes it, and the outside code can read it as `mathUtils.calls`. Outside code can read a namespace variable, but it cannot write to it. The namespace is the owner of its state, so changes go through its functions.
+Inside the namespace, `calls` is a variable that belongs to `mathutils`. Each call to `add` changes it, and the outside code can read it as `mathutils.calls`. Outside code can read a namespace variable, but it cannot write to it. The namespace is the owner of its state, so changes go through its functions.
 
 A namespace does not take `me`, because there is no instance. A namespace name also is not a value, so you cannot store it in a variable or pass it to a function. Namespaces are for organizing code, and a struct is for values.
 
