@@ -371,6 +371,18 @@ fn compile_body(
     }
 
     let num_globals = global_slots.len();
+    // the native kind of each global, by slot: a plain int, float, bool or string. the rest stays in the VM
+    let mut global_kinds: Vec<Option<spg_vm::chunk::NativeKind>> = vec![None; num_globals];
+    for stmt in &program.stmts {
+        if let TypedStmt::Let { name, ty, .. } | TypedStmt::Const { name, ty, .. } = stmt {
+            if let Some(&slot) = global_slots.get(name) {
+                global_kinds[slot] = global_kind_of(ty);
+            }
+        }
+    }
+    for chunk in std::iter::once(&mut main).chain(functions.iter_mut()) {
+        chunk.global_kinds = global_kinds.clone();
+    }
     Ok((Program { main, functions, function_names, struct_defs, enum_defs, num_globals }, global_slots))
 }
 
@@ -403,6 +415,130 @@ struct StructTable {
 /// the bodies of every lambda in the program, shared by all `FunctionCompiler`s.
 /// a lambda's function index is `base` (the number of named functions) plus its
 /// position here, so indices stay stable while compilation is still going
+/// the key and value codes of `map<k, v>` for native code: keys int, bool or string; values int, float, bool or
+/// string. None for anything else (enum keys, struct or array values, ...), which stays in the VM
+fn map_codes(k: &spg_typecheck::typed_ast::Ty, v: &spg_typecheck::typed_ast::Ty) -> Option<(u8, u8)> {
+    use spg_typecheck::typed_ast::Ty;
+    let kc = match k {
+        Ty::Int => 0,
+        Ty::Bool => 2,
+        Ty::String => 3,
+        _ => return None,
+    };
+    let vc = match v {
+        Ty::Int => 0,
+        Ty::Float => 1,
+        Ty::Bool => 2,
+        Ty::String => 3,
+        _ => return None,
+    };
+    Some((kc, vc))
+}
+
+/// the native kind of a global declared with type `ty`: int, float, bool or string. None for the rest
+fn global_kind_of(ty: &spg_typecheck::typed_ast::Ty) -> Option<spg_vm::chunk::NativeKind> {
+    use spg_typecheck::typed_ast::Ty;
+    use spg_vm::chunk::NativeKind;
+    match ty {
+        Ty::Int => Some(NativeKind::Int),
+        Ty::Float | Ty::F32 => Some(NativeKind::Float),
+        Ty::Bool => Some(NativeKind::Bool),
+        Ty::String => Some(NativeKind::String),
+        _ => None,
+    }
+}
+
+/// the native signature of a closure with captures: one cell pointer per capture, then the params. a capture
+/// must be an int, float, bool or string (its content kind is in the signature); anything else stays in the VM
+fn cell_native_sig(
+    captures: &[(String, spg_typecheck::typed_ast::Ty)],
+    params: &[spg_parser::ast::Param],
+    return_type: &spg_typecheck::typed_ast::Ty,
+) -> Option<(Vec<spg_vm::chunk::NativeKind>, spg_vm::chunk::NativeKind)> {
+    use spg_typecheck::typed_ast::Ty;
+    use spg_vm::chunk::NativeKind;
+    let mut caps = Vec::new();
+    for (_, ty) in captures {
+        let code = match ty {
+            Ty::Int => 0,
+            Ty::Float => 1,
+            Ty::Bool => 2,
+            Ty::String => 3,
+            _ => return None,
+        };
+        caps.push(NativeKind::Cell(code));
+    }
+    let (ps, r) = scalar_native_sig(params, return_type)?;
+    caps.extend(ps);
+    Some((caps, r))
+}
+
+/// the native signature of a function whose params and return are scalars, arrays of scalars, unions of
+/// int, float and bool, or void. None for anything else (struct and enum names need the program's tables,
+/// and stay with the VM). the same rules as the native signature of a declared function
+fn scalar_native_sig(
+    params: &[spg_parser::ast::Param],
+    return_type: &spg_typecheck::typed_ast::Ty,
+) -> Option<(Vec<spg_vm::chunk::NativeKind>, spg_vm::chunk::NativeKind)> {
+    use spg_vm::chunk::{ElemKind, NativeKind, MEMBER_BOOL, MEMBER_FLOAT, MEMBER_INT};
+    let elem = |t: &TypeExpr| match t {
+        TypeExpr::Int => Some(ElemKind::Int),
+        TypeExpr::Float => Some(ElemKind::Float),
+        TypeExpr::Bool => Some(ElemKind::Bool),
+        TypeExpr::String => Some(ElemKind::String),
+        _ => None,
+    };
+    let kind_t = |t: &TypeExpr| match t {
+        TypeExpr::Int => Some(NativeKind::Int),
+        TypeExpr::Float => Some(NativeKind::Float),
+        TypeExpr::Bool => Some(NativeKind::Bool),
+        TypeExpr::String => Some(NativeKind::String),
+        TypeExpr::Array(inner) => elem(inner).map(NativeKind::Array),
+        TypeExpr::Union(members) => {
+            let mut mask = 0u8;
+            for m in members {
+                mask |= match m {
+                    TypeExpr::Int => MEMBER_INT,
+                    TypeExpr::Float => MEMBER_FLOAT,
+                    TypeExpr::Bool => MEMBER_BOOL,
+                    _ => return None,
+                };
+            }
+            Some(NativeKind::Union(mask))
+        }
+        _ => None,
+    };
+    let kind_r = |t: &spg_typecheck::typed_ast::Ty| {
+        use spg_typecheck::typed_ast::Ty;
+        match t {
+            Ty::Union(members) => {
+                let mut mask = 0u8;
+                for m in members {
+                    mask |= match m {
+                        Ty::Int => MEMBER_INT,
+                        Ty::Float => MEMBER_FLOAT,
+                        Ty::Bool => MEMBER_BOOL,
+                        _ => return None,
+                    };
+                }
+                Some(NativeKind::Union(mask))
+            }
+            t if t.sized_bounds().is_some() => Some(NativeKind::Int),
+            Ty::Int => Some(NativeKind::Int),
+            Ty::Float | Ty::F32 => Some(NativeKind::Float),
+            Ty::Bool => Some(NativeKind::Bool),
+            Ty::String => Some(NativeKind::String),
+            Ty::Void => Some(NativeKind::Void),
+            _ => None,
+        }
+    };
+    let ps: Option<Vec<NativeKind>> = params.iter().map(|p| kind_t(&p.type_ann)).collect();
+    match (ps, kind_r(return_type)) {
+        (Some(ps), Some(r)) => Some((ps, r)),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 struct LambdaSink {
     base: usize,
@@ -1064,6 +1200,15 @@ impl<'a> FunctionCompiler<'a> {
                 } else {
                     let slot = self.declare_local(name);
                     self.set_slot_ty(slot, slot_ty(ty));
+                    // a map local with plain keys and values: native code can hold it (see `map_codes`)
+                    if let Ty::Map(k, v) = ty {
+                        if let Some(codes) = map_codes(k, v) {
+                            if self.chunk.map_kinds.len() <= slot {
+                                self.chunk.map_kinds.resize(slot + 1, None);
+                            }
+                            self.chunk.map_kinds[slot] = Some(codes);
+                        }
+                    }
                     // a union local of a function body: its narrowed reads are typed reads (see `GetUnionAs`)
                     if self.native_fn {
                         if matches!(ty, Ty::Union(_)) {
@@ -2088,6 +2233,16 @@ impl<'a> FunctionCompiler<'a> {
         fc.chunk.cur_loc = self.chunk.cur_loc.clone();
         fc.chunk.arity = params.len();
         fc.chunk.is_task = matches!(return_type, spg_typecheck::typed_ast::Ty::Task(_));
+        // a lambda without captures gets a native signature, like a declared function. with captures it has
+        // none yet: the captured values would be extra params of unknown kinds
+        let native = if captures.is_empty() {
+            scalar_native_sig(params, return_type)
+        } else {
+            cell_native_sig(captures, params, return_type)
+        };
+        let native_ok = native.is_some();
+        fc.chunk.native_sig = native;
+        fc.native_fn = native_ok;
         fc.begin_scope();
         // captured values arrive first, then the args (see OpCode::CallValue)
         for (name, _) in captures {
@@ -2095,6 +2250,12 @@ impl<'a> FunctionCompiler<'a> {
         }
         for p in params {
             let slot = fc.declare_local(&p.name);
+            if native_ok {
+                fc.set_slot_ty(slot, slot_ty_expr(&p.type_ann));
+                if let TypeExpr::Union(_) = p.type_ann {
+                    fc.union_slots.insert(slot);
+                }
+            }
             if fc.boxed_slots.contains(&slot) {
                 fc.chunk.emit(OpCode::WrapCell(slot));
             }

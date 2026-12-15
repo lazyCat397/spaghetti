@@ -34,7 +34,7 @@ default = ["jit", "lsp", "libs-all"]
 jit = ["dep:spg-jit"]
 # the language server (`spg lsp`)
 lsp = ["dep:spg-lsp"]
-# every native library: http, regex, crypto, csv, toml, sqlite, ui (see spg-libs)
+# every native library: http, regex, crypto, toml, sqlite, ui (see spg-libs)
 libs-all = ["spg-libs/all"]
 # only the window library (`attach #ui`): what `spgw-lean` gets
 libs-ui = ["spg-libs/ui"]

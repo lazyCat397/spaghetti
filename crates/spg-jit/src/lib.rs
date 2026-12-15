@@ -54,6 +54,8 @@ use spg_vm::{call_depth_limit, NativeCalls};
 const CTX_FAILED: i32 = 0;
 /// where a function that returns a union leaves its bits (the tag is the call's value)
 const CTX_RET_BITS: i32 = 16;
+/// the pointer to the VM's global slots, for the length of one native call. the VM hands it over on every entry
+const CTX_GLOBALS: i32 = 24;
 /// args up to this count are supported (keeps the Rust call shim small)
 const MAX_ARITY: usize = 4;
 /// the words a native call takes in all (a union param takes two): the widest call the code builds
@@ -414,6 +416,13 @@ const PUSHED: usize = usize::MAX;
 enum Obj {
     Arr(Rc<RefCell<Vec<Value>>>),
     Rec(spg_vm::value::StructRef),
+    /// a captured local: one value (see `Cell` in spg-vm)
+    Cell(Rc<RefCell<Value>>),
+    /// a global slot of the VM. the VM's global slots never move or grow (see `Vm::globals`), so the address is stable
+    /// for as long as the VM lives. `contents` and `put` go through it, as for a cell
+    Slot(*mut Value),
+    /// a map: its undo entries are taken back one by one (see `finish`), never snapshotted
+    Map(Rc<RefCell<spg_vm::value::SpgMap>>),
 }
 
 impl Obj {
@@ -421,6 +430,9 @@ impl Obj {
         match self {
             Obj::Arr(r) => Rc::as_ptr(r) as usize,
             Obj::Rec(r) => Rc::as_ptr(r) as usize,
+            Obj::Cell(r) => Rc::as_ptr(r) as usize,
+            Obj::Slot(p) => *p as usize,
+            Obj::Map(r) => Rc::as_ptr(r) as usize,
         }
     }
 
@@ -433,6 +445,39 @@ impl Obj {
         match self {
             Obj::Arr(r) => r.try_borrow_mut().ok(),
             Obj::Rec(r) => r.try_borrow_mut().ok().map(|t| std::cell::RefMut::map(t, |t| &mut t.1)),
+            Obj::Cell(_) | Obj::Slot(_) | Obj::Map(_) => None,
+        }
+    }
+
+    /// the contents, as a list (a cell has one value)
+    fn contents(&self) -> Option<Vec<Value>> {
+        match self {
+            Obj::Cell(c) => Some(vec![c.borrow().clone()]),
+            // SAFETY: a global slot's address is valid for the VM's life (see `Obj::Slot`); no other reference to it is live here
+            Obj::Slot(p) => Some(vec![unsafe { (**p).clone() }]),
+            _ => self.slots().map(|s| s.to_vec()),
+        }
+    }
+
+    /// puts `copy` back as the whole contents (a restore from a snapshot)
+    fn put_all(&self, copy: Vec<Value>) {
+        match self {
+            Obj::Cell(c) => {
+                if let Some(v) = copy.into_iter().next() {
+                    *c.borrow_mut() = v;
+                }
+            }
+            // SAFETY: as in `contents`
+            Obj::Slot(p) => {
+                if let Some(v) = copy.into_iter().next() {
+                    unsafe { **p = v };
+                }
+            }
+            _ => {
+                if let Some(mut slots) = self.slots() {
+                    *slots = copy;
+                }
+            }
         }
     }
 }
@@ -443,6 +488,11 @@ impl Obj {
 enum WeakObj {
     Arr(std::rc::Weak<RefCell<Vec<Value>>>),
     Rec(std::rc::Weak<RefCell<(Rc<spg_vm::value::StructDef>, Vec<Value>)>>),
+    Cell(std::rc::Weak<RefCell<Value>>),
+    /// a global slot never dies while the VM lives: it is always alive (see `Obj::Slot`)
+    Slot(*mut Value),
+    /// a map is never snapshotted, so its weak handle is only the object itself (see `Obj::Map`)
+    Map(std::rc::Weak<RefCell<spg_vm::value::SpgMap>>),
 }
 
 impl Obj {
@@ -450,6 +500,9 @@ impl Obj {
         match self {
             Obj::Arr(r) => WeakObj::Arr(Rc::downgrade(r)),
             Obj::Rec(r) => WeakObj::Rec(Rc::downgrade(r)),
+            Obj::Cell(r) => WeakObj::Cell(Rc::downgrade(r)),
+            Obj::Slot(p) => WeakObj::Slot(*p),
+            Obj::Map(r) => WeakObj::Map(Rc::downgrade(r)),
         }
     }
 }
@@ -459,6 +512,9 @@ impl WeakObj {
         match self {
             WeakObj::Arr(w) => w.as_ptr() as usize,
             WeakObj::Rec(w) => w.as_ptr() as usize,
+            WeakObj::Cell(w) => w.as_ptr() as usize,
+            WeakObj::Slot(p) => *p as usize,
+            WeakObj::Map(w) => w.as_ptr() as usize,
         }
     }
 
@@ -466,6 +522,9 @@ impl WeakObj {
         match self {
             WeakObj::Arr(w) => w.strong_count() > 0,
             WeakObj::Rec(w) => w.strong_count() > 0,
+            WeakObj::Cell(w) => w.strong_count() > 0,
+            WeakObj::Slot(_) => true,
+            WeakObj::Map(w) => w.strong_count() > 0,
         }
     }
 
@@ -473,6 +532,9 @@ impl WeakObj {
         match self {
             WeakObj::Arr(w) => w.upgrade().map(Obj::Arr),
             WeakObj::Rec(w) => w.upgrade().map(Obj::Rec),
+            WeakObj::Cell(w) => w.upgrade().map(Obj::Cell),
+            WeakObj::Slot(p) => Some(Obj::Slot(*p)),
+            WeakObj::Map(w) => w.upgrade().map(Obj::Map),
         }
     }
 }
@@ -516,6 +578,28 @@ struct Undo {
     fresh_ids: AddrSet,
     /// `fresh` size that triggers the next pruning of dead entries (see note_fresh)
     fresh_limit: usize,
+    /// the (map address, position) pairs already logged in this call. a map entry's undo keeps its first old value:
+    /// later writes to the same entry in this call need no entry of their own, so the log grows with the keys, not writes
+    map_seen: std::collections::HashSet<(usize, usize), std::hash::BuildHasherDefault<PairHasher>>,
+}
+
+/// a cheap hasher for the (map address, position) pairs of `Undo::map_seen`: a multiply per word. the pairs are not
+/// attacker-chosen, so the default hasher's protection buys nothing here, and it costs a lot per write
+#[derive(Default)]
+struct PairHasher(u64);
+
+impl std::hash::Hasher for PairHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ b as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.0 = (self.0 ^ n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
+    }
 }
 
 thread_local! {
@@ -559,12 +643,16 @@ impl Undo {
         let mut copies: std::collections::HashMap<usize, (Obj, Vec<Value>)> = Default::default();
         // newest first: the last undo applied to a copy is the oldest value, the original
         for (o, i, old) in self.log.iter().rev() {
+            // a map's entries are kept in the log (below), not snapshotted
+            if matches!(o, Obj::Map(_)) {
+                continue;
+            }
             let p = o.addr();
             if self.snap_ids.contains(&p) {
                 continue;
             }
             let (_, copy) = copies.entry(p).or_insert_with(|| {
-                let now: Vec<Value> = o.slots().expect("no borrow is active during a native call").to_vec();
+                let now: Vec<Value> = o.contents().expect("no borrow is active during a native call");
                 (o.clone(), now)
             });
             // a push is undone by dropping the element it added
@@ -581,9 +669,12 @@ impl Undo {
         // the log is the last holder of many of these objects (a struct built and written in
         // one step dies right here). the limit counts only the copies that still matter, so a
         // burst of short-lived objects doesn't push the next compaction further out, every time
-        self.log.clear();
+        let kept: Vec<(Obj, usize, Value)> =
+            std::mem::take(&mut self.log).into_iter().filter(|(o, _, _)| matches!(o, Obj::Map(_))).collect();
+        self.log = kept;
         let total: usize = self.snaps.iter().filter(|(w, _)| w.alive()).map(|(_, c)| c.len()).sum();
-        self.limit = 2 * total;
+        // the kept map entries count too, so the next compaction still waits for the log to double
+        self.limit = 2 * (total + self.log.len());
     }
 
     /// ends a native call: keeps its stores, or undoes them (the VM reruns the call)
@@ -618,6 +709,25 @@ impl Undo {
     fn finish(&mut self, keep: bool) {
         if !keep {
             while let Some((o, i, old)) = self.log.pop() {
+                // a cell's one value goes back in place (it has no slots list)
+                if let Obj::Cell(c) = &o {
+                    *c.borrow_mut() = old;
+                    continue;
+                }
+                // SAFETY: as in `Obj::contents`, for a global slot's address
+                if let Obj::Slot(p) = &o {
+                    unsafe { **p = old };
+                    continue;
+                }
+                if let Obj::Map(rc) = &o {
+                    let mut map = rc.borrow_mut();
+                    if i == MAP_INSERT {
+                        map.pop_last();
+                    } else {
+                        map.set_at(i, old);
+                    }
+                    continue;
+                }
                 if let Some(mut slots) = o.slots() {
                     if i == PUSHED {
                         slots.pop();
@@ -629,9 +739,7 @@ impl Undo {
             for (w, copy) in self.snaps.drain(..) {
                 // a dead object is referenced by no pre-call state (see WeakObj): nothing to restore
                 if let Some(o) = w.upgrade() {
-                    if let Some(mut slots) = o.slots() {
-                        *slots = copy;
-                    }
+                    o.put_all(copy);
                 }
             }
         }
@@ -642,6 +750,7 @@ impl Undo {
         self.fresh_ids.clear();
         self.fresh_limit = 0;
         self.limit = 0;
+        self.map_seen.clear();
         HOT.with(|h| h.set(0));
     }
 }
@@ -669,6 +778,197 @@ fn log_undo(addr: usize, i: i64, old: Value, owner: impl FnOnce() -> Obj) {
             u.compact();
         }
     });
+}
+
+/// `c = new` for a cell native code holds. the old value is logged (each write, so a failed native run puts every
+/// value back, see `finish`). the log's snapshots keep a cell with many writes from growing the log
+fn cell_set(c: &Rc<RefCell<Value>>, new: Value) {
+    let old = std::mem::replace(&mut *c.borrow_mut(), new);
+    log_undo(Rc::as_ptr(c) as usize, 0, old, || Obj::Cell(c.clone()));
+}
+
+/// whether native code writes maps (`MapSet`). measured (2026-12-14, benchmarks map_write, map_read, map_ops): the
+/// native write costs more than the VM's (the undo record for each entry is a random-access table of its own), so
+/// writes stay in the VM. reads are native. the write path is kept, tested, for when a cheaper undo record exists
+const NATIVE_MAP_WRITES: bool = false;
+
+/// the position an undo of an insert is logged under: undoing it takes back the last entry (see `SpgMap::pop_last`)
+const MAP_INSERT: usize = usize::MAX;
+
+/// a map key or value from its bits and code (int 0, float 1, bool 2, string 3). a string is borrowed: the caller
+/// keeps its reference, and the clone made here is ours
+fn borrowed_plain(bits: i64, code: i64) -> Value {
+    match code {
+        0 => Value::Int(bits),
+        1 => Value::Float(f64::from_bits(bits as u64)),
+        2 => Value::Bool(bits != 0),
+        // SAFETY: a string's bits are the pointer of an Rc<String> the caller keeps alive for the call
+        _ => unsafe {
+            let rc = Rc::from_raw(bits as *const String);
+            let v = Value::String(rc.clone());
+            std::mem::forget(rc);
+            v
+        },
+    }
+}
+
+/// the bits of a plain value, as an owned reference for a string
+fn plain_bits(v: &Value) -> i64 {
+    match v {
+        Value::Int(n) => *n,
+        Value::Float(f) => f.to_bits() as i64,
+        Value::Bool(b) => *b as i64,
+        Value::String(s) => Rc::into_raw(s.clone()) as i64,
+        _ => 0,
+    }
+}
+
+/// the kind of a map's key, by its code (int 0, bool 2, string 3)
+fn map_key_kind(kc: u8) -> K {
+    match kc {
+        0 => K::Int,
+        2 => K::Bool,
+        _ => K::String,
+    }
+}
+
+/// the kind of a map's value, by its code (int 0, float 1, bool 2, string 3)
+fn map_value_kind(vc: u8) -> K {
+    match vc {
+        0 => K::Int,
+        1 => K::Float,
+        2 => K::Bool,
+        _ => K::String,
+    }
+}
+
+extern "C" fn spg_map_retain(p: i64) {
+    if p != 0 {
+        // SAFETY: as in spg_func_retain, for a map made by Rc::into_raw
+        unsafe { Rc::increment_strong_count(p as *const RefCell<spg_vm::value::SpgMap>) }
+    }
+}
+
+extern "C" fn spg_map_release(p: i64) {
+    if p != 0 {
+        // SAFETY: as in spg_func_release
+        unsafe { drop(Rc::from_raw(p as *const RefCell<spg_vm::value::SpgMap>)) }
+    }
+}
+
+/// `m[key]` for the map behind `m` (borrowed). a missing key raises the call's flag: the VM then raises KeyNotFound
+extern "C" fn spg_map_get(ctx: i64, m: i64, kbits: i64, kcode: i64) -> i64 {
+    // SAFETY: the caller holds the map alive for the call
+    let map = unsafe { &*(m as *const RefCell<spg_vm::value::SpgMap>) };
+    let key = borrowed_plain(kbits, kcode);
+    let found = map.borrow().get(&key).cloned();
+    match found {
+        Some(v) => plain_bits(&v),
+        None => {
+            // SAFETY: ctx is the call's context (see `CTX_FAILED`)
+            unsafe { *(ctx as *mut i64) = 1 };
+            0
+        }
+    }
+}
+
+/// whether this is the first write to map `addr`'s entry at `pos` in the current call (and records it)
+fn map_first_write(addr: usize, pos: usize) -> bool {
+    UNDO.with(|u| u.borrow_mut().map_seen.insert((addr, pos)))
+}
+
+/// `m[key] = value` for the map behind `m` (borrowed). a constant map refuses the write: the flag is raised and the VM
+/// raises the error. the old value of an existing key, or the new key of an insert, goes to the undo log
+extern "C" fn spg_map_set(ctx: i64, m: i64, kbits: i64, kcode: i64, vbits: i64, vcode: i64) -> i64 {
+    // the same address `check_map` uses for a constant map
+    if spg_vm::frozen::is_frozen_addr(m as usize) {
+        // SAFETY: as in spg_map_get
+        unsafe { *(ctx as *mut i64) = 1 };
+        return 0;
+    }
+    let raw = m as *const RefCell<spg_vm::value::SpgMap>;
+    // SAFETY: the caller holds the map alive for the call. the handle is a second owner, for the undo log only
+    let rc = unsafe {
+        Rc::increment_strong_count(raw);
+        Rc::from_raw(raw)
+    };
+    let key = borrowed_plain(kbits, kcode);
+    let value = borrowed_plain(vbits, vcode);
+    let mut map = rc.borrow_mut();
+    match map.position(&key) {
+        Some(pos) => {
+            let old = map.value_at(pos);
+            map.set_at(pos, value);
+            drop(map);
+            if map_first_write(m as usize, pos) {
+                log_undo(m as usize, pos as i64, old, || Obj::Map(rc.clone()));
+            }
+        }
+        None => {
+            map.insert(key.clone(), value);
+            let pos = map.position(&key).expect("the key was just inserted");
+            drop(map);
+            // an insert always changes the structure, so it is always logged. its position is marked too
+            map_first_write(m as usize, pos);
+            log_undo(m as usize, MAP_INSERT as i64, key, || Obj::Map(rc.clone()));
+        }
+    }
+    0
+}
+
+/// `*p = new` for a global slot. the old value is logged, as for a cell (see `cell_set`)
+fn global_set(p: *mut Value, new: Value) {
+    // SAFETY: `p` points into the VM's global slots, which never move or grow while the VM lives
+    let old = unsafe { std::mem::replace(&mut *p, new) };
+    log_undo(p as usize, 0, old, || Obj::Slot(p));
+}
+
+/// a value of kind `code` (see `cell_code_of`) from its bits. a string takes one owned reference
+fn value_of_bits(bits: i64, code: u8) -> Value {
+    match code {
+        0 => Value::Int(bits),
+        1 => Value::Float(f64::from_bits(bits as u64)),
+        2 => Value::Bool(bits != 0),
+        // SAFETY: an owned reference made by Rc::into_raw, as in `value_of`
+        _ => Value::String(unsafe { Rc::from_raw(bits as *const String) }),
+    }
+}
+
+/// the kind of a cell's content, as the code in `NativeKind::Cell` says it
+fn cell_content_kind(code: u8) -> K {
+    match code {
+        0 => K::Int,
+        1 => K::Float,
+        2 => K::Bool,
+        _ => K::String,
+    }
+}
+
+/// the code of a plain kind (see `cell_code_of`): int 0, float 1, bool 2, string 3. for a global's native code
+fn kind_code(k: K) -> i64 {
+    match k {
+        K::Int => 0,
+        K::Float => 1,
+        K::Bool => 2,
+        K::String => 3,
+        _ => unreachable!("only plain kinds are globals' native kinds"),
+    }
+}
+
+/// the code of a value that a cell can hold natively, None for the rest
+fn cell_code_of(v: &Value) -> Option<u8> {
+    match v {
+        Value::Int(_) => Some(0),
+        Value::Float(_) => Some(1),
+        Value::Bool(_) => Some(2),
+        Value::String(_) => Some(3),
+        _ => None,
+    }
+}
+
+/// whether every capture of a closure is a cell with content native code can read
+fn captures_ok(c: &spg_vm::value::Closure) -> bool {
+    c.captures.iter().all(|v| matches!(v, Value::Cell(cell) if cell_code_of(&cell.borrow()).is_some()))
 }
 
 /// `p[i] = new` for an array the native code holds by raw pointer (the way its reads do).
@@ -958,6 +1258,91 @@ extern "C" fn spg_struct_retain(p: i64) {
     }
 }
 
+/// a function value (`Rc<Closure>`), as the string and struct helpers above
+extern "C" fn spg_func_retain(p: i64) {
+    if p != 0 {
+        // SAFETY: as in spg_str_retain, for a closure made by Rc::into_raw
+        unsafe { Rc::increment_strong_count(p as *const spg_vm::value::Closure) }
+    }
+}
+
+extern "C" fn spg_func_release(p: i64) {
+    if p != 0 {
+        // SAFETY: as in spg_str_release, for a closure made by Rc::into_raw
+        unsafe { drop(Rc::from_raw(p as *const spg_vm::value::Closure)) }
+    }
+}
+
+/// the content of the cell behind `p` (borrowed), as bits of kind `code`. a string comes back as an owned reference
+extern "C" fn spg_cell_load(p: i64, code: i64) -> i64 {
+    // SAFETY: native code holds the cell alive (the VM's local or the closure keeps it)
+    let cell = unsafe { &*(p as *const RefCell<Value>) };
+    match (&*cell.borrow(), code) {
+        (Value::Int(n), 0) => *n,
+        (Value::Float(f), 1) => f.to_bits() as i64,
+        (Value::Bool(b), 2) => *b as i64,
+        (Value::String(s), 3) => Rc::into_raw(s.clone()) as i64,
+        _ => 0,
+    }
+}
+
+/// stores `bits` (of kind `code`) into the cell behind `p`. a string arrives as an owned reference, which the cell takes
+extern "C" fn spg_cell_store(p: i64, bits: i64, code: i64) -> i64 {
+    let new = match code {
+        0 => Value::Int(bits),
+        1 => Value::Float(f64::from_bits(bits as u64)),
+        2 => Value::Bool(bits != 0),
+        // SAFETY: an owned reference made by Rc::into_raw, as in value_of
+        _ => Value::String(unsafe { Rc::from_raw(bits as *const String) }),
+    };
+    // SAFETY: as in spg_cell_load. the strong count goes up for this temporary handle and down again
+    unsafe {
+        Rc::increment_strong_count(p as *const RefCell<Value>);
+        let cell = Rc::from_raw(p as *const RefCell<Value>);
+        cell_set(&cell, new);
+    }
+    0
+}
+
+/// the global in slot `slot` of the VM's global slots at `base`, as bits of kind `code`. a string comes back as an
+/// owned reference, as a cell's content does
+extern "C" fn spg_global_load(ctx: i64, base: i64, slot: i64, code: i64) -> i64 {
+    // SAFETY: the VM passes its global slots for the length of this call, and the slot index is in range (checked
+    // when the code was made: the slot is a global of the program)
+    let v = unsafe { &*(base as *const Value).add(slot as usize) };
+    match (v, code) {
+        (Value::Int(n), 0) => *n,
+        (Value::Float(f), 1) => f.to_bits() as i64,
+        (Value::Bool(b), 2) => *b as i64,
+        (Value::String(s), 3) => Rc::into_raw(s.clone()) as i64,
+        // a global of another kind: it is not set yet (a function may run before its `let`). the call fails, as its
+        // flag says, and the VM runs it again from the start, where the VM raises the error
+        _ => {
+            // SAFETY: ctx is the native call's context (see `CTX_FAILED`), alive for the call
+            unsafe { *(ctx as *mut i64) = 1 };
+            0
+        }
+    }
+}
+
+/// stores `bits` (of kind `code`) into the global slot `slot`. a string arrives as an owned reference, which the slot takes
+extern "C" fn spg_global_store(base: i64, slot: i64, bits: i64, code: i64) -> i64 {
+    // SAFETY: as in `spg_global_load`
+    let p = unsafe { (base as *mut Value).add(slot as usize) };
+    global_set(p, value_of_bits(bits, code as u8));
+    0
+}
+
+/// the cell number `j` of the closure behind `f` (borrowed): what a call passes before the args
+extern "C" fn spg_func_cell(f: i64, j: i64) -> i64 {
+    // SAFETY: the caller holds the closure alive during the call
+    let clo = unsafe { &*(f as *const spg_vm::value::Closure) };
+    match clo.captures.get(j as usize) {
+        Some(Value::Cell(c)) => Rc::as_ptr(c) as i64,
+        _ => 0,
+    }
+}
+
 extern "C" fn spg_struct_release(p: i64) {
     if p != 0 {
         // SAFETY: as in spg_str_release
@@ -1037,6 +1422,8 @@ pub struct NativeTable {
     typed_regions: RefCell<HashMap<(usize, usize), TypedState>>,
     /// how many times each loop top was reached, until it's worth compiling
     counts: RefCell<HashMap<(usize, usize), u32>>,
+    /// what each loop did at run time, counted where it happens (shown by `--jit-report`)
+    loop_stats: RefCell<std::collections::BTreeMap<(usize, usize), LoopStats>>,
     next_region: Cell<usize>,
     /// keeps the string constants baked into the code alive. don't let them die.
     _keep: Vec<Rc<String>>,
@@ -1067,38 +1454,24 @@ pub struct NativeTable {
     refused: RefCell<HashMap<(usize, usize), Refusal>>,
 }
 
-impl NativeCalls for NativeTable {
-    fn ret_bits(&self) -> i64 {
-        self.last_bits.get()
-    }
-
-    fn report_lines(&self) -> Vec<String> {
-        self.build_report()
-    }
-
-    fn may_have(&self, func_index: usize) -> bool {
-        self.may.get(func_index).copied().unwrap_or(false) && !self.broken.get()
-    }
-
-    fn has(&self, func_index: usize) -> bool {
-        if !self.may_have(func_index) {
-            return false;
+impl NativeTable {
+    /// one native run of the loop: its iterations go to the variant that ran
+    fn note_run(&self, key: (usize, usize), typed: bool, iters: i64, failed: bool) {
+        let mut stats = self.loop_stats.borrow_mut();
+        let st = stats.entry(key).or_default();
+        st.native_runs += 1;
+        if typed {
+            st.typed_iters += iters as u64;
+        } else {
+            st.generic_iters += iters as u64;
         }
-        if self.defined.borrow()[func_index] {
-            return true;
+        if failed {
+            st.native_failed += 1;
+            st.failed_at_run = true;
         }
-        let n = {
-            let mut counts = self.fn_calls.borrow_mut();
-            counts[func_index] = counts[func_index].saturating_add(1);
-            counts[func_index]
-        };
-        if n < HOT_FN_CALLS {
-            return false;
-        }
-        self.ensure_native(&[func_index]).is_ok()
     }
 
-    fn try_loop(&self, chunk: usize, entry: usize, exit: usize, locals: &mut [Value]) -> LoopOutcome {
+    fn try_loop_inner(&self, chunk: usize, entry: usize, exit: usize, locals: &mut [Value], globals: &mut [Value]) -> LoopOutcome {
         let key = (chunk, exit);
         let known = self.regions.borrow().get(&key).cloned();
         let generic = match known {
@@ -1115,8 +1488,12 @@ impl NativeCalls for NativeTable {
                     return LoopOutcome::Skipped;
                 }
                 let compiled = match self.compile_region(chunk, exit, locals, false) {
-                    Ok(r) => Some(Rc::new(r)),
+                    Ok(r) => {
+                        self.loop_stats.borrow_mut().entry(key).or_default().compiled += 1;
+                        Some(Rc::new(r))
+                    }
                     Err(why) => {
+                        self.loop_stats.borrow_mut().entry(key).or_default().rejected += 1;
                         self.refused.borrow_mut().insert(key, why);
                         None
                     }
@@ -1125,6 +1502,7 @@ impl NativeCalls for NativeTable {
                 if locals.iter().any(|v| matches!(v, Value::Array(_))) {
                     if let Ok(t) = self.compile_region(chunk, exit, locals, true) {
                         if !t.typed.is_empty() {
+                            self.loop_stats.borrow_mut().entry(key).or_default().compiled += 1;
                             let state = TypedState { region: Some(Rc::new(t)), ..Default::default() };
                             self.typed_regions.borrow_mut().insert(key, state);
                         }
@@ -1161,6 +1539,10 @@ impl NativeCalls for NativeTable {
                 (K::Float, Value::Float(f)) => f.to_bits() as i64,
                 (K::Bool, Value::Bool(b)) => *b as i64,
                 (K::Array(_) | K::TArray(_), Value::Array(_)) => 0,
+                (K::String, Value::String(_)) | (K::Struct(_), Value::Struct(_)) => 0,
+                (K::Func(i), Value::Func(c)) if c.index == i && captures_ok(c) => 0,
+                (K::Cell(code), Value::Cell(c)) if cell_code_of(&c.borrow()) == Some(code) => 0,
+                (K::Map(..), Value::Map(_)) => 0,
                 _ => return LoopOutcome::Skipped,
             };
         }
@@ -1192,16 +1574,24 @@ impl NativeCalls for NativeTable {
         }
         // every check passed: now the region takes its own reference to each array it reads
         for &(s, k) in &region.loads {
-            if let (K::Array(_), Value::Array(a)) = (k, &locals[s]) {
-                buf[s] = Rc::into_raw(a.clone()) as i64;
-            }
+            buf[s] = match (k, &locals[s]) {
+                (K::Array(_), Value::Array(a)) => Rc::into_raw(a.clone()) as i64,
+                (K::String, Value::String(x)) => Rc::into_raw(x.clone()) as i64,
+                (K::Struct(_), Value::Struct(r)) => Rc::into_raw(r.clone()) as i64,
+                (K::Func(_), Value::Func(c)) => Rc::into_raw(c.clone()) as i64,
+                (K::Cell(_), Value::Cell(c)) => Rc::as_ptr(c) as i64,
+                (K::Map(..), Value::Map(m)) => Rc::into_raw(m.clone()) as i64,
+                _ => buf[s],
+            };
         }
-        let mut ctx = [0i64; 3];
+        let mut ctx = [0i64; 4];
+        ctx[CTX_GLOBALS as usize / 8] = globals.as_mut_ptr() as i64;
         let cp = ctx.as_mut_ptr() as i64;
         let run = unsafe { std::mem::transmute::<usize, extern "C" fn(i64, i64, i64) -> i64>(region.ptr) };
         run(cp, 0, buf.as_mut_ptr() as i64);
         let texts = if ctx[0] != 0 { take_output(false) } else { take_output(true) };
         if ctx[0] != 0 || texts.is_none() {
+            self.note_run(key, !region.typed.is_empty(), ctx[1], true);
             // undo the array writes made so far: the VM runs this loop from its start. and keeps doing so.
             // the typed copies are dropped: the generic arrays were never written
             UNDO.with(|u| u.borrow_mut().finish(false));
@@ -1213,6 +1603,7 @@ impl NativeCalls for NativeTable {
         }
         UNDO.with(|u| u.borrow_mut().finish(true));
         write_output(texts.unwrap_or_default());
+        self.note_run(key, !region.typed.is_empty(), ctx[1], false);
         for (s, p, e) in &typed_ptrs {
             if let Value::Array(a) = &locals[*s] {
                 tarr_write_back(*p, e, &mut a.borrow_mut());
@@ -1236,13 +1627,58 @@ impl NativeCalls for NativeTable {
                         _ => Value::Int(bits),
                     }
                 }
+                K::String | K::Struct(_) | K::Array(_) | K::Func(_) | K::Map(..) => owned_heap(k, buf[s]),
                 _ => Value::Int(buf[s]),
             };
         }
         LoopOutcome::Ran
     }
 
-    fn call(&self, func_index: usize, args: &[i64]) -> Option<i64> {
+}
+
+impl NativeCalls for NativeTable {
+    fn ret_bits(&self) -> i64 {
+        self.last_bits.get()
+    }
+
+    fn report_lines(&self) -> Vec<String> {
+        self.build_report()
+    }
+
+    fn may_have(&self, func_index: usize) -> bool {
+        self.may.get(func_index).copied().unwrap_or(false) && !self.broken.get()
+    }
+
+    fn has(&self, func_index: usize) -> bool {
+        if !self.may_have(func_index) {
+            return false;
+        }
+        if self.defined.borrow()[func_index] {
+            return true;
+        }
+        let n = {
+            let mut counts = self.fn_calls.borrow_mut();
+            counts[func_index] = counts[func_index].saturating_add(1);
+            counts[func_index]
+        };
+        if n < HOT_FN_CALLS {
+            return false;
+        }
+        self.ensure_native(&[func_index]).is_ok()
+    }
+
+    fn try_loop(&self, chunk: usize, entry: usize, exit: usize, locals: &mut [Value], globals: &mut [Value]) -> LoopOutcome {
+        let out = self.try_loop_inner(chunk, entry, exit, locals, globals);
+        let mut stats = self.loop_stats.borrow_mut();
+        let st = stats.entry((chunk, exit)).or_default();
+        st.vm_entries += 1;
+        if matches!(out, LoopOutcome::Skipped) {
+            st.skipped += 1;
+        }
+        out
+    }
+
+    fn call(&self, func_index: usize, args: &[i64], globals: &mut [Value]) -> Option<i64> {
         let (ptr, arity) = self.entries.borrow().get(func_index).copied().flatten()?;
         let owned = &self.arg_owned[func_index];
         if args.len() != arity || self.disabled[func_index].get() {
@@ -1257,7 +1693,8 @@ impl NativeCalls for NativeTable {
             }
             return None;
         }
-        let mut ctx = [0i64; 3];
+        let mut ctx = [0i64; 4];
+        ctx[CTX_GLOBALS as usize / 8] = globals.as_mut_ptr() as i64;
         let cp = ctx.as_mut_ptr() as i64;
         // every native function takes (ctx, depth, args...). the top call starts at depth 0
         // every word of the call, a union's two included: pad the args out to the widest call
@@ -1320,7 +1757,7 @@ fn leaders(chunk: &Chunk) -> BTreeSet<usize> {
 
 /// whether a value of this kind is reference counted. heap stuff.
 fn is_heap(k: K) -> bool {
-    matches!(k, K::String | K::Array(_) | K::TArray(_) | K::LentTArray(_) | K::Struct(_))
+    matches!(k, K::String | K::Array(_) | K::TArray(_) | K::LentTArray(_) | K::Struct(_) | K::Func(_) | K::Map(..))
 }
 
 /// why native code turned a function or a loop down. `--jit-report` prints these
@@ -1363,7 +1800,6 @@ pub enum Reason {
     /// an array whose element kind native code can't hold
     ArrayElem,
     /// a string or array local is assigned inside a loop
-    HeapAssigned,
     /// a jump leaves the loop by somewhere other than its exit
     JumpOutOfLoop,
     /// the loop doesn't end with its backward jump
@@ -1500,6 +1936,14 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
         OpCode::Pop => {
             st.pop().ok_or(Reason::Stack)?;
         }
+        // `arr.len` / `for` over an array: the same length read as the ArrayLen builtin, fused
+        OpCode::ArrayLen => {
+            if !matches!(st.last(), Some(K::Array(_) | K::TArray(_))) {
+                return Err(Reason::Operands);
+            }
+            st.pop();
+            st.push(K::Int);
+        }
         // the result of a function that returns nothing
         OpCode::PushVoid => st.push(K::Void),
         // native code never raises. it fails the whole call, and the VM reruns it and raises the exact
@@ -1629,6 +2073,81 @@ fn step(chunk: &Chunk, sigs: &[Option<Sig>], structs: &[Rc<spg_vm::value::Struct
             let base = st.len() - *argc;
             for (have, want) in st[base..].iter().zip(ps) {
                 // a union param takes a union, or a scalar that is one of its members (lowering makes its tag)
+                let fits = match (*have, *want) {
+                    (h, w) if h == w => true,
+                    (K::Union(_), K::Union(_)) => true,
+                    (K::Int, K::Union(m)) => m & spg_vm::chunk::MEMBER_INT != 0,
+                    (K::Float, K::Union(m)) => m & spg_vm::chunk::MEMBER_FLOAT != 0,
+                    (K::Bool, K::Union(m)) => m & spg_vm::chunk::MEMBER_BOOL != 0,
+                    _ => false,
+                };
+                if !fits {
+                    return Err(Reason::Operands);
+                }
+            }
+            st.truncate(base);
+            st.push(*r);
+        }
+        OpCode::MapGet => {
+            // stack: the map, then the key. the value comes back with the map's value kind
+            let kv = st.pop().ok_or(Reason::Stack)?;
+            let K::Map(kc, vc) = st.pop().ok_or(Reason::Stack)? else { return Err(Reason::Operands) };
+            if kv != map_key_kind(kc) {
+                return Err(Reason::Operands);
+            }
+            st.push(map_value_kind(vc));
+        }
+        OpCode::MapSet if !NATIVE_MAP_WRITES => return Err(Reason::Opcode),
+        OpCode::MapSet => {
+            // stack: the map, the key, then the value. nothing is left
+            let vv = st.pop().ok_or(Reason::Stack)?;
+            let kv = st.pop().ok_or(Reason::Stack)?;
+            let K::Map(kc, vc) = st.pop().ok_or(Reason::Stack)? else { return Err(Reason::Operands) };
+            if kv != map_key_kind(kc) || vv != map_value_kind(vc) {
+                return Err(Reason::Operands);
+            }
+        }
+        OpCode::GetGlobal(s) => {
+            // a global of a plain kind (int, float, bool, string): native code reads it from the VM's global slots
+            let k = chunk.global_kinds.get(*s).copied().flatten().ok_or(Reason::Opcode)?;
+            st.push(k);
+        }
+        OpCode::SetGlobal(s) => {
+            // the value stays on the stack, as in the VM
+            let k = chunk.global_kinds.get(*s).copied().flatten().ok_or(Reason::Opcode)?;
+            if st.last() != Some(&k) {
+                return Err(Reason::Operands);
+            }
+        }
+        OpCode::StoreGlobal(s) => {
+            let k = chunk.global_kinds.get(*s).copied().flatten().ok_or(Reason::Opcode)?;
+            if st.pop() != Some(k) {
+                return Err(Reason::Operands);
+            }
+        }
+        OpCode::LoadCell(s) => {
+            // a captured local: its content is read in place, as its cell code says
+            let Some(K::Cell(code)) = slots.get(*s).copied().flatten() else { return Err(Reason::LocalKind) };
+            st.push(cell_content_kind(code));
+        }
+        OpCode::StoreCell(s) => {
+            let Some(K::Cell(code)) = slots.get(*s).copied().flatten() else { return Err(Reason::LocalKind) };
+            // the value stays on the stack, as in the VM: the cell takes its own reference to it
+            if st.last() != Some(&cell_content_kind(code)) {
+                return Err(Reason::Operands);
+            }
+        }
+        OpCode::CallValue { argc } => {
+            // stack: the function value, then the args. the value names the function, called like a plain call with the
+            // same argument rules (see `Call` above). its cells come first: one per Cell param of the signature
+            let base = st.len().checked_sub(*argc + 1).ok_or(Reason::Stack)?;
+            let K::Func(idx) = st[base] else { return Err(Reason::Operands) };
+            let (ps, r) = sigs.get(idx).and_then(|s| s.as_ref()).ok_or(Reason::Callee(idx))?;
+            let ncap = ps.iter().take_while(|k| matches!(k, K::Cell(_))).count();
+            if *argc != ps.len() - ncap {
+                return Err(Reason::Operands);
+            }
+            for (have, want) in st[base + 1..].iter().zip(&ps[ncap..]) {
                 let fits = match (*have, *want) {
                     (h, w) if h == w => true,
                     (K::Union(_), K::Union(_)) => true,
@@ -1931,6 +2450,17 @@ fn helpers_in(module: &mut JITModule, decls: &[(&'static str, FuncId)], func: &m
         struct_get: declare("spg_struct_get"),
         struct_retain: declare("spg_struct_retain"),
         struct_release: declare("spg_struct_release"),
+        func_retain: declare("spg_func_retain"),
+        func_release: declare("spg_func_release"),
+        cell_load: declare("spg_cell_load"),
+        cell_store: declare("spg_cell_store"),
+        func_cell: declare("spg_func_cell"),
+        global_load: declare("spg_global_load"),
+        global_store: declare("spg_global_store"),
+        map_retain: declare("spg_map_retain"),
+        map_release: declare("spg_map_release"),
+        map_get: declare("spg_map_get"),
+        map_set: declare("spg_map_set"),
         struct_new: declare("spg_struct_new"),
         arr_new: declare("spg_arr_new"),
         arr_add: declare("spg_arr_add"),
@@ -1978,6 +2508,17 @@ struct Helpers {
     struct_get: FuncRef,
     struct_retain: FuncRef,
     struct_release: FuncRef,
+    func_retain: FuncRef,
+    func_release: FuncRef,
+    cell_load: FuncRef,
+    cell_store: FuncRef,
+    func_cell: FuncRef,
+    global_load: FuncRef,
+    global_store: FuncRef,
+    map_retain: FuncRef,
+    map_release: FuncRef,
+    map_get: FuncRef,
+    map_set: FuncRef,
     struct_new: FuncRef,
     arr_new: FuncRef,
     arr_add: FuncRef,
@@ -2005,6 +2546,12 @@ impl Helpers {
             K::Struct(_) => {
                 b.ins().call(self.struct_retain, &[v]);
             }
+            K::Func(_) => {
+                b.ins().call(self.func_retain, &[v]);
+            }
+            K::Map(..) => {
+                b.ins().call(self.map_retain, &[v]);
+            }
             _ => {}
         }
     }
@@ -2022,6 +2569,12 @@ impl Helpers {
             }
             K::Struct(_) => {
                 b.ins().call(self.struct_release, &[v]);
+            }
+            K::Func(_) => {
+                b.ins().call(self.func_release, &[v]);
+            }
+            K::Map(..) => {
+                b.ins().call(self.map_release, &[v]);
             }
             _ => {}
         }
@@ -2402,9 +2955,12 @@ fn lower(
     let depth = params[1];
     // params arrive owned. the other locals start empty (null / zero)
     // where each param's words start: a union takes two (tag, bits)
+    // the native params: a closure's captured cells come first (one slot each, see `cell_native_sig`), then the
+    // args. `chunk.arity` counts only the args
+    let nparams = chunk.arity + slot_kinds.iter().take_while(|k| matches!(k, K::Cell(_))).count();
     let mut word_of: Vec<usize> = Vec::new();
     let mut next_word = 0;
-    for k in slot_kinds.iter().take(chunk.arity) {
+    for k in slot_kinds.iter().take(nparams) {
         word_of.push(next_word);
         next_word += k.words();
     }
@@ -2421,7 +2977,7 @@ fn lower(
                 } else {
                     (b.ins().iconst(I64, 0), b.ins().iconst(I64, 0))
                 }
-            } else if i < chunk.arity {
+            } else if i < nparams {
                 (params[word_of[i] + 2], params[word_of[i] + 3])
             } else {
                 (b.ins().iconst(I64, 0), b.ins().iconst(I64, 0))
@@ -2436,7 +2992,7 @@ fn lower(
             } else {
                 b.ins().iconst(I64, 0)
             }
-        } else if i < chunk.arity {
+        } else if i < nparams {
             params[word_of[i] + 2]
         } else {
             b.ins().iconst(I64, 0)
@@ -2446,7 +3002,7 @@ fn lower(
     }
     // a union's tag must be one the VM gives (0 int, 1 float, 2 bool). any other tag is no value of this
     // function's type: fail the call, and the VM runs it, instead of reading it as one of them
-    for (i, k) in slot_kinds.iter().enumerate().take(chunk.arity) {
+    for (i, k) in slot_kinds.iter().enumerate().take(nparams) {
         if let K::Union(_) = k {
             let tag = params[word_of[i] + 2];
             let bad = b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, tag, 2);
@@ -2487,7 +3043,7 @@ fn lower(
     // a new literal. pushes to it need no undo entry, since a failed call throws it away.
     let fresh_slot = |s: usize| -> bool {
         // a slot that's never set here (a param, or an array a region got from the VM) is not fresh
-        s >= chunk.arity
+        s >= nparams
             && chunk.code.iter().any(|op| matches!(op, OpCode::SetLocal(t) if *t == s))
             && chunk.code.iter().enumerate().all(|(i, op)| match op {
                 OpCode::SetLocal(t) if *t == s => {
@@ -2615,6 +3171,19 @@ fn lower(
             OpCode::Pop => {
                 let (v, k) = stack.pop().unwrap();
                 h.release(b, k, v);
+            }
+            OpCode::ArrayLen => {
+                // same reads as the ArrayLen builtin: typed arrays through tarr_len, the rest through
+                // arr_len. the array reference is spent, so it is released after the read
+                let (arr, ak) = stack.pop().unwrap();
+                let read = match ak {
+                    K::TArray(_) | K::LentTArray(_) => h.tarr_len,
+                    _ => h.arr_len,
+                };
+                let inst = b.ins().call(read, &[arr]);
+                let n = b.inst_results(inst)[0];
+                h.release(b, ak, arr);
+                stack.push((n, K::Int));
             }
             OpCode::PushVoid => stack.push((b.ins().iconst(I64, 0), K::Void)),
             OpCode::Throw => {
@@ -3152,13 +3721,122 @@ fn lower(
                 b.ins().brif(c, next, &[], target, &[]);
                 terminated = true;
             }
-            OpCode::Call { func_index, argc } => {
+            OpCode::MapGet => {
+                let (key, kk) = stack.pop().unwrap();
+                let (map, mk) = stack.pop().unwrap();
+                let K::Map(kc, vc) = mk else { unreachable!("check() gives a map") };
+                let kc_v = b.ins().iconst(I64, kc as i64);
+                let inst = b.ins().call(h.map_get, &[ctx, map, key, kc_v]);
+                let bits = b.inst_results(inst)[0];
+                // the call only borrowed the map and the key: their references end here, on either path
+                h.release(b, kk, key);
+                h.release(b, mk, map);
+                // a missing key fails the call (the flag): the VM raises KeyNotFound
+                let failed = load_trusted(b, I64, ctx, CTX_FAILED);
+                guard(b, h, failed, fail, heap_temps(&stack));
+                let vk = map_value_kind(vc);
+                let v = if vk == K::Float { bitcast_plain(b, F64, bits) } else { bits };
+                stack.push((v, vk));
+            }
+            OpCode::MapSet => {
+                let (val, vk) = stack.pop().unwrap();
+                let (key, kk) = stack.pop().unwrap();
+                let (map, mk) = stack.pop().unwrap();
+                let K::Map(kc, vc) = mk else { unreachable!("check() gives a map") };
+                let bits = if vk == K::Float { bitcast_plain(b, I64, val) } else { val };
+                let kc_v = b.ins().iconst(I64, kc as i64);
+                let vc_v = b.ins().iconst(I64, vc as i64);
+                let inst = b.ins().call(h.map_set, &[ctx, map, key, kc_v, bits, vc_v]);
+                let _ = inst;
+                // the call borrowed the three: their references end here, on either path
+                h.release(b, vk, val);
+                h.release(b, kk, key);
+                h.release(b, mk, map);
+                let failed = load_trusted(b, I64, ctx, CTX_FAILED);
+                guard(b, h, failed, fail, heap_temps(&stack));
+            }
+            OpCode::GetGlobal(s) => {
+                let k = chunk.global_kinds[*s].expect("check() gives a global its kind");
+                let code = kind_code(k);
+                let base = load_trusted(b, I64, ctx, CTX_GLOBALS);
+                let sv = b.ins().iconst(I64, *s as i64);
+                let cv = b.ins().iconst(I64, code);
+                let inst = b.ins().call(h.global_load, &[ctx, base, sv, cv]);
+                let bits = b.inst_results(inst)[0];
+                // a global not set yet fails the call: the helper raised the flag (see `spg_global_load`)
+                let failed = load_trusted(b, I64, ctx, CTX_FAILED);
+                guard(b, h, failed, fail, heap_temps(&stack));
+                let v = if k == K::Float { bitcast_plain(b, F64, bits) } else { bits };
+                stack.push((v, k));
+            }
+            OpCode::StoreGlobal(s) => {
+                // the value is popped: the slot takes its reference to a string as it is
+                let (v, k) = stack.pop().unwrap();
+                let base = load_trusted(b, I64, ctx, CTX_GLOBALS);
+                let bits = if k == K::Float { bitcast_plain(b, I64, v) } else { v };
+                let sv = b.ins().iconst(I64, *s as i64);
+                let cv = b.ins().iconst(I64, kind_code(k));
+                b.ins().call(h.global_store, &[base, sv, bits, cv]);
+            }
+            OpCode::SetGlobal(s) => {
+                // the value stays on the stack: the slot takes its own reference to a string
+                let (v, k) = *stack.last().unwrap();
+                h.retain(b, k, v);
+                let base = load_trusted(b, I64, ctx, CTX_GLOBALS);
+                let bits = if k == K::Float { bitcast_plain(b, I64, v) } else { v };
+                let sv = b.ins().iconst(I64, *s as i64);
+                let cv = b.ins().iconst(I64, kind_code(k));
+                b.ins().call(h.global_store, &[base, sv, bits, cv]);
+            }
+            OpCode::LoadCell(s) => {
+                let K::Cell(code) = slot_kinds[*s] else { unreachable!("check() gives a cell slot") };
+                let p = b.use_var(vars[*s]);
+                let cv = b.ins().iconst(I64, code as i64);
+                let inst = b.ins().call(h.cell_load, &[p, cv]);
+                let bits = b.inst_results(inst)[0];
+                let k = cell_content_kind(code);
+                let v = if k == K::Float { bitcast_plain(b, F64, bits) } else { bits };
+                stack.push((v, k));
+            }
+            OpCode::StoreCell(s) => {
+                let K::Cell(code) = slot_kinds[*s] else { unreachable!("check() gives a cell slot") };
+                let (v, k) = *stack.last().unwrap();
+                let p = b.use_var(vars[*s]);
+                // the cell takes its own reference to a string: the stack keeps the one it had
+                h.retain(b, k, v);
+                let bits = if k == K::Float { bitcast_plain(b, I64, v) } else { v };
+                let cv = b.ins().iconst(I64, code as i64);
+                b.ins().call(h.cell_store, &[p, bits, cv]);
+            }
+            OpCode::Call { .. } | OpCode::CallValue { .. } => {
+                // a plain call names its function. a value call names it through the function value under its args (kind
+                // K::Func, see `step`). that value stays on the stack until the call is over: it lends the callee its
+                // cells, and a failure releases it with the other temps
+                let (func_index, argc, closure) = match op {
+                    OpCode::Call { func_index, argc } => (*func_index, *argc, None),
+                    OpCode::CallValue { argc } => {
+                        let at = stack.len() - *argc - 1;
+                        let (callee, ck) = stack[at];
+                        let K::Func(idx) = ck else { unreachable!("check() admits a value call only on a function value") };
+                        (idx, *argc, Some(callee))
+                    }
+                    _ => unreachable!("only calls reach this arm"),
+                };
+                let (callee_ps, callee_r) = sigs[func_index].clone().unwrap();
+                // the cells of the closure come first, one pointer each (see `cell_native_sig`)
+                let ncap = callee_ps.iter().take_while(|k| matches!(k, K::Cell(_))).count();
                 let at = stack.len() - argc;
                 let args: Vec<(CV, K)> = stack.drain(at..).collect();
-                let (callee_ps, callee_r) = sigs[*func_index].clone().unwrap();
                 // callees take every arg as its 64-bit pattern. the args get eaten
                 let mut call_args = vec![ctx, deeper];
-                for ((v, have), k) in args.iter().zip(callee_ps) {
+                if let Some(f) = closure {
+                    for j in 0..ncap {
+                        let jv = b.ins().iconst(I64, j as i64);
+                        let inst = b.ins().call(h.func_cell, &[f, jv]);
+                        call_args.push(b.inst_results(inst)[0]);
+                    }
+                }
+                for ((v, have), k) in args.iter().zip(callee_ps[ncap..].iter().copied()) {
                     if let K::Union(_) = k {
                         // a union param is two words, the tag then the bits. a scalar member gets its tag made here
                         let (bits, tag) = match have {
@@ -3174,12 +3852,18 @@ fn lower(
                         call_args.push(if k == K::Float { bitcast_plain(b, I64, *v) } else { *v });
                     }
                 }
-                let fref = refs[func_index];
+                let fref = refs[&func_index];
                 let inst = b.ins().call(fref, &call_args);
                 let raw = b.inst_results(inst)[0];
-                // a callee that failed left its flag set. its result is meaningless. ignore it.
+                // a callee that failed left its flag set. its result is meaningless. ignore it. the closure is still on the
+                // stack here, so a failure releases it with the other temps
                 let failed = load_trusted(b, I64, ctx, CTX_FAILED);
                 guard(b, h, failed, fail, heap_temps(&stack));
+                if closure.is_some() {
+                    // the call is over: the reference the closure lent its cells for ends here
+                    let (f, fk) = stack.pop().unwrap();
+                    h.release(b, fk, f);
+                }
                 let val = match callee_r {
                     K::Float => bitcast_plain(b, F64, raw),
                     // a union callee returned its tag, and left its bits in the ctx
@@ -3518,6 +4202,17 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         ("spg_struct_get", spg_struct_get as *const u8),
         ("spg_struct_retain", spg_struct_retain as *const u8),
         ("spg_struct_release", spg_struct_release as *const u8),
+        ("spg_func_retain", spg_func_retain as *const u8),
+        ("spg_func_release", spg_func_release as *const u8),
+        ("spg_cell_load", spg_cell_load as *const u8),
+        ("spg_cell_store", spg_cell_store as *const u8),
+        ("spg_func_cell", spg_func_cell as *const u8),
+        ("spg_global_load", spg_global_load as *const u8),
+        ("spg_global_store", spg_global_store as *const u8),
+        ("spg_map_retain", spg_map_retain as *const u8),
+        ("spg_map_release", spg_map_release as *const u8),
+        ("spg_map_get", spg_map_get as *const u8),
+        ("spg_map_set", spg_map_set as *const u8),
         ("spg_struct_new", spg_struct_new as *const u8),
         ("spg_arr_new", spg_arr_new as *const u8),
         ("spg_arr_add", spg_arr_add as *const u8),
@@ -3554,6 +4249,7 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
     let i2i = sig(&[I64, I64], Some(I64));
     let i2f = sig(&[I64, I64], Some(F64));
     let i4i = sig(&[I64, I64, I64, I64], Some(I64));
+    let i6i = sig(&[I64, I64, I64, I64, I64, I64], Some(I64));
     let i3i = sig(&[I64, I64, I64], Some(I64));
     let i4v = sig(&[I64, I64, I64, I64], None);
     let decls: Vec<(&'static str, FuncId)> = vec![
@@ -3588,6 +4284,17 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         ("spg_struct_get", imp(&mut module, "spg_struct_get", &i3i)?),
         ("spg_struct_retain", imp(&mut module, "spg_struct_retain", &i1v)?),
         ("spg_struct_release", imp(&mut module, "spg_struct_release", &i1v)?),
+        ("spg_func_retain", imp(&mut module, "spg_func_retain", &i1v)?),
+        ("spg_func_release", imp(&mut module, "spg_func_release", &i1v)?),
+        ("spg_cell_load", imp(&mut module, "spg_cell_load", &i2i)?),
+        ("spg_cell_store", imp(&mut module, "spg_cell_store", &i3i)?),
+        ("spg_func_cell", imp(&mut module, "spg_func_cell", &i2i)?),
+        ("spg_global_load", imp(&mut module, "spg_global_load", &i4i)?),
+        ("spg_global_store", imp(&mut module, "spg_global_store", &i4i)?),
+        ("spg_map_retain", imp(&mut module, "spg_map_retain", &i1v)?),
+        ("spg_map_release", imp(&mut module, "spg_map_release", &i1v)?),
+        ("spg_map_get", imp(&mut module, "spg_map_get", &i4i)?),
+        ("spg_map_set", imp(&mut module, "spg_map_set", &i6i)?),
         ("spg_struct_new", imp(&mut module, "spg_struct_new", &i3i)?),
         ("spg_arr_new", imp(&mut module, "spg_arr_new", &sig(&[], Some(I64)))?),
         ("spg_arr_add", imp(&mut module, "spg_arr_add", &i3i)?),
@@ -3632,6 +4339,7 @@ pub fn build(program: &Program, vm_structs: &[Rc<spg_vm::value::StructDef>]) -> 
         call_conv,
         regions: RefCell::new(HashMap::new()),
         typed_regions: RefCell::new(HashMap::new()),
+        loop_stats: RefCell::new(Default::default()),
         counts: RefCell::new(HashMap::new()),
         next_region: Cell::new(0),
         _keep: keep,
@@ -3691,17 +4399,76 @@ struct TypedState {
     runs: u32,
 }
 
-/// after this many arrivals at a loop top, the loop gets compiled
-const HOT_LOOP_ENTRIES: u32 = 50;
+/// counters of one loop, kept by the code that runs it. `--jit-report` shows them
+#[derive(Default, Clone)]
+struct LoopStats {
+    /// arrivals at the loop top from the VM (every call of `try_loop`)
+    vm_entries: u64,
+    /// arrivals that the VM ran itself (too few so far, or the locals have other kinds)
+    skipped: u64,
+    /// native code made, typed and generic variants both counted
+    compiled: u32,
+    /// refusals to compile (the reason is in `refused`)
+    rejected: u32,
+    /// native runs started
+    native_runs: u64,
+    /// native runs that failed at run time (undone, the VM runs the loop)
+    native_failed: u64,
+    /// loop iterations that ran in the typed variant, and in the generic one
+    typed_iters: u64,
+    generic_iters: u64,
+    /// a native run failed at run time: the VM runs this loop from then on
+    failed_at_run: bool,
+}
+
+/// after this many arrivals at a loop top, the loop gets compiled. measured on nested loops over large
+/// arrays (the sieve, and a 5M-element variant): with 50, the outer loop spent its first 50 arrivals in the
+/// VM, and each of its inner loops ran its generic variant meanwhile, 200+ ns per iteration. with 3 the
+/// same program runs about 6x faster. the cost is one Cranelift compile per cold loop that reaches 3 arrivals
+const HOT_LOOP_ENTRIES: u32 = 3;
 
 /// the typed variant is taken while the loop's last run did at least this many iterations per array element.
-/// the break-even estimate: a copy in and out costs about 2.5 ns per element, and a typed iteration saves
-/// about 30 ns over a generic one on an array loop (measured on the sieve). a read-only loop saves less, so
-/// this is a hypothesis to measure, not a fixed value
-const TYPED_WORK_RATIO: f64 = 0.1;
+/// the break-even estimate: a copy in and out costs about 2.5 ns per element, and a generic iteration on a
+/// large array costs about 200 ns more than a typed one (measured: 223 ns generic, 5.4 ns typed, on a nested
+/// sieve loop). so the copy pays for itself from about 1/80 iteration per element on; 0.01 keeps a margin.
+/// the earlier value, 0.1, was 8x too strict and left those loops on the generic variant
+const TYPED_WORK_RATIO: f64 = 0.01;
 
 /// after this many calls, a function gets native code (with the functions it reaches). cold ones never pay for Cranelift.
 const HOT_FN_CALLS: u32 = 50;
+
+/// the kind of a string or struct local at loop entry: a struct is named by its index in the program's table
+fn heap_kind_of(v: &Value, structs: &[Rc<spg_vm::value::StructDef>]) -> Option<K> {
+    match v {
+        Value::String(_) => Some(K::String),
+        Value::Struct(r) => {
+            let def = r.borrow().0.clone();
+            structs.iter().position(|d| Rc::ptr_eq(d, &def)).map(K::Struct)
+        }
+        // a function value with no captures is named by its function; with captures it stays in the VM
+        Value::Func(c) if captures_ok(c) => Some(K::Func(c.index)),
+        // a cell local of the loop's scope: native code reads and writes it in place
+        Value::Cell(c) => cell_code_of(&c.borrow()).map(K::Cell),
+        _ => None,
+    }
+}
+
+/// the value of an owned reference the native code handed back (a string, struct or array)
+fn owned_heap(k: K, bits: i64) -> Value {
+    match k {
+        // SAFETY: an owned reference made by Rc::into_raw, as in value_of
+        K::String => Value::String(unsafe { Rc::from_raw(bits as *const String) }),
+        K::Struct(_) => Value::Struct(unsafe {
+            Rc::from_raw(bits as *const RefCell<(Rc<spg_vm::value::StructDef>, Vec<Value>)>)
+        }),
+        // SAFETY: as above, for a function value
+        K::Func(_) => Value::Func(unsafe { Rc::from_raw(bits as *const spg_vm::value::Closure) }),
+        // SAFETY: as above, for a map
+        K::Map(..) => Value::Map(unsafe { Rc::from_raw(bits as *const RefCell<spg_vm::value::SpgMap>) }),
+        // SAFETY: as above, for an array
+        _ => Value::Array(unsafe { Rc::from_raw(bits as *const RefCell<Vec<Value>>) }),
+    }
+}
 
 fn scalar_kind(v: &Value) -> Option<K> {
     match v {
@@ -3736,14 +4503,6 @@ fn region_chunk(plain: &Chunk, head: usize, exit: usize) -> Result<Chunk, usize>
 }
 
 /// the refusal for a string or array local that the loop `head..exit` assigns
-fn assigned_refusal(plain: &Chunk, head: usize, exit: usize, s: usize) -> Refusal {
-    let pc = plain.code[head..exit]
-        .iter()
-        .position(|op| matches!(op, OpCode::SetLocal(x) if *x == s))
-        .map_or(exit - 1, |p| head + p);
-    at(pc, &plain.code[pc], Reason::HeapAssigned)
-}
-
 impl NativeTable {
     /// the typed variant of a loop when it's usable at this entry: every array it copies is unshared,
     /// and the copy pays for itself. a copy costs the array's length, the loop's work is its last
@@ -3787,11 +4546,17 @@ impl NativeTable {
             OpCode::Jump(h) if h < exit - 1 => h,
             _ => return Err(at(exit - 1, &plain.code[exit - 1], Reason::NotALoop)),
         };
+        // a `return` inside the loop leaves the function, not just the loop, but a region only hands back its
+        // exit. the VM would then run on past the loop with the function's result lost (see `optional_forms`).
+        // such a loop stays in the VM
+        if let Some(pc) = (head..exit).find(|&pc| matches!(plain.code[pc], OpCode::Return)) {
+            return Err(at(pc, &plain.code[pc], Reason::Opcode));
+        }
         let mut touched: BTreeSet<usize> = BTreeSet::new();
         let mut assigned: BTreeSet<usize> = BTreeSet::new();
         for op in &plain.code[head..exit] {
             match op {
-                OpCode::GetLocal(s) | OpCode::GetUnionAs { slot: s, .. } => {
+                OpCode::GetLocal(s) | OpCode::GetUnionAs { slot: s, .. } | OpCode::LoadCell(s) | OpCode::StoreCell(s) => {
                     touched.insert(*s);
                 }
                 OpCode::SetLocal(s) => {
@@ -3814,18 +4579,21 @@ impl NativeTable {
                 // an array is shared with the VM: the region gets its own reference, and its
                 // changes are in place already. the array can't be replaced inside the loop.
                 Value::Array(a) => {
-                    if assigned.contains(&s) {
-                        return Err(assigned_refusal(plain, head, exit, s));
-                    }
                     let e = elem_of(&a.borrow()).ok_or_else(|| refusal(Reason::ArrayElem))?;
-                    if typed && matches!(e, ElemKind::Int | ElemKind::Float | ElemKind::Bool) {
+                    // a reassigned array has no typed copy to write back: the loop keeps the generic one
+                    if typed && !assigned.contains(&s) && matches!(e, ElemKind::Int | ElemKind::Float | ElemKind::Bool) {
                         typed_slots.push((s, e.clone()));
                         K::TArray(e)
                     } else {
                         K::Array(e)
                     }
                 }
-                v => match scalar_kind(v) {
+                // a map local: its key and value kinds come from its let (see `map_kinds`). an empty map has no entries to tell them
+                Value::Map(_) => match plain.map_kinds.get(s).copied().flatten() {
+                    Some((kc, vc)) => K::Map(kc, vc),
+                    None => continue,
+                },
+                v => match scalar_kind(v).or_else(|| heap_kind_of(v, &self.structs)) {
                     Some(k) => k,
                     None => continue,
                 },
@@ -3869,11 +4637,15 @@ impl NativeTable {
         for &s in &touched {
             let k = slots[s];
             if is_heap(k) {
-                // read-only heap locals (arrays) are shared with the VM already: nothing to write back
+                // a heap local the loop reads in place is shared with the VM already. one it assigns is handed back
+                // at exit (its new reference moves into the VM) and the VM's old value is replaced
                 if assigned.contains(&s) {
-                    return Err(assigned_refusal(plain, head, exit, s));
+                    stores.push((s, k));
                 }
-                 
+                continue;
+            }
+            // a cell is read and written in place: the VM's local keeps it, nothing comes back
+            if matches!(k, K::Cell(_)) {
                 continue;
             }
             if !matches!(k, K::Int | K::Float | K::Bool | K::Union(_)) {
@@ -4025,10 +4797,17 @@ impl NativeTable {
     /// generates the native code of a region from its chunk and the kinds of its slots. returns its address
     fn codegen(&self, rc: &Chunk, slots: &[K], loads_mask: &[bool], stores_mask: &[bool]) -> Result<usize, Refusal> {
         // the functions this region calls must be native before it links to them
-        let callees: Vec<usize> = rc.code.iter().filter_map(|op| match op {
+        let mut callees: Vec<usize> = rc.code.iter().filter_map(|op| match op {
             OpCode::Call { func_index, .. } => Some(*func_index),
             _ => None,
         }).collect();
+        // a value call names its function through the function value of a slot (see `step`): those are callees too
+        if rc.code.iter().any(|op| matches!(op, OpCode::CallValue { .. })) {
+            callees.extend(slots.iter().filter_map(|k| match k {
+                K::Func(i) => Some(*i),
+                _ => None,
+            }));
+        }
         self.ensure_native(&callees).map_err(|_| refusal(Reason::Internal))?;
         let mut sig = Signature::new(self.call_conv);
         for _ in 0..3 {
@@ -4047,7 +4826,8 @@ impl NativeTable {
         fctx.func.name = UserFuncName::user(0, id.as_u32());
         let mut refs: HashMap<usize, FuncRef> = HashMap::new();
         for (&callee, &cid) in &self.ids {
-            if calls(&rc, callee) {
+            // a value call reaches its callee through a function slot, so the slot's function counts too
+            if calls(&rc, callee) || slots.contains(&K::Func(callee)) {
                 refs.insert(callee, module.declare_func_in_func(cid, &mut fctx.func));
             }
         }
@@ -4123,6 +4903,7 @@ impl NativeTable {
         let regions = self.regions.borrow();
         let counts = self.counts.borrow();
         let refused = self.refused.borrow();
+        let stats = self.loop_stats.borrow();
         let mut keys: BTreeSet<(usize, usize)> = regions.keys().copied().collect();
         keys.extend(counts.keys().copied());
         for key in keys {
@@ -4141,6 +4922,9 @@ impl NativeTable {
             let state = match (regions.get(&key), refused.get(&key)) {
                 (Some(Some(_)), _) => "native".to_string(),
                 (_, Some(r)) => format!("not native{}: {}", line_of(plain, r.pc), self.explain(r)),
+                (Some(None), None) if stats.get(&key).is_some_and(|s| s.failed_at_run) => {
+                    "not native at run: the native code failed, the VM runs it from now on".to_string()
+                }
                 (Some(None), None) => "not native".to_string(),
                 (None, None) => {
                     let n = counts.get(&key).copied().unwrap_or(0);
@@ -4148,6 +4932,11 @@ impl NativeTable {
                 }
             };
             lines.push(format!("    loop in {}{}: {state}", self.chunk_name(chunk), line_of(plain, Some(head))));
+            let st = stats.get(&key).cloned().unwrap_or_default();
+            lines.push(format!(
+                "      vm_entries={}, skipped={}, compiled={}, rejected={}, native_runs={}, native_failed={}, typed_iterations={}, generic_iterations={}",
+                st.vm_entries, st.skipped, st.compiled, st.rejected, st.native_runs, st.native_failed, st.typed_iters, st.generic_iters
+            ));
         }
         lines
     }
@@ -4180,7 +4969,6 @@ pub fn explain_refusal(program: &Program, r: &Refusal) -> String {
         Reason::Callee(f) => format!("calls `{}`, which is not native", chunk_name_of(program, *f)),
         Reason::ReturnKind => "returns a value of the wrong kind".to_string(),
         Reason::ArrayElem => "uses an array whose elements native code can't hold (empty arrays, arrays of arrays or structs)".to_string(),
-        Reason::HeapAssigned => "assigns a string or array local inside the loop".to_string(),
         Reason::StructField => "uses a struct with a field native code can't hold (an array or a struct)".to_string(),
         Reason::ArrayFieldWrite => "writes into an array (an array field or an element of a struct array): the undo log would keep each old value alive, slower than the VM".to_string(),
         Reason::JumpOutOfLoop => "jumps out of the loop by another route than its exit".to_string(),

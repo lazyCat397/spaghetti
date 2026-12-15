@@ -13,9 +13,9 @@
 mod chars;
 #[cfg(feature = "crypto")]
 mod crypto;
-pub mod dynamic;
 #[cfg(feature = "csv")]
 mod csvtext;
+pub mod dynamic;
 mod file;
 #[cfg(feature = "http")]
 mod http;

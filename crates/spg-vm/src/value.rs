@@ -131,6 +131,31 @@ impl SpgMap {
     pub fn entries(&self) -> &[(Value, Value)] {
         &self.entries
     }
+
+    /// the position of `key`, if it is there. native code reads and undoes entries by position (see the JIT)
+    pub fn position(&self, key: &Value) -> Option<usize> {
+        MapKey::from_value(key).and_then(|k| self.index.get(&k).copied())
+    }
+
+    /// the value at position `pos`
+    pub fn value_at(&self, pos: usize) -> Value {
+        self.entries[pos].1.clone()
+    }
+
+    /// overwrites the value at position `pos`, keeping its place in the order
+    pub fn set_at(&mut self, pos: usize, value: Value) {
+        self.entries[pos].1 = value;
+    }
+
+    /// removes the last inserted entry and returns its key. the undo of an insert: an insert is always the last
+    /// entry when it is undone (undo runs newest first), so this takes back exactly that insert
+    pub fn pop_last(&mut self) -> Option<Value> {
+        let (key, _) = self.entries.pop()?;
+        if let Some(k) = MapKey::from_value(&key) {
+            self.index.remove(&k);
+        }
+        Some(key)
+    }
 }
 
 /// maps share by handle, like arrays: `let b = a` and passing to a function

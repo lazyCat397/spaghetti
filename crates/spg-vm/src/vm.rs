@@ -66,7 +66,8 @@ pub struct Vm<'p> {
     /// every root-scope variable of the whole program. indexed by the
     /// slot the compiler gave it. one array for the whole run, shared
     /// by every frame. see OpCode::GetGlobal. don't ask why it's global.
-    globals: Vec<Value>,
+    /// fixed size (never grows): native code holds a pointer into it for the length of one native call
+    globals: Box<[Value]>,
     /// the call chain of the error being thrown up, innermost frame first.
     /// filled while the error unwinds. cleared when a try catches it. good riddance.
     trace: Vec<TraceFrame>,
@@ -134,7 +135,8 @@ pub trait NativeCalls {
         let _ = func_index;
         false
     }
-    fn call(&self, func_index: usize, args: &[i64]) -> Option<i64>;
+    /// `globals` is the VM's global slots: native code reads and writes them in place during the call
+    fn call(&self, func_index: usize, args: &[i64], globals: &mut [Value]) -> Option<i64>;
     /// the bits of a union the last successful `call` returned: its tag came back as the call's value
     fn ret_bits(&self) -> i64 {
         0
@@ -142,7 +144,7 @@ pub trait NativeCalls {
     /// runs the loop that the instruction at `entry` (plain code) belongs to, up to `exit` (plain code),
     /// natively. `chunk` is the chunk's index (`functions.len()` for main). true when the loop ran
     /// to its exit and wrote its locals back; false leaves everything as it was.
-    fn try_loop(&self, chunk: usize, entry: usize, exit: usize, locals: &mut [Value]) -> LoopOutcome {
+    fn try_loop(&self, chunk: usize, entry: usize, exit: usize, locals: &mut [Value], _globals: &mut [Value]) -> LoopOutcome {
         let _ = (chunk, entry, exit, locals);
         LoopOutcome::Never
     }
@@ -183,7 +185,7 @@ impl<'p> Vm<'p> {
             program,
             lib_args: Vec::with_capacity(4),
             pool: Vec::with_capacity(64),
-            globals: vec![Value::Void; program.num_globals],
+            globals: vec![Value::Void; program.num_globals].into_boxed_slice(),
             trace: Vec::new(),
             trace_omitted: 0,
             depth: 0,
@@ -225,7 +227,7 @@ impl<'p> Vm<'p> {
 
     /// tries native for a call whose args are on the stack.
     /// on success, the args get replaced by the result and we return `true`.
-    fn try_native(&self, frame: &mut CallFrame<'p, '_>, func_index: usize, argc: usize) -> bool {
+    fn try_native(&mut self, frame: &mut CallFrame<'p, '_>, func_index: usize, argc: usize) -> bool {
         let Some(native) = self.native.as_ref() else { return false };
         if !native.has(func_index) || argc > 4 {
             return false;
@@ -283,7 +285,7 @@ impl<'p> Vm<'p> {
             };
             w += 1;
         }
-        match native.call(func_index, &buf[..crate::chunk::params_words(params)]) {
+        match native.call(func_index, &buf[..crate::chunk::params_words(params)], &mut self.globals) {
             Some(r) => {
                 frame.value_stack.truncate(at);
                 frame.push(match ret {
@@ -292,6 +294,8 @@ impl<'p> Vm<'p> {
                     NativeKind::Float => Value::Float(f64::from_bits(r as u64)),
                     // arrays never come back from native (native_sig rejects them). thank god.
                     NativeKind::Array(_) | NativeKind::TArray(_) | NativeKind::LentTArray(_) => return false,
+                    // no signature has a function type, so this never comes back; refuse rather than guess
+                    NativeKind::Func(_) | NativeKind::Cell(_) | NativeKind::Map(..) => return false,
                     // native returns an owned ref made by Rc::into_raw (a struct it built, or one it was handed)
                     NativeKind::Struct(_) if r != 0 => {
                         // SAFETY: same contract as the string below: one owned ref, which the value takes over
@@ -562,7 +566,7 @@ impl<'p> Vm<'p> {
             let top = self.loop_tops.get(frame.chunk_id).and_then(|t| t.get(frame.ip)).copied().flatten();
             if let Some((entry, exit_plain, exit_opt)) = top {
                 let outcome = match self.native.as_deref() {
-                    Some(native) => native.try_loop(frame.chunk_id, entry, exit_plain, &mut frame.locals),
+                    Some(native) => native.try_loop(frame.chunk_id, entry, exit_plain, &mut frame.locals, &mut self.globals),
                     None => LoopOutcome::Never,
                 };
                 match outcome {

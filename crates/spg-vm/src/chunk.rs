@@ -506,6 +506,11 @@ pub struct Chunk {
     /// param and return kinds, when all of them are `int`, `float` or `bool`
     /// (set by the compiler). only these can run as native (spg-jit). the rest suffer in the VM.
     pub native_sig: Option<(Vec<NativeKind>, NativeKind)>,
+    /// the native kind of each program global, by slot (None when native code can't hold it). the same list in
+    /// every chunk of the program. see `GetGlobal` in the JIT
+    pub global_kinds: Vec<Option<NativeKind>>,
+    /// the key and value codes of a map local, by slot (None for the rest). see `NativeKind::Map`
+    pub map_kinds: Vec<Option<(u8, u8)>>,
     /// the slots a named function's body declares with a union type (`let y: int or float = ...`). native code
     /// holds them as unions from the start, so they can take any member later. empty for `main` and lambdas
     pub union_locals: Vec<usize>,
@@ -529,6 +534,8 @@ impl Chunk {
             union_locals: Vec::new(),
             arity: 0,
             native_sig: None,
+            global_kinds: Vec::new(),
+            map_kinds: Vec::new(),
             slot_types: Vec::new(),
             is_task: false,
             origin: Vec::new(),
@@ -610,6 +617,17 @@ pub enum NativeKind {
     /// an enum of the type `Program.enum_defs[index]`. native holds only the variant
     /// index (`Value::Enum(index, variant)`), a plain i64 with no refcount.
     Enum(usize),
+    /// a function value with no captures (`Value::Func` whose closure holds no values): the index of the
+    /// function. native code holds one reference to the closure, like a string. never a param or a return
+    /// (no signature has a function type), only a local of a loop region
+    Func(usize),
+    /// a map with plain keys and values, held by a local. the numbers are the key and value codes (see the JIT):
+    /// key int 0, bool 2, string 3; value int 0, float 1, bool 2, string 3
+    Map(u8, u8),
+    /// a cell: a captured local, shared by the closures that capture it and by the scope that declares it.
+    /// native code holds a borrowed pointer to the cell (the closure keeps it alive during the call). the
+    /// number says the kind of its content: 0 int, 1 float, 2 bool, 3 string
+    Cell(u8),
     /// a union of int, float and bool (`int or float`, ...). `mask` has a MEMBER_* bit for each member.
     /// in a native call it takes two words: the tag (the value's `type_code()`: 0 int, 1 float, 2 bool),
     /// then the bits. the tag is validated before the call (see `Vm::try_native`)

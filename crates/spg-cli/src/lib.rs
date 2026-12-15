@@ -367,7 +367,7 @@ fn window_program(sources: &[(std::path::PathBuf, String)]) -> bool {
     })
 }
 
-/// the native libraries a program attaches or installs (`attach #csv`, `install #ps`)
+/// the native libraries a program attaches or installs (`attach #cmp`, `attach #ps`)
 fn native_libs_used(sources: &[(std::path::PathBuf, String)]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for (_, src) in sources {
