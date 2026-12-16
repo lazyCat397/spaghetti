@@ -950,6 +950,15 @@ if [ "$got" = "$want" ] && spgrun fmt --check "$fdir/x.spg" >/dev/null 2>&1; the
     fail=$((fail+1)); tick; say "FAIL fmt/x.spg"; echo "  got: $got"; fi
 rm -rf "$fdir"
 
+# spg fmt --full: --case, --expand and the `;` of each statement, and a formatted file passes --check
+fdir=$(mktemp -d)
+printf 'while (true) { print(1) }\nlet a = 1 // one\nlet b = [1, 2]\n' > "$fdir/x.spg"
+spgrun fmt "$fdir/x.spg" --full >/dev/null 2>&1
+got=$(cat "$fdir/x.spg"); want=$(printf 'while (true) {\n    print(1);\n}\nlet a = 1;  // one\nlet b = [1, 2];')
+if [ "$got" = "$want" ] && spgrun fmt --check "$fdir/x.spg" >/dev/null 2>&1 && spgrun fmt "$fdir/x.spg" --full >/dev/null 2>&1 && [ "$(cat "$fdir/x.spg")" = "$want" ]; then pass=$((pass+1)); tick; else
+    fail=$((fail+1)); tick; say "FAIL fmt --full"; echo "  got: $got"; fi
+rm -rf "$fdir"
+
 # spg fmt keeps `::` glued (int::max), never `int:: max`
 fdir=$(mktemp -d)
 printf 'let a = int :: max\nprint(float::min,int::min)\n' > "$fdir/x.spg"

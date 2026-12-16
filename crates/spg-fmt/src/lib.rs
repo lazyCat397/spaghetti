@@ -621,11 +621,13 @@ pub fn check(src: &str) -> Result<String, FmtError> {
 mod encode;
 pub use encode::encode_sources;
 
-// the opt-in transforms of `spg fmt --case` and `spg fmt --expand`
+// the opt-in transforms of `spg fmt --case`, `spg fmt --expand` and the `;` of `spg fmt --full`
 mod case;
 mod expand;
+mod semi;
 pub use case::rename_case;
 pub use expand::expand_blocks;
+pub use semi::add_semicolons;
 
 /// the layout `spg fmt` writes. canonical is the default; compact drops the
 /// indentation, the blank lines and every space that isn't needed
@@ -677,13 +679,17 @@ enum Open {
     Bracket,
     Block,
     Decl,
+    /// the body of a `struct`, `enum` or `namespace` declaration: a Decl that closes like a block
+    Body,
+    /// the body of a `do`: read like a Decl by the compact layout, but it closes like a block
+    Do,
 }
 
 /// the line break after an atom becomes `;` when the parser reads it as the end of
 /// a statement. it does not, after an operator or `,`, inside `(`, `[` or a `Decl`
 /// body, before a `)`, `]` or `}`, before a `{`, or before `else`, `elif` and `catch`
 fn compact_semi(last_cont: bool, next: Option<&Atom>, stack: &[Open]) -> bool {
-    if last_cont || matches!(stack.last(), Some(Open::Paren { .. }) | Some(Open::Bracket) | Some(Open::Decl)) {
+    if last_cont || matches!(stack.last(), Some(Open::Paren { .. }) | Some(Open::Bracket) | Some(Open::Decl) | Some(Open::Body) | Some(Open::Do)) {
         return false;
     }
     match next {
@@ -715,7 +721,28 @@ pub fn format_compact(src: &str, keep_comments: bool) -> String {
 
 /// the compact layout of already scanned pieces (`--enc` renames names in them first)
 fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
+    compact_walk(&pieces, keep_comments, &mut Vec::new(), false)
+}
+
+/// the piece indices after which the compact layout writes a `;`, for `spg fmt --full`.
+/// the same walk as the compact layout, so the `;` go exactly where they are proven safe
+pub(crate) fn semicolon_sites(pieces: &[Piece]) -> Vec<usize> {
+    let mut sites = Vec::new();
+    compact_walk(pieces, false, &mut sites, true);
+    sites
+}
+
+/// the walk behind the compact layout. every `;` it writes is also recorded in `sites` as the
+/// index of the atom before it. `extra` (only `--full`, whose output is thrown away) also
+/// records the statement ends the compact layout leaves bare: the last statement of a block
+/// (before its `}`) and the last statement of the file
+fn compact_walk(pieces: &[Piece], keep_comments: bool, sites: &mut Vec<usize>, extra: bool) -> String {
     let mut out = String::new();
+    // the piece index of `last`
+    let mut last_idx: usize = 0;
+    // the atom before `last` (`namespace` in `namespace som {`), and whether `last` is a `}` that closed a block
+    let mut last2 = String::new();
+    let mut last_block_end = false;
     // the last atom written, and whether it expects more (an operator, a `,`, `fn`...)
     let mut last: Option<Atom> = None;
     let mut last_cont = false;
@@ -744,8 +771,9 @@ fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
                     last = None;
                 } else if last.is_some() {
                     if newline {
-                        if compact_semi(last_cont, next_atom(&pieces, idx), &stack) {
+                        if compact_semi(last_cont, next_atom(pieces, idx), &stack) {
                             out.push(';');
+                            sites.push(last_idx);
                         }
                     } else if !out.ends_with(';') {
                         out.push(' ');
@@ -783,9 +811,20 @@ fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
                     last = None;
                     newline = false;
                 }
+                if extra && newline && a.text == "}" && matches!(stack.last(), Some(Open::Block) | Some(Open::Do)) && !last_cont {
+                    if let Some(prev) = &last {
+                        if prev.text != "{" && prev.text != ";" && !last_block_end {
+                            sites.push(last_idx);
+                        }
+                    }
+                }
                 if let Some(prev) = &last {
-                    if newline && compact_semi(last_cont, Some(a), &stack) {
+                    if newline && prev.text != ";" && compact_semi(last_cont, Some(a), &stack) {
                         out.push(';');
+                        // --full: no `;` after the `}` of a block or a declaration body
+                        if !(extra && prev.text == "}" && last_block_end) {
+                            sites.push(last_idx);
+                        }
                     } else if compact_space(prev, a) {
                         out.push(' ');
                     }
@@ -800,6 +839,7 @@ fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
                 } else if closing {
                     generic = generic.saturating_sub(closes_generic(&a.text));
                 }
+                let mut this_block_end = false;
                 if a.class == Class::Punct {
                     match a.text.as_str() {
                         "(" => {
@@ -808,10 +848,24 @@ fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
                         }
                         "[" => stack.push(Open::Bracket),
                         "{" => {
+                            // `let { x, y } = p`: a pattern is not a block (no `;` inside it)
                             let decl = pending_decl
                                 || (was_closed_when && last.as_ref().is_some_and(|p| p.text == ")"))
-                                || last.as_ref().is_some_and(|p| p.class == Class::Ident);
-                            stack.push(if decl { Open::Decl } else { Open::Block });
+                                || last.as_ref().is_some_and(|p| p.class == Class::Ident || p.text == "let");
+                            // `struct`, `enum` and `namespace` bodies are declarations, not values
+                            let body = pending_decl
+                                || (last.as_ref().is_some_and(|p| p.class == Class::Ident)
+                                    && matches!(last2.as_str(), "namespace"));
+                            let do_body = last.as_ref().is_some_and(|p| p.text == "do");
+                            stack.push(if body {
+                                Open::Body
+                            } else if do_body {
+                                Open::Do
+                            } else if decl {
+                                Open::Decl
+                            } else {
+                                Open::Block
+                            });
                             pending_decl = false;
                         }
                         ")" => {
@@ -819,8 +873,11 @@ fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
                                 closed_when = when;
                             }
                         }
-                        "]" | "}" => {
+                        "]" => {
                             stack.pop();
+                        }
+                        "}" => {
+                            this_block_end = matches!(stack.pop(), Some(Open::Block) | Some(Open::Body) | Some(Open::Do));
                         }
                         _ => {}
                     }
@@ -842,9 +899,20 @@ fn format_compact_pieces(pieces: Vec<Piece>, keep_comments: bool) -> String {
                 };
                 fn_name_prev = a.class == Class::Ident && last.as_ref().is_some_and(|p| p.text == "fn");
                 out.push_str(&a.text);
+                last2 = last.as_ref().map(|p| p.text.clone()).unwrap_or_default();
                 last = Some(a.clone());
+                last_idx = idx;
+                last_block_end = this_block_end;
                 last_cont = cont;
                 newline = false;
+            }
+        }
+    }
+    // the file ends on a statement: its `;` goes last, unless it ends on a block's `}`
+    if extra && stack.is_empty() && !last_cont {
+        if let Some(prev) = &last {
+            if prev.text != "}" && prev.text != ";" {
+                sites.push(last_idx);
             }
         }
     }

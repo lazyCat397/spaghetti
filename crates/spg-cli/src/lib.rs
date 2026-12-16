@@ -34,9 +34,12 @@ USAGE:
                                     comments (the standard library stays readable)
                                     
     spg fmt <file|folder>... [--check | --stdout] [--min | --min-nc]
-                            [--case] [--expand]
+                            [--case] [--expand] [--full]
                                     format .spg files (rewrites them; --check lists the
                                     ones that would change; --stdout prints the result)
+                                    --case: names follow the convention (camelCase, UPPER_SNAKE_CASE, PascalCase, lowercase namespaces)
+                                    --expand: blocks written on one line open up
+                                    --full: --case, --expand, and a ';' at the end of each statement
                                     --min: compact layout, comments kept (no indentation,
                                     no blank lines, no unneeded spaces, statements joined by ';')
                                     --min-nc: the same, comments removed too
@@ -860,9 +863,11 @@ fn fmt_cmd(args: &[String]) -> i32 {
     let mut check = false;
     let mut to_stdout = false;
     let mut layout = spg_fmt::Layout::Canonical;
-    // opt-in transforms, applied in this order: --case renames, then --expand opens the blocks
+    // opt-in transforms, applied in this order: --case renames, --expand opens the blocks,
+    // then the `;` of --full
     let mut case = false;
     let mut expand = false;
+    let mut semi = false;
     let mut paths: Vec<&str> = Vec::new();
     for a in args {
         match a.as_str() {
@@ -870,6 +875,11 @@ fn fmt_cmd(args: &[String]) -> i32 {
             "--stdout" => to_stdout = true,
             "--case" => case = true,
             "--expand" => expand = true,
+            "--full" => {
+                case = true;
+                expand = true;
+                semi = true;
+            }
             "--min" | "--min-nc" => {
                 if layout != spg_fmt::Layout::Canonical {
                     return usage_error("'--min' and '--min-nc' cannot be used together");
@@ -883,8 +893,8 @@ fn fmt_cmd(args: &[String]) -> i32 {
     if check && to_stdout {
         return usage_error("'--check' and '--stdout' cannot be used together");
     }
-    if (case || expand) && layout != spg_fmt::Layout::Canonical {
-        return usage_error("'--case' and '--expand' work on the canonical layout only");
+    if (case || expand || semi) && layout != spg_fmt::Layout::Canonical {
+        return usage_error("'--case', '--expand' and '--full' work on the canonical layout only");
     }
     if paths.is_empty() {
         return usage_error("missing file or folder to format");
@@ -912,8 +922,8 @@ fn fmt_cmd(args: &[String]) -> i32 {
                 continue;
             }
         };
-        let result = if case || expand {
-            apply_transforms(&src, case, expand).map(|(out, notes)| {
+        let result = if case || expand || semi {
+            apply_transforms(&src, case, expand, semi).map(|(out, notes)| {
                 for note in notes {
                     eprintln!("note: {}: {}", file.display(), note);
                 }
@@ -959,8 +969,9 @@ fn fmt_cmd(args: &[String]) -> i32 {
     }
 }
 
-/// `--case` then `--expand`, each one checked by its own proof. returns the text and the notes
-fn apply_transforms(src: &str, case: bool, expand: bool) -> Result<(String, Vec<String>), spg_fmt::FmtError> {
+/// `--case`, then `--expand`, then the `;` of `--full`, each one checked by its own proof.
+/// returns the text and the notes
+fn apply_transforms(src: &str, case: bool, expand: bool, semi: bool) -> Result<(String, Vec<String>), spg_fmt::FmtError> {
     let mut text = src.to_string();
     let mut notes = Vec::new();
     if case {
@@ -970,6 +981,9 @@ fn apply_transforms(src: &str, case: bool, expand: bool) -> Result<(String, Vec<
     }
     if expand {
         text = spg_fmt::expand_blocks(&text)?;
+    }
+    if semi {
+        text = spg_fmt::add_semicolons(&text)?;
     }
     Ok((text, notes))
 }

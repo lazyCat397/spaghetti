@@ -35,7 +35,8 @@ fn open_frame(prev: Option<&Atom>, prev2: Option<&Atom>) -> Frame {
             _ => Frame::Other,
         },
         Class::Keyword => match p.text.as_str() {
-            "return" | "throw" | "attach" => Frame::Other,
+            // `let { x, y } = p` is a pattern, not a block: it stays on its line
+            "return" | "throw" | "attach" | "let" => Frame::Other,
             _ => Frame::Block,
         },
         Class::Number | Class::Str => Frame::Block,
