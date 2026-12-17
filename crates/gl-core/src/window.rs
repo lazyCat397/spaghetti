@@ -1,6 +1,7 @@
 //! A window with an OpenGL 3.3 core context (winit for the window, glutin for the context).
 //! Frames are driven by the caller: `next_frame` presents what was drawn since the last call.
 
+use std::collections::HashSet;
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
@@ -13,7 +14,8 @@ use glutin_winit::{DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, WindowEvent};
+use winit::keyboard::{Key, NamedKey};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::window::{Window, WindowAttributes, WindowId};
@@ -32,6 +34,8 @@ struct App {
     live: Option<Live>,
     error: Option<String>,
     closed: bool,
+    // names of the keys held down now (see key_name)
+    keys: HashSet<String>,
 }
 
 impl App {
@@ -75,6 +79,24 @@ impl App {
     }
 }
 
+/// the name a program uses for a key: letters in lowercase, and words for the special keys
+fn key_name(key: &Key) -> Option<String> {
+    let name = match key {
+        Key::Character(c) => return Some(c.to_lowercase()),
+        Key::Named(NamedKey::ArrowLeft) => "left",
+        Key::Named(NamedKey::ArrowRight) => "right",
+        Key::Named(NamedKey::ArrowUp) => "up",
+        Key::Named(NamedKey::ArrowDown) => "down",
+        Key::Named(NamedKey::Space) => "space",
+        Key::Named(NamedKey::Escape) => "escape",
+        Key::Named(NamedKey::Enter) => "enter",
+        Key::Named(NamedKey::Tab) => "tab",
+        Key::Named(NamedKey::Shift) => "shift",
+        _ => return None,
+    };
+    Some(name.to_string())
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.live.is_some() || self.error.is_some() {
@@ -89,6 +111,20 @@ impl ApplicationHandler for App {
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => self.closed = true,
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let Some(name) = key_name(&event.logical_key) {
+                    match event.state {
+                        ElementState::Pressed => {
+                            self.keys.insert(name);
+                        }
+                        ElementState::Released => {
+                            self.keys.remove(&name);
+                        }
+                    }
+                }
+            }
+            // a key released while the window is in the background would stay held forever
+            WindowEvent::Focused(false) => self.keys.clear(),
             WindowEvent::Resized(size) => {
                 if let Some(live) = &self.live {
                     if let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) {
@@ -125,7 +161,7 @@ impl GlWindow {
         let mut event_loop = builder
             .build()
             .map_err(|e| format!("could not start the event loop: {e}"))?;
-        let mut app = App { title: title.to_string(), width, height, live: None, error: None, closed: false };
+        let mut app = App { title: title.to_string(), width, height, live: None, error: None, closed: false, keys: HashSet::new() };
         // the window is created in `resumed`, which the event loop calls on its first turns
         for _ in 0..200 {
             event_loop.pump_app_events(Some(Duration::from_millis(10)), &mut app);
@@ -145,6 +181,12 @@ impl GlWindow {
     /// the OpenGL objects of the window, for the GPU calls. None once it is closed
     pub(crate) fn gl(&self) -> Option<&glow::Context> {
         self.app.live.as_ref().map(|l| &l.gl)
+    }
+
+    /// true while the key is held down. names: letters, left, right, up, down, space, escape,
+    /// enter, tab, shift
+    pub fn key_down(&self, name: &str) -> bool {
+        self.app.keys.contains(name)
     }
 
     pub fn is_open(&self) -> bool {

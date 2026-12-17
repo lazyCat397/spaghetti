@@ -35,6 +35,7 @@ pub static MODULE: NativeModule = NativeModule {
                 ("mesh", "mesh"),
                 ("program", "program"),
                 ("draw", "draw"),
+                ("keyDown", "keyDown"),
             ],
         },
         NativeObject { name: "Mesh", fields: &[], methods: &[("kill", "killMesh"), ("update", "updateMesh")] },
@@ -46,6 +47,7 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "nextFrame", sig: "(w: Window) -> float", doc: "presents the frame drawn since the last call; gives the seconds since then", call: next_frame },
         NativeFn { name: "clear", sig: "(w: Window, r: float, g: float, b: float, a: float) -> void", doc: "clears the frame with a color (0.0 to 1.0, alpha included)", call: clear },
         NativeFn { name: "pixel", sig: "(w: Window, x: int, y: int) -> int", doc: "the color of a pixel as 0xRRGGBBAA (for tests)", call: pixel },
+        NativeFn { name: "keyDown", sig: "(w: Window, key: string) -> bool", doc: "true while the key is held: letters (lowercase), left, right, up, down, space, escape, enter, tab, shift", call: key_down },
         NativeFn { name: "kill", sig: "(w: Window) -> void", doc: "closes the window and frees its meshes and shaders", call: kill },
         NativeFn { name: "mesh", sig: "(w: Window, data: MeshData) -> Mesh", doc: "uploads a mesh: 6 floats per vertex (position, color), 3 indices per triangle", call: mesh },
         NativeFn { name: "program", sig: "(w: Window, vertSrc: string, fragSrc: string) -> Shader", doc: "compiles and links a shader. attributes: position, color (vec3)", call: program },
@@ -405,4 +407,18 @@ fn update_mesh(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
         })
     })?;
     Ok(LibValue::Void)
+}
+
+// ---- keyboard (the app layer) ---------------------------------------------------------------
+
+fn key_down(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.keyDown";
+    let name = match &args[1] {
+        LibValue::Str(s) => s.clone(),
+        _ => return Err(LibError::new(F, "expected the key name as text")),
+    };
+    match with_window(&args, F, |w| w.key_down(&name)) {
+        Ok(held) => Ok(LibValue::Bool(held)),
+        Err(_) => Ok(LibValue::Bool(false)),
+    }
 }
