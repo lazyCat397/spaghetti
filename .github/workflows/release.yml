@@ -10,6 +10,7 @@ permissions:
 jobs:
   # gate: nothing is built or published unless the Rust tests and the multi-file suite pass
   # on Windows the suite runs too (Git Bash), so the native code is tested where users run it
+  # gl-core is excluded here: its GPU tests open a real window and need a display (see job gl-core)
   test:
     strategy:
       matrix:
@@ -27,8 +28,9 @@ jobs:
           TAG="${GITHUB_REF_NAME#v}"
           grep -qE "^version = \"$TAG\"$" Cargo.toml || { echo "Cargo.toml version is not $TAG"; exit 1; }
 
+      # --no-fail-fast: one failing test binary must not hide the results of the others
       - name: Rust tests
-        run: cargo test --workspace
+        run: cargo test --workspace --exclude gl-core --no-fail-fast
 
       # the suite runs the RELEASE binary at target/release/spg, which cargo test does not build
       # spg-lean is built on its own: in one workspace build its features would unify with spg-cli's
@@ -59,6 +61,22 @@ jobs:
           chmod +x "$WRAP"
           # only the files where the JIT compiles code need this second run (tests/jit-list.txt)
           NOJIT_ONLY=1 SPG="$WRAP" bash tests/run.sh
+
+  # GPU tests of gl-core: they open a real window, so they run under a virtual display (Xvfb)
+  # a separate job, so a failure shows up as its own red check; not in `build.needs`, because
+  # attach #gl is outside the product build. To block releases on it, add `gl-core` to `build.needs`
+  gl-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Xvfb and Mesa (software OpenGL)
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
+
+      - name: gl-core tests (virtual display)
+        run: xvfb-run -a cargo test -p gl-core --no-fail-fast
 
   # the .vsix is generated here, not committed to the repository
   vsix:
@@ -165,7 +183,6 @@ jobs:
         with:
           path: assets
           merge-multiple: true
-
 
       - name: Publish release to the public repository
         env:
