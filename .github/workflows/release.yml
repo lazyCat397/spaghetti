@@ -67,13 +67,17 @@ jobs:
   # attach #gl is outside the product build. To block releases on it, add `gl-core` to `build.needs`
   gl-core:
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # a hung window test must not keep the run going for the default 6 hours
     steps:
       - uses: actions/checkout@v4
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install Xvfb and Mesa (software OpenGL)
-        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
+      # winit loads the xkbcommon libraries at runtime (dlopen): without them every window test panics
+      - name: Install Xvfb, Mesa (software OpenGL) and xkbcommon (winit)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxkbcommon0 libxkbcommon-x11-0 libxkbcommon-x11-dev libx11-xcb1
 
       - name: gl-core tests (virtual display)
         run: xvfb-run -a cargo test -p gl-core --no-fail-fast
