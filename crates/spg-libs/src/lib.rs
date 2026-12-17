@@ -24,6 +24,12 @@ pub use json::{quote as json_quote, stringify as json_stringify};
 mod json5lib;
 mod cmd;
 mod ps;
+#[cfg(feature = "gl")]
+mod gl;
+#[cfg(feature = "gl")]
+mod mat4lib;
+#[cfg(feature = "interop-test")]
+mod interop_test;
 #[cfg(feature = "regex")]
 mod regexp;
 mod socket;
@@ -199,6 +205,12 @@ pub fn modules() -> &'static [&'static NativeModule] {
         list.push(&sqlite::MODULE);
         #[cfg(feature = "ui")]
         list.push(&ui::MODULE);
+        #[cfg(feature = "interop-test")]
+        list.push(&interop_test::MODULE);
+        #[cfg(feature = "gl")]
+        list.push(&gl::MODULE);
+        #[cfg(feature = "gl")]
+        list.push(&mat4lib::MODULE);
         list
     })
     .as_slice()

@@ -1,0 +1,14 @@
+[package]
+name = "gl-core"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+# the OpenGL core of `attach #gl`: a window with a GL 3.3 context, and a handle registry.
+# knows nothing about Spaghetti: it only uses plain Rust values, like ui-core.
+[dependencies]
+winit = "0.30"
+glutin = "0.32"
+glutin-winit = "0.5"
+raw-window-handle = "0.6"
+glow = "0.16"

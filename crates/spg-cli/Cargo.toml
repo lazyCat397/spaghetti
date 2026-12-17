@@ -38,3 +38,7 @@ lsp = ["dep:spg-lsp"]
 libs-all = ["spg-libs/all"]
 # only the window library (`attach #ui`): what `spgw-lean` gets
 libs-ui = ["spg-libs/ui"]
+# test build only: adds attach #interop (Passo B)
+interop-test = ["spg-libs/interop-test"]
+# OpenGL window and mat4 (attach #gl), M0
+gl = ["spg-libs/gl"]

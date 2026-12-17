@@ -23,3 +23,6 @@ Thumbs.db
 .DS_Store
 *.log
 probes-jit
+
+# More tests and not cool garbage
+gl-tests

@@ -11,7 +11,7 @@ edition.workspace = true
 # nothing on: only the core libraries (ps, file, json, time, chars, cmd, socket, testing, json5),
 # which is what `spg-lean` gets
 default = []
-all = ["http", "regex", "crypto", "csv", "toml", "sqlite", "ui"]
+all = ["http", "regex", "crypto", "csv", "toml", "sqlite", "ui", "gl"]
 http = ["dep:ureq"]
 regex = ["dep:regex"]
 csv = ["dep:csv"]
@@ -19,6 +19,10 @@ crypto = ["dep:sha1", "dep:sha2", "dep:md-5", "dep:hmac", "dep:base64", "dep:hex
 toml = ["dep:toml", "dep:indexmap"]
 sqlite = ["dep:rusqlite"]
 ui = ["dep:ui-core"]
+# test build only: the Passo B interop contracts (attach #interop)
+interop-test = []
+# OpenGL windows, meshes, shaders and mat4 (attach #gl, attach #mat4). in `all`: part of the product build
+gl = ["dep:gl-core"]
 
 [dependencies]
 # http: blocking client with rustls (TLS). pinned: 3.2.1 is the last release that builds on Rust 1.75
@@ -45,6 +49,8 @@ toml = { version = "0.8", default-features = false, features = ["parse"], option
 indexmap = { version = "=2.2.6", optional = true }
 # csv: the Rust reader and writer for `attach #csv` (kept in retired/ until 2026-12-14)
 csv = { version = "1.3", optional = true }
+# gl: the OpenGL core (gl-core: winit + glutin + glow). M0 of attach #gl
+gl-core = { path = "../gl-core", optional = true }
 # ui: the window core for `attach #ui`. the real backend is minifb, checked by hand on Windows
 ui-core = { path = "../ui-core", features = ["minifb"], optional = true }
 # sqlite: a database in one file, for `attach #sqlite`. "bundled" compiles SQLite itself, so only a C compiler is needed

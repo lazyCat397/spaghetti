@@ -335,7 +335,7 @@
           "name": "entity.name.namespace.spg"
         },
         {
-          "match": "(?<![.A-Za-z0-9_@])((?:ps|http|terminal|regex|crypto|csv|test|toml|sqlite|net|cmd|json5|ui))(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "match": "(?<![.A-Za-z0-9_@])((?:ps|http|terminal|regex|crypto|csv|test|toml|sqlite|net|cmd|json5|ui|gl|mat4))(\\.)([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
           "captures": {
             "1": {
               "name": "entity.name.namespace.spg"
@@ -363,8 +363,8 @@
           }
         },
         {
-          "comment": "the native objects of attach #ui: Window, Shape, Label and Image",
-          "match": "(?<![.A-Za-z0-9_])(Window|Shape|Label|Image)\\b(?!\\s*\\()",
+          "comment": "the native objects of attach #ui and attach #gl: Window, Shape, Label, Image, Mesh, Shader, and the value types Mat4 and MeshData",
+          "match": "(?<![.A-Za-z0-9_])(Window|Shape|Label|Image|Mesh|Shader|Mat4|MeshData)\\b(?!\\s*\\()",
           "name": "entity.name.type.spg"
         }
       ]
