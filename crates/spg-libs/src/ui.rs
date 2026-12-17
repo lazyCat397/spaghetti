@@ -702,7 +702,7 @@ fn get_label_font(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError
 
 /// the file a path names: an absolute path as it is, a relative one from the folder of the script
 /// that asks. a program run from elsewhere still finds its own files
-fn resolve_path(ctx: &CallCtx, path: &str) -> PathBuf {
+pub(crate) fn resolve_path(ctx: &CallCtx, path: &str) -> PathBuf {
     let path_buf = std::path::Path::new(path);
     if path_buf.is_absolute() {
         path_buf.to_path_buf()

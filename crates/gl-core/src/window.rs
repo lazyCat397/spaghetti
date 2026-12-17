@@ -14,7 +14,7 @@ use glutin_winit::{DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{Key, NamedKey};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::platform::pump_events::EventLoopExtPumpEvents;
@@ -36,6 +36,67 @@ struct App {
     closed: bool,
     // names of the keys held down now (see key_name)
     keys: HashSet<String>,
+    // the mouse buttons: held now, and pressed since the last frame
+    mouse: Buttons,
+    // keys pressed since the last frame (not auto-repeat)
+    keys_pressed: HashSet<String>,
+    // cursor position, movement and wheel
+    pointer: Pointer,
+}
+
+impl App {
+    /// called at the start of each frame: the "since the last frame" values start again
+    fn begin_frame(&mut self) {
+        self.mouse.begin_frame();
+        self.pointer.begin_frame();
+        self.keys_pressed.clear();
+    }
+}
+
+/// where the cursor is, how far it moved and how far the wheel turned, as the program sees them.
+/// positions are in physical pixels from the top-left corner of the window, like the framebuffer
+#[derive(Default)]
+pub struct Pointer {
+    pos: Option<(f64, f64)>,
+    delta: (f64, f64),
+    scroll: f64,
+}
+
+impl Pointer {
+    pub fn moved(&mut self, x: f64, y: f64) {
+        if let Some((px, py)) = self.pos {
+            self.delta.0 += x - px;
+            self.delta.1 += y - py;
+        }
+        self.pos = Some((x, y));
+    }
+
+    /// the cursor left the window: no position until it comes back, and no jump when it does
+    pub fn left(&mut self) {
+        self.pos = None;
+    }
+
+    /// lines turned on the wheel: positive is up (away from the user)
+    pub fn scroll_by(&mut self, lines: f64) {
+        self.scroll += lines;
+    }
+
+    pub fn begin_frame(&mut self) {
+        self.delta = (0.0, 0.0);
+        self.scroll = 0.0;
+    }
+
+    pub fn position(&self) -> Option<(f64, f64)> {
+        self.pos
+    }
+
+    pub fn delta(&self) -> (f64, f64) {
+        self.delta
+    }
+
+    pub fn scroll(&self) -> f64 {
+        self.scroll
+    }
 }
 
 impl App {
@@ -79,6 +140,56 @@ impl App {
     }
 }
 
+/// the mouse buttons as the program sees them: which ones are held now, and which were pressed
+/// since the last frame. a click that is pressed and released inside one frame still counts as
+/// pressed, but not as held
+#[derive(Default)]
+pub struct Buttons {
+    held: HashSet<String>,
+    pressed: HashSet<String>,
+}
+
+impl Buttons {
+    pub fn press(&mut self, name: &str) {
+        self.held.insert(name.to_string());
+        self.pressed.insert(name.to_string());
+    }
+
+    pub fn release(&mut self, name: &str) {
+        self.held.remove(name);
+    }
+
+    /// called at the start of each frame: "pressed" only lasts until the next frame
+    pub fn begin_frame(&mut self) {
+        self.pressed.clear();
+    }
+
+    /// forgets everything: used when the window loses focus, so a release that happens
+    /// outside it cannot leave a button held forever
+    pub fn clear(&mut self) {
+        self.held.clear();
+        self.pressed.clear();
+    }
+
+    pub fn held(&self, name: &str) -> bool {
+        self.held.contains(name)
+    }
+
+    pub fn just_pressed(&self, name: &str) -> bool {
+        self.pressed.contains(name)
+    }
+}
+
+/// the name a program uses for a mouse button
+fn button_name(button: MouseButton) -> Option<&'static str> {
+    match button {
+        MouseButton::Left => Some("left"),
+        MouseButton::Right => Some("right"),
+        MouseButton::Middle => Some("middle"),
+        _ => None,
+    }
+}
+
 /// the name a program uses for a key: letters in lowercase, and words for the special keys
 fn key_name(key: &Key) -> Option<String> {
     let name = match key {
@@ -115,6 +226,9 @@ impl ApplicationHandler for App {
                 if let Some(name) = key_name(&event.logical_key) {
                     match event.state {
                         ElementState::Pressed => {
+                            if !event.repeat {
+                                self.keys_pressed.insert(name.clone());
+                            }
                             self.keys.insert(name);
                         }
                         ElementState::Released => {
@@ -123,8 +237,31 @@ impl ApplicationHandler for App {
                     }
                 }
             }
+            WindowEvent::MouseInput { state, button, .. } => {
+                if let Some(name) = button_name(button) {
+                    match state {
+                        ElementState::Pressed => self.mouse.press(name),
+                        ElementState::Released => self.mouse.release(name),
+                    }
+                }
+            }
             // a key released while the window is in the background would stay held forever
-            WindowEvent::Focused(false) => self.keys.clear(),
+            WindowEvent::Focused(false) => {
+                self.keys.clear();
+                self.keys_pressed.clear();
+                self.mouse.clear();
+                self.pointer.left();
+            }
+            WindowEvent::CursorMoved { position, .. } => self.pointer.moved(position.x, position.y),
+            WindowEvent::CursorLeft { .. } => self.pointer.left(),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let lines = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y as f64,
+                    // touchpads report pixels: about 40 of them make a line
+                    MouseScrollDelta::PixelDelta(p) => p.y / 40.0,
+                };
+                self.pointer.scroll_by(lines);
+            }
             WindowEvent::Resized(size) => {
                 if let Some(live) = &self.live {
                     if let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) {
@@ -161,7 +298,7 @@ impl GlWindow {
         let mut event_loop = builder
             .build()
             .map_err(|e| format!("could not start the event loop: {e}"))?;
-        let mut app = App { title: title.to_string(), width, height, live: None, error: None, closed: false, keys: HashSet::new() };
+        let mut app = App { title: title.to_string(), width, height, live: None, error: None, closed: false, keys: HashSet::new(), mouse: Buttons::default(), keys_pressed: HashSet::new(), pointer: Pointer::default() };
         // the window is created in `resumed`, which the event loop calls on its first turns
         for _ in 0..200 {
             event_loop.pump_app_events(Some(Duration::from_millis(10)), &mut app);
@@ -189,6 +326,36 @@ impl GlWindow {
         self.app.keys.contains(name)
     }
 
+    /// true only in the frame where the key was pressed (since the last nextFrame)
+    pub fn key_pressed(&self, name: &str) -> bool {
+        self.app.keys_pressed.contains(name)
+    }
+
+    /// the cursor position in physical pixels, top-left origin; None when outside the window
+    pub fn mouse_position(&self) -> Option<(f64, f64)> {
+        self.app.pointer.position()
+    }
+
+    /// how far the cursor moved since the last nextFrame, in pixels
+    pub fn mouse_delta(&self) -> (f64, f64) {
+        self.app.pointer.delta()
+    }
+
+    /// wheel turned since the last nextFrame, in lines: positive is up
+    pub fn scroll(&self) -> f64 {
+        self.app.pointer.scroll()
+    }
+
+    /// true while the mouse button is held down: "left", "right" or "middle"
+    pub fn mouse_down(&self, name: &str) -> bool {
+        self.app.mouse.held(name)
+    }
+
+    /// true only during the frame in which the button was pressed (since the last nextFrame)
+    pub fn mouse_pressed(&self, name: &str) -> bool {
+        self.app.mouse.just_pressed(name)
+    }
+
     pub fn is_open(&self) -> bool {
         self.app.live.is_some() && !self.app.closed
     }
@@ -196,6 +363,8 @@ impl GlWindow {
     /// presents the frame drawn since the last call, handles the window events, and gives
     /// back the seconds since the previous call
     pub fn next_frame(&mut self) -> f64 {
+        // "pressed" refers to the frame that is starting: forget the clicks of the previous one
+        self.app.begin_frame();
         self.event_loop.pump_app_events(Some(Duration::ZERO), &mut self.app);
         if let Some(live) = &self.app.live {
             let _ = live.surface.swap_buffers(&live.context);
@@ -215,6 +384,18 @@ impl GlWindow {
         }
     }
 
+    /// what the driver of the live context reports: (vendor, renderer, version). None once closed
+    pub fn info(&self) -> Option<(String, String, String)> {
+        let live = self.app.live.as_ref()?;
+        unsafe {
+            Some((
+                live.gl.get_parameter_string(glow::VENDOR),
+                live.gl.get_parameter_string(glow::RENDERER),
+                live.gl.get_parameter_string(glow::VERSION),
+            ))
+        }
+    }
+
     /// the color of one pixel of the back buffer, from the bottom-left corner. for tests
     pub fn read_pixel(&self, x: i32, y: i32) -> Option<[u8; 4]> {
         let live = self.app.live.as_ref()?;
@@ -229,5 +410,96 @@ impl GlWindow {
     pub fn kill(&mut self) {
         self.app.closed = true;
         self.app.live = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Buttons, Pointer};
+
+    #[test]
+    fn first_move_gives_no_delta_but_sets_position() {
+        let mut p = Pointer::default();
+        p.moved(10.0, 20.0);
+        assert_eq!(p.position(), Some((10.0, 20.0)));
+        assert_eq!(p.delta(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn moves_accumulate_until_next_frame() {
+        let mut p = Pointer::default();
+        p.moved(10.0, 20.0);
+        p.moved(15.0, 18.0);
+        p.moved(20.0, 30.0);
+        assert_eq!(p.delta(), (10.0, 10.0));
+        p.begin_frame();
+        assert_eq!(p.delta(), (0.0, 0.0));
+        assert_eq!(p.position(), Some((20.0, 30.0)), "position survives the frame");
+    }
+
+    #[test]
+    fn leaving_and_coming_back_does_not_jump() {
+        let mut p = Pointer::default();
+        p.moved(10.0, 10.0);
+        p.left();
+        assert_eq!(p.position(), None);
+        p.moved(300.0, 200.0);
+        assert_eq!(p.delta(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn scroll_accumulates_and_resets_each_frame() {
+        let mut p = Pointer::default();
+        p.scroll_by(1.0);
+        p.scroll_by(2.5);
+        p.scroll_by(-0.5);
+        assert_eq!(p.scroll(), 3.0);
+        p.begin_frame();
+        assert_eq!(p.scroll(), 0.0);
+    }
+
+    #[test]
+    fn press_is_held_and_pressed_in_the_same_frame() {
+        let mut b = Buttons::default();
+        b.press("left");
+        assert!(b.held("left"));
+        assert!(b.just_pressed("left"));
+        assert!(!b.held("right"));
+    }
+
+    #[test]
+    fn next_frame_keeps_held_but_forgets_pressed() {
+        let mut b = Buttons::default();
+        b.press("left");
+        b.begin_frame();
+        assert!(b.held("left"), "still held");
+        assert!(!b.just_pressed("left"), "the press belonged to the last frame");
+    }
+
+    #[test]
+    fn click_inside_one_frame_is_pressed_but_not_held() {
+        let mut b = Buttons::default();
+        b.press("left");
+        b.release("left");
+        assert!(b.just_pressed("left"));
+        assert!(!b.held("left"));
+    }
+
+    #[test]
+    fn release_ends_the_hold() {
+        let mut b = Buttons::default();
+        b.press("right");
+        b.begin_frame();
+        b.release("right");
+        assert!(!b.held("right"));
+    }
+
+    #[test]
+    fn clear_forgets_everything() {
+        let mut b = Buttons::default();
+        b.press("middle");
+        b.clear();
+        assert!(!b.held("middle"));
+        assert!(!b.just_pressed("middle"));
     }
 }

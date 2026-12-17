@@ -45,7 +45,7 @@ fn m2_cube_faces_and_depth() {
     let mut win = GlWindow::open("m2 cube", 64, 64).expect("open");
     let shader = win.create_shader(VS, FS).expect("shader");
     let (vertices, indices) = gl_core::cube();
-    assert_eq!(vertices.len(), 24 * 6);
+    assert_eq!(vertices.len(), 24 * 11);
     assert_eq!(indices.len(), 36);
     let mesh = win.create_mesh(&vertices, &indices).expect("mesh");
 

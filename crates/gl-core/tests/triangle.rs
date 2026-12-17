@@ -26,12 +26,13 @@ fn m1_colored_triangle_with_uniform() {
     let shader = win.create_shader(VS, FS).expect("shader");
     assert_eq!(shader.uniforms.len(), 1, "scale is the only uniform");
 
-    // position (x, y, z), color (r, g, b): red bottom-left, green bottom-right, blue apex
+    // position (x, y, z), normal (x, y, z), uv (u, v), color (r, g, b): red bottom-left,
+    // green bottom-right, blue apex
     #[rustfmt::skip]
     let vertices = [
-        -0.8, -0.8, 0.0,  1.0, 0.0, 0.0,
-         0.8, -0.8, 0.0,  0.0, 1.0, 0.0,
-         0.0,  0.8, 0.0,  0.0, 0.0, 1.0,
+        -0.8, -0.8, 0.0,  0.0, 0.0, 1.0,  0.0, 0.0,  1.0, 0.0, 0.0,
+         0.8, -0.8, 0.0,  0.0, 0.0, 1.0,  1.0, 0.0,  0.0, 1.0, 0.0,
+         0.0,  0.8, 0.0,  0.0, 0.0, 1.0,  0.5, 1.0,  0.0, 0.0, 1.0,
     ];
     let indices = [0u32, 1, 2];
     let mesh = win.create_mesh(&vertices, &indices).expect("mesh");

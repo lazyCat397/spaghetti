@@ -21,10 +21,11 @@ void main() {
 }";
 
 #[rustfmt::skip]
-const TRIANGLE: [f32; 18] = [
-    -0.8, -0.8, 0.0,  1.0, 0.0, 0.0,
-     0.8, -0.8, 0.0,  0.0, 1.0, 0.0,
-     0.0,  0.8, 0.0,  0.0, 0.0, 1.0,
+const TRIANGLE: [f32; 33] = [
+    // position, normal, uv, color
+    -0.8, -0.8, 0.0,  0.0, 0.0, 1.0,  0.0, 0.0,  1.0, 0.0, 0.0,
+     0.8, -0.8, 0.0,  0.0, 0.0, 1.0,  1.0, 0.0,  0.0, 1.0, 0.0,
+     0.0,  0.8, 0.0,  0.0, 0.0, 1.0,  0.5, 1.0,  0.0, 0.0, 1.0,
 ];
 
 #[test]
@@ -45,7 +46,12 @@ fn m3_lifecycle() {
     assert_eq!((meshes_created(), shaders_created()), (m0, s0), "draw must not create GL objects");
 
     // update with less or equal data keeps the same buffers
-    let smaller = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.5, 0.0, 1.0, 1.0, 1.0];
+    // position, normal, uv, color for each of the 3 vertices (11 floats each)
+    let smaller = [
+        0.0, 0.0, 0.0,  0.0, 0.0, 1.0,  0.0, 0.0,  1.0, 1.0, 1.0,
+        0.5, 0.0, 0.0,  0.0, 0.0, 1.0,  1.0, 0.0,  1.0, 1.0, 1.0,
+        0.0, 0.5, 0.0,  0.0, 0.0, 1.0,  0.5, 1.0,  1.0, 1.0, 1.0,
+    ];
     let before = mesh.same_buffers(&mesh);
     win.update_mesh(&mut mesh, &smaller, &[0, 1, 2]).expect("update smaller");
     assert!(before && win.mesh_gl_alive(&mesh));

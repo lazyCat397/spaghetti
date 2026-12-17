@@ -5,9 +5,10 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use gl_core::{check_attributes, cube, GlWindow, Handle, Owned, Registry, Resource, UniformValue};
+use gl_core::{check_attributes, cube, sphere, GlWindow, Handle, Owned, Registry, Resource, UniformValue};
 
 use crate::mat4lib;
+use crate::ui::resolve_path;
 use crate::{CallCtx, Kind, LibError, LibValue, NativeFn, NativeModule, NativeObject};
 
 pub static MODULE: NativeModule = NativeModule {
@@ -21,6 +22,9 @@ pub static MODULE: NativeModule = NativeModule {
         "struct Shader {\n    id: int\n}\n",
         // the data of a mesh is public: the program builds it, like PsResult is read
         "struct MeshData {\n    public vertices: array<float>,\n    public indices: array<int>\n}\n",
+        "struct Texture {\n    id: int\n}\n",
+        // what the driver reports, read from the live context (w.info())
+        "struct GlInfo {\n    public vendor: string,\n    public renderer: string,\n    public version: string\n}\n",
     ],
     objects: &[
         NativeObject {
@@ -36,10 +40,21 @@ pub static MODULE: NativeModule = NativeModule {
                 ("program", "program"),
                 ("draw", "draw"),
                 ("keyDown", "keyDown"),
+                ("mouseDown", "mouseDown"),
+                ("mousePressed", "mousePressed"),
+                ("keyPressed", "keyPressed"),
+                ("mouseX", "mouseX"),
+                ("mouseY", "mouseY"),
+                ("mouseDX", "mouseDX"),
+                ("mouseDY", "mouseDY"),
+                ("scroll", "scroll"),
+                ("info", "info"),
+                ("texture", "texture"),
             ],
         },
         NativeObject { name: "Mesh", fields: &[], methods: &[("kill", "killMesh"), ("update", "updateMesh")] },
         NativeObject { name: "Shader", fields: &[], methods: &[("kill", "killShader")] },
+        NativeObject { name: "Texture", fields: &[], methods: &[("kill", "killTexture")] },
     ],
     functions: &[
         NativeFn { name: "window", sig: "(width: int, height: int, title: string) -> Window", doc: "opens a window with an OpenGL 3.3 core context", call: window },
@@ -49,12 +64,24 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "pixel", sig: "(w: Window, x: int, y: int) -> int", doc: "the color of a pixel as 0xRRGGBBAA (for tests)", call: pixel },
         NativeFn { name: "keyDown", sig: "(w: Window, key: string) -> bool", doc: "true while the key is held: letters (lowercase), left, right, up, down, space, escape, enter, tab, shift", call: key_down },
         NativeFn { name: "kill", sig: "(w: Window) -> void", doc: "closes the window and frees its meshes and shaders", call: kill },
-        NativeFn { name: "mesh", sig: "(w: Window, data: MeshData) -> Mesh", doc: "uploads a mesh: 6 floats per vertex (position, color), 3 indices per triangle", call: mesh },
+        NativeFn { name: "mesh", sig: "(w: Window, data: MeshData) -> Mesh", doc: "uploads a mesh: 11 floats per vertex (position 3, normal 3, uv 2, color 3), 3 indices per triangle", call: mesh },
         NativeFn { name: "program", sig: "(w: Window, vertSrc: string, fragSrc: string) -> Shader", doc: "compiles and links a shader. attributes: position, color (vec3)", call: program },
         NativeFn { name: "draw", sig: "(w: Window, shader: Shader, mesh: Mesh, uniforms: any) -> void", doc: "draws a mesh with a shader; the uniforms struct must match the shader", call: draw },
         NativeFn { name: "killMesh", sig: "(m: Mesh) -> void", doc: "frees a mesh now. killing it twice is an error", call: kill_mesh },
         NativeFn { name: "updateMesh", sig: "(m: Mesh, data: MeshData) -> void", doc: "replaces the geometry; the buffers are kept when the new data fits", call: update_mesh },
         NativeFn { name: "killShader", sig: "(s: Shader) -> void", doc: "frees a shader now. killing it twice is an error", call: kill_shader },
+        NativeFn { name: "mouseDown", sig: "(w: Window, button: string) -> bool", doc: "true while the mouse button is held: left, right or middle", call: mouse_down },
+        NativeFn { name: "mousePressed", sig: "(w: Window, button: string) -> bool", doc: "true only in the frame where the button was pressed (since the last nextFrame)", call: mouse_pressed },
+        NativeFn { name: "keyPressed", sig: "(w: Window, key: string) -> bool", doc: "true only in the frame where the key was pressed (since the last nextFrame)", call: key_pressed },
+        NativeFn { name: "mouseX", sig: "(w: Window) -> int", doc: "cursor x in physical pixels from the left; -1 when outside the window", call: mouse_x },
+        NativeFn { name: "mouseY", sig: "(w: Window) -> int", doc: "cursor y in physical pixels from the top; -1 when outside the window", call: mouse_y },
+        NativeFn { name: "mouseDX", sig: "(w: Window) -> int", doc: "cursor movement in x since the last nextFrame, in pixels", call: mouse_dx },
+        NativeFn { name: "mouseDY", sig: "(w: Window) -> int", doc: "cursor movement in y since the last nextFrame, in pixels", call: mouse_dy },
+        NativeFn { name: "scroll", sig: "(w: Window) -> float", doc: "wheel turned since the last nextFrame, in lines: positive is up", call: scroll },
+        NativeFn { name: "texture", sig: "(w: Window, path: string) -> Texture", doc: "loads a PNG (path relative to the .spg file) as an RGBA texture", call: texture },
+        NativeFn { name: "killTexture", sig: "(t: Texture) -> void", doc: "frees a texture now. killing it twice is an error", call: kill_texture },
+        NativeFn { name: "info", sig: "(w: Window) -> GlInfo", doc: "what the driver reports: vendor, renderer and GL version", call: info },
+        NativeFn { name: "sphereData", sig: "(radius: float, slices: int, stacks: int) -> MeshData", doc: "a sphere centred on the origin, with normals and uv: slices around, stacks from pole to pole (slices >= 3, stacks >= 2)", call: sphere_data },
         NativeFn { name: "cubeData", sig: "() -> MeshData", doc: "a unit cube (-1 to 1): 24 vertices, one color per face, 36 indices", call: cube_data },
     ],
 };
@@ -183,6 +210,7 @@ fn kill(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
                     match owned.value {
                         Resource::Mesh(m) => win.delete_mesh(&m),
                         Resource::Shader(s) => win.delete_shader(&s),
+                        Resource::Texture(t) => win.delete_texture(&t),
                     }
                 }
             }
@@ -258,7 +286,7 @@ fn program(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
 }
 
 // the uniforms struct: each field is a uniform. float, vec3 as an array of 3 floats, or Mat4
-fn uniforms_of(v: &LibValue, f: &'static str) -> Result<Vec<(String, UniformValue)>, LibError> {
+fn uniforms_of(v: &LibValue, f: &'static str, wh: Handle) -> Result<Vec<(String, UniformValue)>, LibError> {
     let fields = match v {
         LibValue::Struct { fields, .. } => fields,
         _ => return Err(LibError::new(f, "the uniforms must be a struct: each field is one uniform")),
@@ -279,6 +307,9 @@ fn uniforms_of(v: &LibValue, f: &'static str) -> Result<Vec<(String, UniformValu
                 }
                 LibValue::Struct { name: type_name, .. } if type_name == "Mat4" => {
                     UniformValue::Mat4(mat4lib::read(x, f)?)
+                }
+                LibValue::Struct { name: type_name, .. } if type_name == "Texture" => {
+                    UniformValue::Sampler(texture_of(x, name, f, wh)?)
                 }
                 LibValue::Int(_) => {
                     return Err(LibError::new(
@@ -303,7 +334,7 @@ fn draw(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     let wh = handle_of(&args[0], "Window", F)?;
     let sh = handle_of(&args[1], "Shader", F)?;
     let mh = handle_of(&args[2], "Mesh", F)?;
-    let uniforms = uniforms_of(&args[3], F)?;
+    let uniforms = uniforms_of(&args[3], F, wh)?;
     WINDOWS.with(|ws| {
         let mut ws = ws.borrow_mut();
         let win = ws.get_mut(wh).map_err(|_| LibError::new(F, "the window is closed or was killed"))?;
@@ -319,10 +350,12 @@ fn draw(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
             let shader = match owned_by_window(sh, "shader")? {
                 Resource::Shader(s) => s,
                 Resource::Mesh(_) => return Err(LibError::new(F, "expected a shader, got a mesh")),
+                Resource::Texture(_) => return Err(LibError::new(F, "expected a shader, got a texture")),
             };
             let mesh = match owned_by_window(mh, "mesh")? {
                 Resource::Mesh(m) => m,
                 Resource::Shader(_) => return Err(LibError::new(F, "expected a mesh, got a shader")),
+                Resource::Texture(_) => return Err(LibError::new(F, "expected a mesh, got a texture")),
             };
             // the pair is checked once; the uniforms are checked on every draw (gl-core)
             let first_time = CHECKED.with(|c| c.borrow_mut().insert((sh, mh)));
@@ -336,6 +369,44 @@ fn draw(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
         })
     })?;
     Ok(LibValue::Void)
+}
+
+// ---- driver info ------------------------------------------------------------------------
+fn info(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.info";
+    let (vendor, renderer, version) = match with_window(&args, F, |w| w.info())? {
+        Some(t) => t,
+        None => return Err(LibError::new(F, "the window is closed or was killed")),
+    };
+    Ok(LibValue::record(
+        "GlInfo",
+        vec![
+            ("vendor", LibValue::Str(vendor)),
+            ("renderer", LibValue::Str(renderer)),
+            ("version", LibValue::Str(version)),
+        ],
+    ))
+}
+
+// ---- sphere data ------------------------------------------------------------------------
+fn sphere_data(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.sphereData";
+    let radius = float_arg(&args[0], F)?;
+    let (slices, stacks) = match (&args[1], &args[2]) {
+        (LibValue::Int(sl), LibValue::Int(st)) if *sl >= 3 && *st >= 2 => (*sl as u32, *st as u32),
+        _ => return Err(LibError::new(F, "expected slices >= 3 and stacks >= 2")),
+    };
+    if !(radius > 0.0) {
+        return Err(LibError::new(F, "the radius must be positive"));
+    }
+    let (vertices, indices) = sphere(radius, slices, stacks);
+    Ok(LibValue::record(
+        "MeshData",
+        vec![
+            ("vertices", LibValue::Array(vertices.iter().map(|v| LibValue::Float(*v as f64)).collect())),
+            ("indices", LibValue::Array(indices.iter().map(|i| LibValue::Int(*i as i64)).collect())),
+        ],
+    ))
 }
 
 // ---- cube data (M2) ----------------------------------------------------------------
@@ -357,7 +428,7 @@ fn kill_resource(args: &[LibValue], want: &'static str, f: &'static str) -> Resu
     let h = handle_of(&args[0], want, f)?;
     RESOURCES.with(|rs| match rs.borrow().get(h) {
         Ok(owned) => match (&owned.value, want) {
-            (Resource::Mesh(_), "Mesh") | (Resource::Shader(_), "Shader") => Ok(()),
+            (Resource::Mesh(_), "Mesh") | (Resource::Shader(_), "Shader") | (Resource::Texture(_), "Texture") => Ok(()),
             _ => Err(LibError::new(f, format!("expected a {want}"))),
         },
         Err(_) => Err(LibError::new(f, format!("the {} is already killed", want.to_lowercase()))),
@@ -371,6 +442,7 @@ fn kill_resource(args: &[LibValue], want: &'static str, f: &'static str) -> Resu
             match &owned.value {
                 Resource::Mesh(m) => win.delete_mesh(m),
                 Resource::Shader(s) => win.delete_shader(s),
+                Resource::Texture(t) => win.delete_texture(t),
             }
         }
     });
@@ -399,6 +471,7 @@ fn update_mesh(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
         let mesh = match &mut owned.value {
             Resource::Mesh(m) => m,
             Resource::Shader(_) => return Err(LibError::new(F, "expected a mesh, got a shader")),
+            Resource::Texture(_) => return Err(LibError::new(F, "expected a mesh, got a texture")),
         };
         WINDOWS.with(|ws| {
             let ws = ws.borrow();
@@ -421,4 +494,119 @@ fn key_down(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
         Ok(held) => Ok(LibValue::Bool(held)),
         Err(_) => Ok(LibValue::Bool(false)),
     }
+}
+
+// ---- mouse -----------------------------------------------------------------------------------
+
+// the button name the program passed: only the three known ones, so a typo is an error
+fn button_arg(args: &[LibValue], f: &'static str) -> Result<String, LibError> {
+    match &args[1] {
+        LibValue::Str(s) if matches!(s.as_str(), "left" | "right" | "middle") => Ok(s.clone()),
+        LibValue::Str(s) => Err(LibError::new(f, format!("unknown mouse button '{s}': use left, right or middle"))),
+        _ => Err(LibError::new(f, "expected the button name as text")),
+    }
+}
+
+fn mouse_down(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.mouseDown";
+    let name = button_arg(&args, F)?;
+    match with_window(&args, F, |w| w.mouse_down(&name)) {
+        Ok(held) => Ok(LibValue::Bool(held)),
+        Err(_) => Ok(LibValue::Bool(false)),
+    }
+}
+
+fn mouse_pressed(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.mousePressed";
+    let name = button_arg(&args, F)?;
+    match with_window(&args, F, |w| w.mouse_pressed(&name)) {
+        Ok(pressed) => Ok(LibValue::Bool(pressed)),
+        Err(_) => Ok(LibValue::Bool(false)),
+    }
+}
+
+// ---- keyboard edges and pointer -------------------------------------------------------------
+
+fn key_pressed(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.keyPressed";
+    let name = match &args[1] {
+        LibValue::Str(s) => s.clone(),
+        _ => return Err(LibError::new(F, "expected the key name as text")),
+    };
+    match with_window(&args, F, |w| w.key_pressed(&name)) {
+        Ok(v) => Ok(LibValue::Bool(v)),
+        Err(_) => Ok(LibValue::Bool(false)),
+    }
+}
+
+fn mouse_x(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.mouseX";
+    let v = with_window(&args, F, |w| w.mouse_position()).ok().flatten();
+    Ok(LibValue::Int(v.map(|(x, _)| x.round() as i64).unwrap_or(-1)))
+}
+
+fn mouse_y(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.mouseY";
+    let v = with_window(&args, F, |w| w.mouse_position()).ok().flatten();
+    Ok(LibValue::Int(v.map(|(_, y)| y.round() as i64).unwrap_or(-1)))
+}
+
+fn mouse_dx(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.mouseDX";
+    let v = with_window(&args, F, |w| w.mouse_delta()).map(|(dx, _)| dx.round() as i64).unwrap_or(0);
+    Ok(LibValue::Int(v))
+}
+
+fn mouse_dy(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.mouseDY";
+    let v = with_window(&args, F, |w| w.mouse_delta()).map(|(_, dy)| dy.round() as i64).unwrap_or(0);
+    Ok(LibValue::Int(v))
+}
+
+fn scroll(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.scroll";
+    let v = with_window(&args, F, |w| w.scroll()).unwrap_or(0.0);
+    Ok(LibValue::Float(v))
+}
+
+// ---- textures (M4) -----------------------------------------------------------------------
+
+// the GL texture behind a Texture value; it must be alive and belong to the same window
+fn texture_of(v: &LibValue, uniform: &str, f: &'static str, wh: Handle) -> Result<gl_core::glow::Texture, LibError> {
+    let h = handle_of(v, "Texture", f)?;
+    RESOURCES.with(|rs| {
+        let rs = rs.borrow();
+        let owned = rs.get(h).map_err(|_| LibError::new(f, format!("the texture of '{uniform}' was killed")))?;
+        if owned.owner != wh {
+            return Err(LibError::new(f, format!("the texture of '{uniform}' belongs to another window")));
+        }
+        match &owned.value {
+            Resource::Texture(t) => Ok(t.tex),
+            _ => Err(LibError::new(f, format!("'{uniform}' expects a texture"))),
+        }
+    })
+}
+
+fn texture(ctx: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "gl.texture";
+    let wh = handle_of(&args[0], "Window", F)?;
+    let path = match &args[1] {
+        LibValue::Str(s) => s.clone(),
+        _ => return Err(LibError::new(F, "expected the image path as text")),
+    };
+    let resolved = resolve_path(ctx, &path);
+    let bytes = std::fs::read(&resolved).map_err(|e| LibError::new(F, format!("cannot read the image \"{path}\": {e}")))?;
+    let image = gl_core::decode_png(&bytes).map_err(|e| LibError::new(F, format!("\"{path}\": {e}")))?;
+    let gpu = WINDOWS.with(|ws| {
+        let ws = ws.borrow();
+        let win = ws.get(wh).map_err(|_| LibError::new(F, "the window is closed or was killed"))?;
+        win.create_texture(&image).map_err(|e| LibError::new(F, e))
+    })?;
+    let h = RESOURCES.with(|rs| rs.borrow_mut().insert(Owned { owner: wh, value: Resource::Texture(gpu) }));
+    Ok(LibValue::record("Texture", vec![("id", LibValue::Int(encode(h)))]))
+}
+
+fn kill_texture(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    kill_resource(&args, "Texture", "gl.killTexture")?;
+    Ok(LibValue::Void)
 }
