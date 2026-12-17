@@ -2961,8 +2961,12 @@ mod tests {
             .filter(|m| m.get("method").and_then(Json::as_str) == Some("textDocument/publishDiagnostics"))
             .map(|m| m.get("params").unwrap().get("version").unwrap().as_f64().unwrap() as i64)
             .collect();
-        // the open is analysed on its own; the four keystrokes cost one analysis, for version 5
-        assert_eq!(versions, vec![1, 5], "one publish per burst, always for the latest version");
+        // the open is analysed on its own. the keystrokes are analysed when the reader thread has nothing
+        // queued, and on a slow scheduler (the Windows runner) that can happen between two of them: a publish
+        // for an intermediate version is harmless. what must hold is that the last publish is the latest text
+        // and that the versions only go up
+        assert_eq!(versions.last(), Some(&5), "the last publish is always the latest version: {:?}", versions);
+        assert!(versions.windows(2).all(|w| w[0] < w[1]), "versions only go up: {:?}", versions);
     }
 
     #[test]
