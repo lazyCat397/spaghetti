@@ -76,8 +76,8 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "keyPressed", sig: "(w: Window, key: string) -> bool", doc: "true only in the frame where the key was pressed (since the last nextFrame)", call: key_pressed },
         NativeFn { name: "mouseX", sig: "(w: Window) -> int", doc: "cursor x in physical pixels from the left; -1 when outside the window", call: mouse_x },
         NativeFn { name: "mouseY", sig: "(w: Window) -> int", doc: "cursor y in physical pixels from the top; -1 when outside the window", call: mouse_y },
-        NativeFn { name: "mouseDX", sig: "(w: Window) -> int", doc: "cursor movement in x since the last nextFrame, in pixels", call: mouse_dx },
-        NativeFn { name: "mouseDY", sig: "(w: Window) -> int", doc: "cursor movement in y since the last nextFrame, in pixels", call: mouse_dy },
+        NativeFn { name: "mouseDX", sig: "(w: Window) -> float", doc: "cursor movement in x since the last nextFrame, in pixels", call: mouse_dx },
+        NativeFn { name: "mouseDY", sig: "(w: Window) -> float", doc: "cursor movement in y since the last nextFrame, in pixels", call: mouse_dy },
         NativeFn { name: "scroll", sig: "(w: Window) -> float", doc: "wheel turned since the last nextFrame, in lines: positive is up", call: scroll },
         NativeFn { name: "texture", sig: "(w: Window, path: string) -> Texture", doc: "loads a PNG (path relative to the .spg file) as an RGBA texture, sharp pixels (nearest)", call: texture },
         NativeFn { name: "textureSmooth", sig: "(w: Window, path: string) -> Texture", doc: "like texture, but blends neighbouring pixels (linear)", call: texture_smooth },
@@ -555,14 +555,14 @@ fn mouse_y(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
 
 fn mouse_dx(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     const F: &str = "gl.mouseDX";
-    let v = with_window(&args, F, |w| w.mouse_delta()).map(|(dx, _)| dx.round() as i64).unwrap_or(0);
-    Ok(LibValue::Int(v))
+    let v = with_window(&args, F, |w| w.mouse_delta()).map(|(dx, _)| dx).unwrap_or(0.0);
+    Ok(LibValue::Float(v))
 }
 
 fn mouse_dy(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     const F: &str = "gl.mouseDY";
-    let v = with_window(&args, F, |w| w.mouse_delta()).map(|(_, dy)| dy.round() as i64).unwrap_or(0);
-    Ok(LibValue::Int(v))
+    let v = with_window(&args, F, |w| w.mouse_delta()).map(|(_, dy)| dy).unwrap_or(0.0);
+    Ok(LibValue::Float(v))
 }
 
 fn scroll(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
@@ -598,19 +598,19 @@ fn texture_smooth(ctx: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibErr
 }
 
 fn texture_with(ctx: &CallCtx, args: Vec<LibValue>, filter: Filter, f: &'static str) -> Result<LibValue, LibError> {
-    let F: &str = f;
-    let wh = handle_of(&args[0], "Window", F)?;
+    let fname = f;
+    let wh = handle_of(&args[0], "Window", fname)?;
     let path = match &args[1] {
         LibValue::Str(s) => s.clone(),
-        _ => return Err(LibError::new(F, "expected the image path as text")),
+        _ => return Err(LibError::new(fname, "expected the image path as text")),
     };
     let resolved = resolve_path(ctx, &path);
-    let bytes = std::fs::read(&resolved).map_err(|e| LibError::new(F, format!("cannot read the image \"{path}\": {e}")))?;
-    let image = gl_core::decode_png(&bytes).map_err(|e| LibError::new(F, format!("\"{path}\": {e}")))?;
+    let bytes = std::fs::read(&resolved).map_err(|e| LibError::new(fname, format!("cannot read the image \"{path}\": {e}")))?;
+    let image = gl_core::decode_png(&bytes).map_err(|e| LibError::new(fname, format!("\"{path}\": {e}")))?;
     let gpu = WINDOWS.with(|ws| {
         let ws = ws.borrow();
-        let win = ws.get(wh).map_err(|_| LibError::new(F, "the window is closed or was killed"))?;
-        win.create_texture(&image, filter).map_err(|e| LibError::new(F, e))
+        let win = ws.get(wh).map_err(|_| LibError::new(fname, "the window is closed or was killed"))?;
+        win.create_texture(&image, filter).map_err(|e| LibError::new(fname, e))
     })?;
     let h = RESOURCES.with(|rs| rs.borrow_mut().insert(Owned { owner: wh, value: Resource::Texture(gpu) }));
     Ok(LibValue::record("Texture", vec![("id", LibValue::Int(encode(h)))]))

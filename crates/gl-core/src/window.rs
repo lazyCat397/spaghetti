@@ -21,7 +21,7 @@ use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::window::{Window, WindowAttributes, WindowId};
 
 struct Live {
-    window: Window,
+    _window: Window,
     surface: Surface<WindowSurface>,
     context: PossiblyCurrentContext,
     gl: glow::Context,
@@ -136,7 +136,7 @@ impl App {
         let gl = unsafe { glow::Context::from_loader_function_cstr(|s| display.get_proc_address(s)) };
         // hidden faces are removed by depth: the nearest fragment wins, whatever the draw order
         unsafe { gl.enable(glow::DEPTH_TEST) };
-        Ok(Live { window, surface, context, gl })
+        Ok(Live { _window: window, surface, context, gl })
     }
 }
 

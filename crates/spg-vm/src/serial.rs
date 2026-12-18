@@ -67,6 +67,8 @@ fn key_text(k: &Value, shape: &Shape) -> Result<String, JsonError> {
 }
 
 /// the JSON text of `v` (`pretty`: one item per line, two spaces per level), numbers read as the plain values they are
+// mantida para uso futuro
+#[allow(dead_code)]
 pub fn json_text(v: &Value, pretty: bool) -> Result<String, JsonError> {
     json_text_shaped(v, pretty, &Shape::Plain)
 }

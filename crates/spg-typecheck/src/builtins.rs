@@ -1019,7 +1019,7 @@ mod native_named_args_tests {
             "first",
             "(a: int, b: int) -> int",
             2,
-            first as usize,
+            first as *const () as usize,
             Box::new(()),
         )
         .unwrap();

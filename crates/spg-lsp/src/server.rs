@@ -1238,7 +1238,7 @@ impl<W: Write> Server<W> {
                     .iter()
                     .map(|v| match &v.fields {
                         Some(fields) => {
-                            let mut f = vec![
+                            let f = vec![
                                 ("label", Json::str(&v.name)),
                                 ("kind", Json::int(20)),
                                 ("detail", Json::Str(format!("{}.{}({})", name, v.name, fields))),
@@ -3137,7 +3137,6 @@ mod tests {
         assert!(text.starts_with("add(fn ${1:name}() -> int {"), "snippet opens the declaration: {}", text);
     }
 
-    #[test]
     /// needs the test binary built by native-sum: set SPG_TEST_NATIVE_SUM to its path
     #[test]
     fn completion_after_a_native_alias_lists_the_binary_functions_with_signatures() {
@@ -3295,6 +3294,7 @@ mod tests {
         assert_eq!(help.get("activeParameter").and_then(Json::as_f64), Some(1.0));
     }
 
+    #[test]
     fn completion_after_alias_dot_lists_the_public_names_of_the_file() {
         let (f, uri) = tmp_file("compl_alias", "let x = 1\n");
         std::fs::write(
@@ -3321,6 +3321,7 @@ mod tests {
         assert!(!labels.iter().any(|l| l == "secret"), "leaked a private name: {:?}", labels);
     }
 
+    #[test]
     fn completion_after_namespace_dot_lists_only_members() {
         let (_f, uri) = tmp_file("compl_ns", "let x = 1\n");
         let text = "let a: float = @math.\n";

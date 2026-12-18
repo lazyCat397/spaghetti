@@ -2565,6 +2565,8 @@ impl Parser {
 }
 
 impl ParseError {
+    // mantida para uso futuro
+    #[allow(dead_code)]
     fn friendly_text(&self, file: Option<&str>) -> String {
         let place = |line: &usize, col: &usize| match file {
             Some(f) => format!("on line {}, column {} in `{}`", line, col, f),
@@ -2599,6 +2601,8 @@ impl ParseError {
 }
 
 /// a token as a person would say it: `the name 'x'`, `the number 4`, `'(' `, `the end of the file`
+// mantida para uso futuro
+#[allow(dead_code)]
 fn describe_token(k: &TokenKind) -> String {
     match k {
         TokenKind::Eof => "the end of the file".to_string(),
@@ -2615,6 +2619,8 @@ fn describe_token(k: &TokenKind) -> String {
 }
 
 /// the written form of a symbol or keyword token (for messages)
+// mantida para uso futuro
+#[allow(dead_code)]
 fn symbol_text(k: &TokenKind) -> &'static str {
     match k {
         TokenKind::Plus => "+",

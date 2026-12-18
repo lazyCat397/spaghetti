@@ -223,67 +223,67 @@ mod tests {
     #[test]
     fn dynamic_indices_start_after_the_static_ones() {
         // other tests register too, so the position is not fixed: only that it comes after the static ones
-        let index = register("testmod", "answer", "() -> int", 0, answer as usize, Box::new(())).unwrap();
+        let index = register("testmod", "answer", "() -> int", 0, answer as *const () as usize, Box::new(())).unwrap();
         assert!(index >= base());
         assert_eq!(describe(index).unwrap().1, "answer");
     }
 
     #[test]
     fn calls_a_registered_function_with_its_arguments() {
-        let index = register("testmod", "add2", "(int, int) -> int", 2, add2 as usize, Box::new(())).unwrap();
+        let index = register("testmod", "add2", "(int, int) -> int", 2, add2 as *const () as usize, Box::new(())).unwrap();
         assert_eq!(call(index, &[2, 3]).unwrap().unwrap().0, 5);
         assert_eq!(describe(index), Some(("testmod".to_string(), "add2".to_string())));
     }
 
     #[test]
     fn calls_a_function_with_no_arguments() {
-        let index = register("testmod", "answer2", "() -> int", 0, answer as usize, Box::new(())).unwrap();
+        let index = register("testmod", "answer2", "() -> int", 0, answer as *const () as usize, Box::new(())).unwrap();
         assert_eq!(call(index, &[]).unwrap().unwrap().0, 42);
     }
 
     #[test]
     fn calls_a_function_with_four_arguments() {
-        let index = register("testmod", "sum4", "(int, int, int, int) -> int", 4, sum4 as usize, Box::new(())).unwrap();
+        let index = register("testmod", "sum4", "(int, int, int, int) -> int", 4, sum4 as *const () as usize, Box::new(())).unwrap();
         assert_eq!(call(index, &[1, 2, 3, 4]).unwrap().unwrap().0, 10);
     }
 
     #[test]
     fn refuses_a_call_with_the_wrong_number_of_arguments() {
-        let index = register("testmod", "add2b", "(int, int) -> int", 2, add2 as usize, Box::new(())).unwrap();
+        let index = register("testmod", "add2b", "(int, int) -> int", 2, add2 as *const () as usize, Box::new(())).unwrap();
         assert!(call(index, &[1]).unwrap().unwrap_err().contains("expected 2 arguments, found 1"));
     }
 
     #[test]
     fn refuses_more_than_four_arguments() {
-        let err = register("testmod", "five", "(int, int, int, int, int) -> int", 5, add2 as usize, Box::new(())).unwrap_err();
+        let err = register("testmod", "five", "(int, int, int, int, int) -> int", 5, add2 as *const () as usize, Box::new(())).unwrap_err();
         assert!(err.contains("at most 4"));
     }
 
     #[test]
     fn registering_the_same_name_twice_gives_the_same_index() {
-        let first = register("testmod", "twice", "(int, int) -> int", 2, add2 as usize, Box::new(())).unwrap();
-        let again = register("testmod", "twice", "(int, int) -> int", 2, add2 as usize, Box::new(())).unwrap();
+        let first = register("testmod", "twice", "(int, int) -> int", 2, add2 as *const () as usize, Box::new(())).unwrap();
+        let again = register("testmod", "twice", "(int, int) -> int", 2, add2 as *const () as usize, Box::new(())).unwrap();
         assert_eq!(first, again);
     }
 
     #[test]
     fn entries_list_the_signature_of_each_registered_function() {
-        let index = register("testmod", "listed", "(int) -> int", 1, add2 as usize, Box::new(())).unwrap();
+        let index = register("testmod", "listed", "(int) -> int", 1, add2 as *const () as usize, Box::new(())).unwrap();
         let found = entries().into_iter().find(|e| e.0 == index).unwrap();
         assert_eq!((found.1.as_str(), found.2.as_str(), found.3.as_str()), ("testmod", "listed", "(int) -> int"));
     }
 
     #[test]
     fn the_result_kind_comes_from_the_signature() {
-        let index = register("testmod", "halfish", "(float) -> float", 1, add2 as usize, Box::new(())).unwrap();
+        let index = register("testmod", "halfish", "(float) -> float", 1, add2 as *const () as usize, Box::new(())).unwrap();
         assert_eq!(call(index, &[0]).unwrap().unwrap().1, Kind::Float);
-        let index = register("testmod", "tickish", "(int) -> void", 1, add2 as usize, Box::new(())).unwrap();
+        let index = register("testmod", "tickish", "(int) -> void", 1, add2 as *const () as usize, Box::new(())).unwrap();
         assert_eq!(call(index, &[0]).unwrap().unwrap().1, Kind::Void);
     }
 
     #[test]
     fn a_signature_without_a_known_result_is_refused() {
-        let err = register("testmod", "odd", "(int) -> map", 1, add2 as usize, Box::new(())).unwrap_err();
+        let err = register("testmod", "odd", "(int) -> map", 1, add2 as *const () as usize, Box::new(())).unwrap_err();
         assert!(err.contains("no known result type"));
     }
 
