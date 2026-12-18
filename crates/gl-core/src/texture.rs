@@ -16,6 +16,15 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
+/// how a texture is sampled when it is drawn bigger or smaller than its pixels.
+/// Nearest keeps the texels sharp (retro and pixel art); Linear blends neighbouring texels.
+/// there are no mipmaps: a large texture drawn small can shimmer
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Filter {
+    Nearest,
+    Linear,
+}
+
 /// a texture on the GPU. freed with `GlWindow::delete_texture`
 pub struct GpuTexture {
     pub tex: glow::Texture,
@@ -46,14 +55,18 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, String> {
 }
 
 impl GlWindow {
-    /// uploads an image as an RGBA texture: linear filtering, edges clamped
-    pub fn create_texture(&self, image: &Image) -> Result<GpuTexture, String> {
+    /// uploads an image as an RGBA texture with the given filter; edges are clamped
+    pub fn create_texture(&self, image: &Image, filter: Filter) -> Result<GpuTexture, String> {
         let gl = self.gl().ok_or("the window is closed")?;
         unsafe {
             let tex = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            let gl_filter = (match filter {
+                Filter::Nearest => glow::NEAREST,
+                Filter::Linear => glow::LINEAR,
+            }) as i32;
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, gl_filter);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, gl_filter);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);

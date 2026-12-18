@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use gl_core::{check_attributes, cube, sphere, GlWindow, Handle, Owned, Registry, Resource, UniformValue};
+use gl_core::{check_attributes, cube, sphere, Filter, GlWindow, Handle, Owned, Registry, Resource, UniformValue};
 
 use crate::mat4lib;
 use crate::ui::resolve_path;
@@ -50,6 +50,7 @@ pub static MODULE: NativeModule = NativeModule {
                 ("scroll", "scroll"),
                 ("info", "info"),
                 ("texture", "texture"),
+                ("textureSmooth", "textureSmooth"),
             ],
         },
         NativeObject { name: "Mesh", fields: &[], methods: &[("kill", "killMesh"), ("update", "updateMesh")] },
@@ -78,7 +79,8 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "mouseDX", sig: "(w: Window) -> int", doc: "cursor movement in x since the last nextFrame, in pixels", call: mouse_dx },
         NativeFn { name: "mouseDY", sig: "(w: Window) -> int", doc: "cursor movement in y since the last nextFrame, in pixels", call: mouse_dy },
         NativeFn { name: "scroll", sig: "(w: Window) -> float", doc: "wheel turned since the last nextFrame, in lines: positive is up", call: scroll },
-        NativeFn { name: "texture", sig: "(w: Window, path: string) -> Texture", doc: "loads a PNG (path relative to the .spg file) as an RGBA texture", call: texture },
+        NativeFn { name: "texture", sig: "(w: Window, path: string) -> Texture", doc: "loads a PNG (path relative to the .spg file) as an RGBA texture, sharp pixels (nearest)", call: texture },
+        NativeFn { name: "textureSmooth", sig: "(w: Window, path: string) -> Texture", doc: "like texture, but blends neighbouring pixels (linear)", call: texture_smooth },
         NativeFn { name: "killTexture", sig: "(t: Texture) -> void", doc: "frees a texture now. killing it twice is an error", call: kill_texture },
         NativeFn { name: "info", sig: "(w: Window) -> GlInfo", doc: "what the driver reports: vendor, renderer and GL version", call: info },
         NativeFn { name: "sphereData", sig: "(radius: float, slices: int, stacks: int) -> MeshData", doc: "a sphere centred on the origin, with normals and uv: slices around, stacks from pole to pole (slices >= 3, stacks >= 2)", call: sphere_data },
@@ -588,7 +590,15 @@ fn texture_of(v: &LibValue, uniform: &str, f: &'static str, wh: Handle) -> Resul
 }
 
 fn texture(ctx: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
-    const F: &str = "gl.texture";
+    texture_with(ctx, args, Filter::Nearest, "gl.texture")
+}
+
+fn texture_smooth(ctx: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    texture_with(ctx, args, Filter::Linear, "gl.textureSmooth")
+}
+
+fn texture_with(ctx: &CallCtx, args: Vec<LibValue>, filter: Filter, f: &'static str) -> Result<LibValue, LibError> {
+    let F: &str = f;
     let wh = handle_of(&args[0], "Window", F)?;
     let path = match &args[1] {
         LibValue::Str(s) => s.clone(),
@@ -600,7 +610,7 @@ fn texture(ctx: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     let gpu = WINDOWS.with(|ws| {
         let ws = ws.borrow();
         let win = ws.get(wh).map_err(|_| LibError::new(F, "the window is closed or was killed"))?;
-        win.create_texture(&image).map_err(|e| LibError::new(F, e))
+        win.create_texture(&image, filter).map_err(|e| LibError::new(F, e))
     })?;
     let h = RESOURCES.with(|rs| rs.borrow_mut().insert(Owned { owner: wh, value: Resource::Texture(gpu) }));
     Ok(LibValue::record("Texture", vec![("id", LibValue::Int(encode(h)))]))
