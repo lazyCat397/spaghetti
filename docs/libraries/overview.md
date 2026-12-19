@@ -35,6 +35,7 @@ attach "./mathlib.spg"
 | `cmd` | Running other programs and checking they exist. See the section below. |
 | `test` | Writing tests. It prints a report with the file and line of each failure, and exits with code `1` when a test fails. See [test.md](test.md). |
 | `cmp` | Comparing numbers and text with a tolerance. See [cmp.md](cmp.md). |
+| `gl` | Drawing 3D scenes with OpenGL: windows, meshes, shaders, textures, input and looks. See [gl.md](gl.md). |
 
 The names of the functions in each library are listed in the editor. Type the library name followed by a dot, and the autocomplete shows what it offers.
 

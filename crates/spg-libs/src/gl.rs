@@ -23,8 +23,8 @@ pub static MODULE: NativeModule = NativeModule {
         // the data of a mesh is public: the program builds it, like PsResult is read
         "struct MeshData {\n    public vertices: array<float>,\n    public indices: array<int>\n}\n",
         "struct Texture {\n    id: int\n}\n",
-        // the PS1 look: snap, affine texturing and bits per color channel (0 = off)
-        "struct Look {\n    public snap: bool,\n    public affine: bool,\n    public colorBits: int\n}\n",
+        // the PS1 look. every field has a default (the PS1 look), so Look { colorBits: 4 } is valid
+        "struct Look {\n    public snap: bool = true,\n    public affine: bool = true,\n    public colorBits: int = 5,\n    public grid: int = 0\n}\n",
         // what the driver reports, read from the live context (w.info())
         "struct GlInfo {\n    public vendor: string,\n    public renderer: string,\n    public version: string\n}\n",
     ],
@@ -415,19 +415,24 @@ fn draw(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
 }
 
 // ---- the PS1 look ----------------------------------------------------------------------
-fn look_record(snap: bool, affine: bool, color_bits: i64) -> LibValue {
+fn look_record(snap: bool, affine: bool, color_bits: i64, grid: i64) -> LibValue {
     LibValue::record(
         "Look",
-        vec![("snap", LibValue::Bool(snap)), ("affine", LibValue::Bool(affine)), ("colorBits", LibValue::Int(color_bits))],
+        vec![
+            ("snap", LibValue::Bool(snap)),
+            ("affine", LibValue::Bool(affine)),
+            ("colorBits", LibValue::Int(color_bits)),
+            ("grid", LibValue::Int(grid)),
+        ],
     )
 }
 
 fn look_psx(_: &CallCtx, _args: Vec<LibValue>) -> Result<LibValue, LibError> {
-    Ok(look_record(true, true, 5))
+    Ok(look_record(true, true, 5, 0))
 }
 
 fn look_clean(_: &CallCtx, _args: Vec<LibValue>) -> Result<LibValue, LibError> {
-    Ok(look_record(false, false, 0))
+    Ok(look_record(false, false, 0, 0))
 }
 
 // reads a Look struct: snap and affine as bool, colorBits as an int from 0 to 8
@@ -449,7 +454,11 @@ fn look_of(v: &LibValue, f: &'static str) -> Result<gl_core::Look, LibError> {
         Some(LibValue::Int(i)) if (0..=8).contains(i) => *i as u32,
         _ => return Err(LibError::new(f, "Look.colorBits must be an int from 0 (off) to 8")),
     };
-    Ok(gl_core::Look { snap, affine, color_bits })
+    let grid = match get("grid") {
+        Some(LibValue::Int(i)) if (0..=4096).contains(i) => *i as u32,
+        _ => return Err(LibError::new(f, "Look.grid must be an int from 0 (the scene size) to 4096")),
+    };
+    Ok(gl_core::Look { snap, affine, color_bits, grid })
 }
 
 // w.programLook(vertex, fragment, look): the same as w.program, with the look applied

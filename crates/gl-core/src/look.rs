@@ -11,23 +11,30 @@ pub struct Look {
     pub affine: bool,
     /// bits per color channel, 0 (off) to 8. the PS1 used 5 (15-bit color)
     pub color_bits: u32,
+    /// the snap grid, in pixels per axis. 0 uses the scene's internal size
+    pub grid: u32,
 }
 
 /// the PS1 look: snap, affine texturing and 5 bits per channel
-pub const PSX: Look = Look { snap: true, affine: true, color_bits: 5 };
+pub const PSX: Look = Look { snap: true, affine: true, color_bits: 5, grid: 0 };
 
 /// no effect: the shaders go through unchanged
-pub const CLEAN: Look = Look { snap: false, affine: false, color_bits: 0 };
+pub const CLEAN: Look = Look { snap: false, affine: false, color_bits: 0, grid: 0 };
 
 /// wraps the vertex and fragment sources. `size` is the grid of the snap: the internal size
 pub fn apply(vertex: &str, fragment: &str, look: &Look, size: (u32, u32)) -> Result<(String, String), String> {
     if look.color_bits > 8 {
         return Err("colorBits must be from 0 (off) to 8".to_string());
     }
-    Ok((vertex_source(vertex, look, size)?, fragment_source(fragment, look)?))
+    if look.grid > 4096 {
+        return Err("grid must be from 0 (the scene size) to 4096".to_string());
+    }
+    // the grid is the internal size unless the look sets one
+    let grid = if look.grid > 0 { (look.grid, look.grid) } else { size };
+    Ok((vertex_source(vertex, look, grid)?, fragment_source(fragment, look)?))
 }
 
-fn vertex_source(src: &str, look: &Look, size: (u32, u32)) -> Result<String, String> {
+fn vertex_source(src: &str, look: &Look, grid_size: (u32, u32)) -> Result<String, String> {
     if !look.snap && !look.affine {
         return Ok(src.to_string());
     }
@@ -36,7 +43,7 @@ fn vertex_source(src: &str, look: &Look, size: (u32, u32)) -> Result<String, Str
     out.push_str("\nvoid main() {\n    psx_main();\n");
     if look.snap {
         // the clip position is rounded to the pixel grid of the internal size
-        let (w, h) = (size.0.max(1) as f64, size.1.max(1) as f64);
+        let (w, h) = (grid_size.0.max(1) as f64, grid_size.1.max(1) as f64);
         out.push_str(&format!(
             "    vec2 grid = vec2({w:.1}, {h:.1}) * 0.5;\n    vec2 ndc = gl_Position.xy / gl_Position.w;\n    gl_Position.xy = floor(ndc * grid) / grid * gl_Position.w;\n"
         ));
@@ -138,9 +145,20 @@ mod tests {
 
     #[test]
     fn color_bits_set_the_levels() {
-        let eight = Look { snap: false, affine: false, color_bits: 8 };
+        let eight = Look { snap: false, affine: false, color_bits: 8, grid: 0 };
         let (_, fs) = apply(VS, FS, &eight, (1, 1)).unwrap();
         assert!(fs.contains("* 255.0) / 255.0"));
+    }
+
+    #[test]
+    fn grid_overrides_the_scene_size() {
+        let coarse = Look { grid: 16, ..PSX };
+        let (vs, _) = apply(VS, FS, &coarse, (640, 480)).unwrap();
+        assert!(vs.contains("grid = vec2(16.0, 16.0) * 0.5"), "the look's grid wins over the scene");
+        let (vs, _) = apply(VS, FS, &PSX, (640, 480)).unwrap();
+        assert!(vs.contains("grid = vec2(640.0, 480.0) * 0.5"), "grid 0 uses the scene size");
+        let huge = Look { grid: 5000, ..PSX };
+        assert!(apply(VS, FS, &huge, (1, 1)).is_err(), "grid above 4096");
     }
 
     #[test]
@@ -150,7 +168,7 @@ mod tests {
         assert!(apply(VS, no_out, &CLEAN, (1, 1)).is_ok(), "clean look does not need the output");
         let two = "void main() {}\nvoid main() {}\n";
         assert!(apply(two, FS, &PSX, (1, 1)).is_err(), "two mains");
-        let too_many = Look { snap: true, affine: true, color_bits: 9 };
+        let too_many = Look { snap: true, affine: true, color_bits: 9, grid: 0 };
         assert!(apply(VS, FS, &too_many, (1, 1)).is_err(), "colorBits above 8");
     }
 }
