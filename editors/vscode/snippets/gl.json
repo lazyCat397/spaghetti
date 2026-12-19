@@ -1,0 +1,151 @@
+{
+  "GL window and loop": {
+    "prefix": [
+      "glloop",
+      "gl loop"
+    ],
+    "description": "A window and its frame loop (the loop ends when the window closes). Named arguments: width, height, title",
+    "body": [
+      "let w = gl.window(width: ${1:640}, height: ${2:480}, title: \"${3:scene}\")",
+      "",
+      "while (w.open()) {",
+      "    let dt = w.nextFrame()",
+      "",
+      "    w.clear(0.05, 0.05, 0.08, 1.0)",
+      "    $0",
+      "}",
+      "",
+      "w.kill()"
+    ]
+  },
+  "GL scene resolution": {
+    "prefix": [
+      "glscene",
+      "gl scene"
+    ],
+    "description": "Draw the scene at a small size and scale it to the window (fit keeps square pixels; nearest or linear fill the window)",
+    "body": [
+      "w.resolution(width: ${1:160}, height: ${2:120})",
+      "w.scaling(mode: \"${3|fit,nearest,linear|}\")"
+    ]
+  },
+  "GL shaders": {
+    "prefix": [
+      "glshader",
+      "gl shader"
+    ],
+    "description": "A vertex and a fragment shader with the mesh inputs (position, normal, uv, color)",
+    "body": [
+      "let vs: string =",
+      "\"#version 330 core",
+      "in vec3 position;",
+      "in vec3 normal;",
+      "in vec2 uv;",
+      "in vec3 color;",
+      "uniform mat4 model;",
+      "uniform mat4 view;",
+      "uniform mat4 proj;",
+      "out vec3 vNormal;",
+      "out vec2 vUv;",
+      "",
+      "void main() {",
+      "    gl_Position = proj * view * model * vec4(position, 1.0);",
+      "    vNormal = normal;",
+      "    vUv = uv;",
+      "}\"",
+      "",
+      "let fs: string =",
+      "\"#version 330 core",
+      "in vec3 vNormal;",
+      "in vec2 vUv;",
+      "uniform sampler2D tex;",
+      "out vec4 fragColor;",
+      "",
+      "void main() {",
+      "    fragColor = texture(tex, vUv);",
+      "}\""
+    ]
+  },
+  "GL program with a look": {
+    "prefix": [
+      "glprogram",
+      "gl program"
+    ],
+    "description": "Compile the shaders with a look. The third argument is gl.lookPsx(), gl.lookClean() or a Look value such as Look { colorBits: 4 }",
+    "body": [
+      "let shader = w.programLook(${1:vs}, ${2:fs}, ${3:gl.lookPsx()})"
+    ]
+  },
+  "GL mesh": {
+    "prefix": [
+      "glmesh",
+      "gl mesh"
+    ],
+    "description": "A mesh from the library: a sphere or a cube",
+    "body": [
+      "let ${1:ball} = w.mesh(gl.sphereData(radius: 1.0, slices: 48, stacks: 24))"
+    ]
+  },
+  "GL texture": {
+    "prefix": [
+      "gltex",
+      "gl texture"
+    ],
+    "description": "A PNG texture, sharp pixels. The path is relative to the .spg file",
+    "body": [
+      "let ${1:tex} = w.texture(\"${2:textures/stone.png}\")"
+    ]
+  },
+  "GL uniforms and draw": {
+    "prefix": [
+      "gldraw",
+      "gl draw"
+    ],
+    "description": "The uniforms struct and the draw call. The fields must match the shader's uniform names and types",
+    "body": [
+      "struct Uniforms {",
+      "    model: Mat4,",
+      "    view: Mat4,",
+      "    proj: Mat4",
+      "}",
+      "",
+      "w.draw(${1:shader}, ${2:mesh}, Uniforms { model: ${3:mat4.identity()}, view: ${4:view}, proj: ${5:proj} })"
+    ]
+  },
+  "GL keys and mouse": {
+    "prefix": [
+      "glkey",
+      "gl key"
+    ],
+    "description": "Keys held and pressed, mouse drag and wheel. Names: letters, left, right, up, down, space, escape, enter, tab, shift",
+    "body": [
+      "if (w.keyDown(\"${1:left}\")) { ${2:angle} -= ${3:speed} * dt }",
+      "if (w.keyPressed(\"${4:space}\")) { ${5:spin} = !${5:spin} }",
+      "if (w.mouseDown(\"left\")) { ${6:yaw} += w.mouseDX().float() * 0.01 }",
+      "${7:dist} -= w.scroll() * 0.3"
+    ]
+  },
+  "GL screenshot": {
+    "prefix": [
+      "glshot",
+      "gl shot"
+    ],
+    "description": "Save the frame as a PNG. Call it after the draw and before nextFrame. The path is relative to the .spg file",
+    "body": [
+      "w.screenshot(\"${1:frame.png}\")"
+    ]
+  },
+  "GL orbit camera": {
+    "prefix": [
+      "glorbit",
+      "gl orbit"
+    ],
+    "description": "A camera that orbits the origin: yaw and pitch from the mouse, dist from the wheel. Needs attach #mat4",
+    "body": [
+      "let view = mat4.multiply(",
+      "    mat4.translate(0.0, 0.0, -${1:dist}),",
+      "    mat4.multiply(mat4.rotateX(${2:pitch}), mat4.rotateY(${3:yaw}))",
+      ")"
+    ]
+  }
+}

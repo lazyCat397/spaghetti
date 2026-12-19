@@ -255,11 +255,25 @@ function loadUiSnippets(ctx) {
   }
 }
 
-/** the ui snippets for this document; none after `.`, `@`, `#` or `>` (those open other lists) */
-function uiSnippetItems(doc, trigger) {
-  if (!uiSnippets.length || ['.', '@', '#', '>'].includes(trigger)) return [];
-  if (!UI_INSTALL.test(doc.getText())) return [];
-  return uiSnippets.map((s) => {
+// gl snippets: snippets/gl.json, read at activation; they appear only once `attach #gl` is in the document
+const GL_INSTALL = /^\s*attach\s*#gl\b/m;
+let glSnippets = [];
+
+function loadGlSnippets(ctx) {
+  try {
+    const file = path.join(ctx.extensionPath, 'snippets', 'gl.json');
+    const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+    glSnippets = Object.entries(all).map(([name, s]) => ({ name, ...s }));
+  } catch (e) {
+    log(`gl snippets not loaded: ${e.message}`);
+  }
+}
+
+/** the snippets of one library for this document; none after `.`, `@`, `#` or `>` (those open other lists) */
+function libSnippetItems(list, install, doc, trigger) {
+  if (!list.length || ['.', '@', '#', '>'].includes(trigger)) return [];
+  if (!install.test(doc.getText())) return [];
+  return list.map((s) => {
     const prefixes = Array.isArray(s.prefix) ? s.prefix : [s.prefix];
     const item = new vscode.CompletionItem(prefixes[0], vscode.CompletionItemKind.Snippet);
     item.insertText = new vscode.SnippetString(Array.isArray(s.body) ? s.body.join('\n') : s.body);
@@ -268,6 +282,16 @@ function uiSnippetItems(doc, trigger) {
     item.documentation = s.description;
     return item;
   });
+}
+
+/** the ui snippets for this document */
+function uiSnippetItems(doc, trigger) {
+  return libSnippetItems(uiSnippets, UI_INSTALL, doc, trigger);
+}
+
+/** the gl snippets for this document */
+function glSnippetItems(doc, trigger) {
+  return libSnippetItems(glSnippets, GL_INSTALL, doc, trigger);
 }
 
 /** LSP CompletionItem -> vscode.CompletionItem */
@@ -390,6 +414,7 @@ async function runSpg(sub, arg) {
 
 async function activate(ctx) {
   loadUiSnippets(ctx);
+  loadGlSnippets(ctx);
   context = ctx;
   output = vscode.window.createOutputChannel('Spaghetti');
   diagnostics = vscode.languages.createDiagnosticCollection('spg');
@@ -434,8 +459,9 @@ async function activate(ctx) {
 
     vscode.languages.registerCompletionItemProvider(LANG, {
       async provideCompletionItems(doc, position, _token, context) {
-        // the ui snippets are only for documents that attach ui (they are not in the global snippet list)
-        const snippetItems = uiSnippetItems(doc, context && context.triggerCharacter);
+        // the ui and gl snippets are only for documents that attach those libraries (they are not in the global snippet list)
+        const trigger = context && context.triggerCharacter;
+        const snippetItems = [...uiSnippetItems(doc, trigger), ...glSnippetItems(doc, trigger)];
         if (!client || !client.alive) return snippetItems.length ? snippetItems : undefined;
         // '#' opens the list only right after `attach #` (the libraries); anywhere else
         // (a comment, a string, a `#>` directive) it stays quiet

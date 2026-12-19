@@ -21,11 +21,6 @@
   ],
   "icon": "images/icon.png",
   "main": "./extension.js",
-  "activationEvents": [
-    "onLanguage:spg",
-    "onCommand:spg.run",
-    "onCommand:spg.check"
-  ],
   "contributes": {
     "configurationDefaults": {
       "[spg]": {
