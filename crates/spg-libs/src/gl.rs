@@ -39,6 +39,7 @@ pub static MODULE: NativeModule = NativeModule {
                 ("resolution", "resolution"),
                 ("scaling", "scaling"),
                 ("programLook", "programLook"),
+                ("screenshot", "screenshot"),
                 ("pixel", "pixel"),
                 ("kill", "kill"),
                 ("mesh", "mesh"),
@@ -69,6 +70,7 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "resolution", sig: "(w: Window, width: int, height: int) -> void", doc: "draws the scene at this size and scales it to the window; 0, 0 turns it off", call: resolution },
         NativeFn { name: "scaling", sig: "(w: Window, mode: string) -> void", doc: "how the scene is scaled to the window: 'fit' (default, whole multiples), 'nearest' or 'linear'", call: scaling },
         NativeFn { name: "programLook", sig: "(w: Window, vertex: string, fragment: string, look: Look) -> Shader", doc: "like program, with a look (gl.lookPsx() or gl.lookClean()) applied to the sources", call: program_look },
+        NativeFn { name: "screenshot", sig: "(w: Window, path: string) -> void", doc: "saves the window as a PNG at its size, as it is shown. call it after draw and before nextFrame. the path is relative to the .spg file", call: screenshot },
         NativeFn { name: "clear", sig: "(w: Window, r: float, g: float, b: float, a: float) -> void", doc: "clears the frame with a color (0.0 to 1.0, alpha included)", call: clear },
         NativeFn { name: "pixel", sig: "(w: Window, x: int, y: int) -> int", doc: "the color of a pixel as 0xRRGGBBAA (for tests)", call: pixel },
         NativeFn { name: "keyDown", sig: "(w: Window, key: string) -> bool", doc: "true while the key is held: letters (lowercase), left, right, up, down, space, escape, enter, tab, shift", call: key_down },
@@ -224,6 +226,23 @@ fn scaling(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     let mode = gl_core::Scaling::from_name(&name)
         .ok_or_else(|| LibError::new(F, format!("unknown scaling '{name}': use \"fit\", \"nearest\" or \"linear\"")))?;
     with_window(&args, F, |w| w.set_scaling(mode))?;
+    Ok(LibValue::Void)
+}
+
+// w.screenshot(path): the frame as it is shown, written as a PNG
+fn screenshot(ctx: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "w.screenshot";
+    let wh = handle_of(&args[0], "Window", F)?;
+    let path = match &args[1] {
+        LibValue::Str(s) => s.clone(),
+        _ => return Err(LibError::new(F, "expected the file path as text")),
+    };
+    let resolved = resolve_path(ctx, &path);
+    WINDOWS.with(|ws| {
+        let ws = ws.borrow();
+        let win = ws.get(wh).map_err(|_| LibError::new(F, "the window is closed or was killed"))?;
+        win.screenshot(&resolved).map_err(|e| LibError::new(F, format!("\"{path}\": {e}")))
+    })?;
     Ok(LibValue::Void)
 }
 

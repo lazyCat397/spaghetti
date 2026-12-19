@@ -553,6 +553,30 @@ impl GlWindow {
         Some(out)
     }
 
+    /// saves the window as a PNG at its size, as it is shown. call it after the draw of the
+    /// frame and before nextFrame: it reads what is being drawn right now. the scene, when there
+    /// is one, is scaled into the window first, so the file matches the screen
+    pub fn screenshot(&self, path: &std::path::Path) -> Result<(), String> {
+        let live = self.app.live.as_ref().ok_or("the window is closed")?;
+        present_scene(live);
+        let size = live.window.inner_size();
+        let (w, h) = (size.width, size.height);
+        let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+        unsafe {
+            live.gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+            live.gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut pixels)));
+        }
+        // the frame goes on: the draws after the screenshot still go to the scene
+        bind_scene(live);
+        // GL counts rows from the bottom; the file starts at the top
+        let row = (w as usize) * 4;
+        let mut top_first = Vec::with_capacity(pixels.len());
+        for y in (0..h as usize).rev() {
+            top_first.extend_from_slice(&pixels[y * row..(y + 1) * row]);
+        }
+        crate::screenshot::write_png(path, w, h, &top_first)
+    }
+
     /// closes the window and drops its context
     pub fn kill(&mut self) {
         self.app.closed = true;

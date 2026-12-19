@@ -9,6 +9,7 @@ pub use glow;
 pub mod mat4;
 pub mod registry;
 pub mod screen;
+pub mod screenshot;
 pub mod texture;
 pub mod window;
 
@@ -16,5 +17,6 @@ pub use gpu::{cube, sphere, check_attributes, meshes_created, shaders_created, v
 pub use registry::{kill_owned, Handle, HandleError, Owned, Registry};
 pub use texture::{decode_png, Filter, GpuTexture, Image};
 pub use look::{Look, CLEAN, PSX};
+pub use screenshot::write_png;
 pub use screen::{destination, valid_size, Scaling};
 pub use window::GlWindow;
