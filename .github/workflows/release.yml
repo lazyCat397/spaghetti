@@ -175,13 +175,12 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    # the only job that writes: the GITHUB_TOKEN may create the release in this repository
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0   # the notes list the commits since the previous tag
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
@@ -198,7 +197,15 @@ jobs:
 
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" assets/* --clobber --repo "$REPO"
-            gh release edit "$TAG" --repo "$REPO" --title "Spaghetti $TAG" --notes "$NOTES"
+            gh release edit "$TAG" \
+              --repo "$REPO" \
+              --title "Spaghetti $TAG" \
+              --notes "$NOTES" \
+              --draft=false
           else
-            gh release create "$TAG" assets/* --repo "$REPO" --title "Spaghetti $TAG" --notes "$NOTES"
+            gh release create "$TAG" assets/* \
+              --repo "$REPO" \
+              --title "Spaghetti $TAG" \
+              --notes "$NOTES" \
+              --verify-tag
           fi
