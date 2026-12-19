@@ -23,6 +23,8 @@ pub static MODULE: NativeModule = NativeModule {
         // the data of a mesh is public: the program builds it, like PsResult is read
         "struct MeshData {\n    public vertices: array<float>,\n    public indices: array<int>\n}\n",
         "struct Texture {\n    id: int\n}\n",
+        // the PS1 look: snap, affine texturing and bits per color channel (0 = off)
+        "struct Look {\n    public snap: bool,\n    public affine: bool,\n    public colorBits: int\n}\n",
         // what the driver reports, read from the live context (w.info())
         "struct GlInfo {\n    public vendor: string,\n    public renderer: string,\n    public version: string\n}\n",
     ],
@@ -34,6 +36,9 @@ pub static MODULE: NativeModule = NativeModule {
                 ("open", "isOpen"),
                 ("nextFrame", "nextFrame"),
                 ("clear", "clear"),
+                ("resolution", "resolution"),
+                ("scaling", "scaling"),
+                ("programLook", "programLook"),
                 ("pixel", "pixel"),
                 ("kill", "kill"),
                 ("mesh", "mesh"),
@@ -61,6 +66,9 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "window", sig: "(width: int, height: int, title: string) -> Window", doc: "opens a window with an OpenGL 3.3 core context", call: window },
         NativeFn { name: "isOpen", sig: "(w: Window) -> bool", doc: "false once the window is closed or killed", call: is_open },
         NativeFn { name: "nextFrame", sig: "(w: Window) -> float", doc: "presents the frame drawn since the last call; gives the seconds since then", call: next_frame },
+        NativeFn { name: "resolution", sig: "(w: Window, width: int, height: int) -> void", doc: "draws the scene at this size and scales it to the window; 0, 0 turns it off", call: resolution },
+        NativeFn { name: "scaling", sig: "(w: Window, mode: string) -> void", doc: "how the scene is scaled to the window: 'fit' (default, whole multiples), 'nearest' or 'linear'", call: scaling },
+        NativeFn { name: "programLook", sig: "(w: Window, vertex: string, fragment: string, look: Look) -> Shader", doc: "like program, with a look (gl.lookPsx() or gl.lookClean()) applied to the sources", call: program_look },
         NativeFn { name: "clear", sig: "(w: Window, r: float, g: float, b: float, a: float) -> void", doc: "clears the frame with a color (0.0 to 1.0, alpha included)", call: clear },
         NativeFn { name: "pixel", sig: "(w: Window, x: int, y: int) -> int", doc: "the color of a pixel as 0xRRGGBBAA (for tests)", call: pixel },
         NativeFn { name: "keyDown", sig: "(w: Window, key: string) -> bool", doc: "true while the key is held: letters (lowercase), left, right, up, down, space, escape, enter, tab, shift", call: key_down },
@@ -82,6 +90,8 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "texture", sig: "(w: Window, path: string) -> Texture", doc: "loads a PNG (path relative to the .spg file) as an RGBA texture, sharp pixels (nearest)", call: texture },
         NativeFn { name: "textureSmooth", sig: "(w: Window, path: string) -> Texture", doc: "like texture, but blends neighbouring pixels (linear)", call: texture_smooth },
         NativeFn { name: "killTexture", sig: "(t: Texture) -> void", doc: "frees a texture now. killing it twice is an error", call: kill_texture },
+        NativeFn { name: "lookPsx", sig: "() -> Look", doc: "the PS1 look: snap, affine texturing, 5 bits per channel", call: look_psx },
+        NativeFn { name: "lookClean", sig: "() -> Look", doc: "no look: the shaders go through unchanged", call: look_clean },
         NativeFn { name: "info", sig: "(w: Window) -> GlInfo", doc: "what the driver reports: vendor, renderer and GL version", call: info },
         NativeFn { name: "sphereData", sig: "(radius: float, slices: int, stacks: int) -> MeshData", doc: "a sphere centred on the origin, with normals and uv: slices around, stacks from pole to pole (slices >= 3, stacks >= 2)", call: sphere_data },
         NativeFn { name: "cubeData", sig: "() -> MeshData", doc: "a unit cube (-1 to 1): 24 vertices, one color per face, 36 indices", call: cube_data },
@@ -183,6 +193,37 @@ fn clear(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
     let b = float_arg(&args[3], F)?;
     let a = float_arg(&args[4], F)?;
     with_window(&args, F, |w| w.clear(r, g, b, a))?;
+    Ok(LibValue::Void)
+}
+
+// the scene's internal size: it is drawn at this size and scaled to the window. 0, 0 turns it off
+fn resolution(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "w.resolution";
+    let (width, height) = match (&args[1], &args[2]) {
+        (LibValue::Int(w), LibValue::Int(h)) => (*w, *h),
+        _ => return Err(LibError::new(F, "expected int width and height")),
+    };
+    let size = if width == 0 && height == 0 {
+        None
+    } else if gl_core::valid_size(width, height) {
+        Some((width as u32, height as u32))
+    } else {
+        return Err(LibError::new(F, "expected a size from 1 to 4096, or 0, 0 to turn it off"));
+    };
+    with_window(&args, F, |w| w.set_internal(size))?.map_err(|e| LibError::new(F, e))?;
+    Ok(LibValue::Void)
+}
+
+// how the scene is scaled to the window: "fit", "nearest" or "linear"
+fn scaling(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "w.scaling";
+    let name = match &args[1] {
+        LibValue::Str(s) => s.clone(),
+        _ => return Err(LibError::new(F, "expected a string: \"fit\", \"nearest\" or \"linear\"")),
+    };
+    let mode = gl_core::Scaling::from_name(&name)
+        .ok_or_else(|| LibError::new(F, format!("unknown scaling '{name}': use \"fit\", \"nearest\" or \"linear\"")))?;
+    with_window(&args, F, |w| w.set_scaling(mode))?;
     Ok(LibValue::Void)
 }
 
@@ -371,6 +412,62 @@ fn draw(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
         })
     })?;
     Ok(LibValue::Void)
+}
+
+// ---- the PS1 look ----------------------------------------------------------------------
+fn look_record(snap: bool, affine: bool, color_bits: i64) -> LibValue {
+    LibValue::record(
+        "Look",
+        vec![("snap", LibValue::Bool(snap)), ("affine", LibValue::Bool(affine)), ("colorBits", LibValue::Int(color_bits))],
+    )
+}
+
+fn look_psx(_: &CallCtx, _args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    Ok(look_record(true, true, 5))
+}
+
+fn look_clean(_: &CallCtx, _args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    Ok(look_record(false, false, 0))
+}
+
+// reads a Look struct: snap and affine as bool, colorBits as an int from 0 to 8
+fn look_of(v: &LibValue, f: &'static str) -> Result<gl_core::Look, LibError> {
+    let fields = match v {
+        LibValue::Struct { name, fields } if name == "Look" => fields,
+        _ => return Err(LibError::new(f, "expected a Look: use gl.lookPsx() or gl.lookClean()")),
+    };
+    let get = |k: &str| fields.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let snap = match get("snap") {
+        Some(LibValue::Bool(b)) => *b,
+        _ => return Err(LibError::new(f, "Look.snap must be a bool")),
+    };
+    let affine = match get("affine") {
+        Some(LibValue::Bool(b)) => *b,
+        _ => return Err(LibError::new(f, "Look.affine must be a bool")),
+    };
+    let color_bits = match get("colorBits") {
+        Some(LibValue::Int(i)) if (0..=8).contains(i) => *i as u32,
+        _ => return Err(LibError::new(f, "Look.colorBits must be an int from 0 (off) to 8")),
+    };
+    Ok(gl_core::Look { snap, affine, color_bits })
+}
+
+// w.programLook(vertex, fragment, look): the same as w.program, with the look applied
+fn program_look(_: &CallCtx, args: Vec<LibValue>) -> Result<LibValue, LibError> {
+    const F: &str = "w.programLook";
+    let wh = handle_of(&args[0], "Window", F)?;
+    let (vs, fs) = match (&args[1], &args[2]) {
+        (LibValue::Str(v), LibValue::Str(f)) => (v.clone(), f.clone()),
+        _ => return Err(LibError::new(F, "expected the vertex and fragment sources as text")),
+    };
+    let look = look_of(&args[3], F)?;
+    let gpu = WINDOWS.with(|ws| {
+        let ws = ws.borrow();
+        let win = ws.get(wh).map_err(|_| LibError::new(F, "the window is closed or was killed"))?;
+        win.create_shader_look(&vs, &fs, &look).map_err(|e| LibError::new(F, e))
+    })?;
+    let h = RESOURCES.with(|rs| rs.borrow_mut().insert(Owned { owner: wh, value: Resource::Shader(gpu) }));
+    Ok(LibValue::record("Shader", vec![("id", LibValue::Int(encode(h)))]))
 }
 
 // ---- driver info ------------------------------------------------------------------------

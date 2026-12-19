@@ -12,6 +12,7 @@ use glutin::display::{GetGlDisplay, GlDisplay};
 use glutin::surface::{GlSurface, Surface, WindowSurface};
 use glutin_winit::{DisplayBuilder, GlWindow as _};
 use raw_window_handle::HasWindowHandle;
+use crate::screen::{destination, Scaling};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
@@ -20,11 +21,103 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::platform::pump_events::EventLoopExtPumpEvents;
 use winit::window::{Window, WindowAttributes, WindowId};
 
+/// the render target of the scene: a framebuffer with a color texture and a depth buffer
+struct Target {
+    fb: glow::Framebuffer,
+    color: glow::Texture,
+    depth: glow::Renderbuffer,
+    size: (u32, u32),
+}
+
+impl Target {
+    fn create(gl: &glow::Context, size: (u32, u32)) -> Result<Target, String> {
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        unsafe {
+            let fb = gl.create_framebuffer()?;
+            let color = gl.create_texture()?;
+            let depth = gl.create_renderbuffer()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(color));
+            // the scene is sharp: no filtering, no mipmaps
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                w,
+                h,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(None),
+            );
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fb));
+            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(color), 0);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, w, h);
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(depth));
+            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            if status != glow::FRAMEBUFFER_COMPLETE {
+                gl.delete_framebuffer(fb);
+                gl.delete_texture(color);
+                gl.delete_renderbuffer(depth);
+                return Err(format!("the render target is not complete (status {status:#x})"));
+            }
+            Ok(Target { fb, color, depth, size })
+        }
+    }
+
+    fn delete(self, gl: &glow::Context) {
+        unsafe {
+            gl.delete_framebuffer(self.fb);
+            gl.delete_texture(self.color);
+            gl.delete_renderbuffer(self.depth);
+        }
+    }
+}
+
 struct Live {
-    _window: Window,
+    window: Window,
     surface: Surface<WindowSurface>,
     context: PossiblyCurrentContext,
     gl: glow::Context,
+    // the scene's render target, when a resolution is set; how it is scaled to the window
+    target: Option<Target>,
+    scaling: Scaling,
+}
+
+/// the scene draws into its render target: the framebuffer and the viewport of the internal size
+fn bind_scene(live: &Live) {
+    if let Some(t) = &live.target {
+        unsafe {
+            live.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(t.fb));
+            live.gl.viewport(0, 0, t.size.0 as i32, t.size.1 as i32);
+        }
+    }
+}
+
+/// scales the scene to the window with the chosen filter. the border (fit only) is black
+fn present_scene(live: &Live) {
+    let Some(t) = &live.target else { return };
+    let size = live.window.inner_size();
+    let (ww, wh) = (size.width, size.height);
+    let (x0, y0, x1, y1) = destination(t.size, (ww, wh), live.scaling);
+    let filter = if live.scaling == Scaling::Linear { glow::LINEAR } else { glow::NEAREST };
+    unsafe {
+        let gl = &live.gl;
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.viewport(0, 0, ww as i32, wh as i32);
+        gl.clear_color(0.0, 0.0, 0.0, 1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(t.fb));
+        gl.blit_framebuffer(0, 0, t.size.0 as i32, t.size.1 as i32, x0, y0, x1, y1, glow::COLOR_BUFFER_BIT, filter);
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+    }
 }
 
 struct App {
@@ -136,7 +229,7 @@ impl App {
         let gl = unsafe { glow::Context::from_loader_function_cstr(|s| display.get_proc_address(s)) };
         // hidden faces are removed by depth: the nearest fragment wins, whatever the draw order
         unsafe { gl.enable(glow::DEPTH_TEST) };
-        Ok(Live { _window: window, surface, context, gl })
+        Ok(Live { window, surface, context, gl, target: None, scaling: Scaling::Fit })
     }
 }
 
@@ -360,6 +453,57 @@ impl GlWindow {
         self.app.live.is_some() && !self.app.closed
     }
 
+    /// draws the scene at this internal size and scales it to the window (see `present`).
+    /// None goes back to drawing straight into the window
+    pub fn set_internal(&mut self, size: Option<(u32, u32)>) -> Result<(), String> {
+        let live = self.app.live.as_mut().ok_or("the window is closed")?;
+        if let Some(old) = live.target.take() {
+            old.delete(&live.gl);
+        }
+        match size {
+            Some(s) => {
+                live.target = Some(Target::create(&live.gl, s)?);
+                bind_scene(live);
+            }
+            None => unsafe {
+                let window = live.window.inner_size();
+                live.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+                live.gl.viewport(0, 0, window.width as i32, window.height as i32);
+            },
+        }
+        Ok(())
+    }
+
+    /// compiles a shader with the PS1 look applied to its sources. the snap grid is the scene's
+    /// internal size, or the window size when there is no scene: set the resolution first
+    pub fn create_shader_look(&self, vertex: &str, fragment: &str, look: &crate::look::Look) -> Result<crate::gpu::GpuShader, String> {
+        let live = self.app.live.as_ref().ok_or("the window is closed")?;
+        let size = match &live.target {
+            Some(t) => t.size,
+            None => {
+                let s = live.window.inner_size();
+                (s.width, s.height)
+            }
+        };
+        let (vs, fs) = crate::look::apply(vertex, fragment, look, size)?;
+        self.create_shader(&vs, &fs)
+    }
+
+    /// how the scene is scaled to the window: fit (default), nearest or linear
+    pub fn set_scaling(&mut self, scaling: Scaling) {
+        if let Some(live) = self.app.live.as_mut() {
+            live.scaling = scaling;
+        }
+    }
+
+    /// scales the scene into the window's back buffer, without swapping. next_frame does this
+    /// and then swaps; a test can call it alone and read the window's pixels
+    pub fn present(&self) {
+        if let Some(live) = &self.app.live {
+            present_scene(live);
+        }
+    }
+
     /// presents the frame drawn since the last call, handles the window events, and gives
     /// back the seconds since the previous call
     pub fn next_frame(&mut self) -> f64 {
@@ -367,7 +511,10 @@ impl GlWindow {
         self.app.begin_frame();
         self.event_loop.pump_app_events(Some(Duration::ZERO), &mut self.app);
         if let Some(live) = &self.app.live {
+            present_scene(live);
             let _ = live.surface.swap_buffers(&live.context);
+            // the next frame draws into the scene again
+            bind_scene(live);
         }
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f64();
