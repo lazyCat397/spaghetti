@@ -1,10 +1,12 @@
 # The `gl` library
 
-`gl` draws 3D scenes with OpenGL 3.3. It opens a window, and gives you meshes, shaders, textures, input and a way to draw the scene at a small size and scale it up with sharp pixels. Matrices (the camera, the model transform) come from `#mat4`, which has its own page.
+`gl` draws 3D scenes with OpenGL 3.3. It opens a window, and gives you meshes, shaders, textures, input and a way to draw the scene at a small size and scale it up with sharp pixels. Matrices (the camera, the model transform) come from `#mat4`, see [mat4.md](mat4.md).
 
 ```typescript
 attach #gl
 ```
+
+![A 512 texture, drawn at the window's own resolution, with no look](images/gl-hero.png)
 
 ## Opening a window
 
@@ -45,7 +47,9 @@ w.scaling(mode: "fit")
 
 `w.resolution(width: 0, height: 0)` goes back to drawing at the size of the window.
 
-![The same scene, at 160x120 scaled with fit](images/gl-scaling-fit.png)
+![The same sphere at 320x240, 160x120 and 80x60: the smaller the scene, the bigger the pixels](images/gl-resolution.png)
+
+![The same 160x120 scene scaled with fit, nearest and linear](images/gl-scaling-modes.png)
 
 ## Shaders
 
@@ -96,7 +100,7 @@ let plain = w.programLook(vs, fs, gl.lookClean())
 let chunky = w.programLook(vs, fs, Look { grid: 40 })
 ```
 
-![The same sphere with a clean look and with the default look](images/gl-look-compare.png)
+![Four looks: clean, the default look, 3 bits per channel, and a snap grid of 24 pixels](images/gl-looks.png)
 
 ## Meshes and textures
 
@@ -115,6 +119,8 @@ let tex = w.texture("textures/horror_stone_128.png")
 
 A texture is a value in the uniforms, like any other. In the shader it is a `sampler2D`.
 
+![The same sphere with a 512, a 128 and a 64 texture](images/gl-texture-size.png)
+
 ## Input and time
 
 ```typescript
@@ -130,6 +136,18 @@ dist -= w.scroll() * 0.3
 - Keys: letters (lowercase), `left`, `right`, `up`, `down`, `space`, `escape`, `enter`, `tab`, `shift`.
 - `mouseDown` takes `"left"`, `"right"` or `"middle"`.
 - `mouseDX` and `mouseDY` give the movement since the last frame, in pixels. `scroll` gives the wheel, in lines: positive is up.
+
+## Screenshots
+
+`w.screenshot` saves the window as a PNG, at the size of the window and exactly as it is shown. The path is relative to the `.spg` file. Call it after the draw of the frame and before `w.nextFrame`:
+
+```typescript
+w.clear(0.05, 0.05, 0.08, 1.0)
+w.draw(shader, mesh, Uniforms { model: mat4.identity(), view: view, proj: proj })
+w.screenshot("frame.png")
+```
+
+With a scene set by `w.resolution`, the scene is scaled into the window first, so the file shows the same thing the window shows. A path in a folder that does not exist is an error.
 
 ## Full demos
 
@@ -247,8 +265,27 @@ struct Uniforms { model: Mat4, view: Mat4, proj: Mat4 }
 
 let w = gl.window(width: 800, height: 600, title: "cube")
 
-let vs: string = "#version 330 core\nin vec3 position;\nin vec3 color;\nuniform mat4 model;\nuniform mat4 view;\nuniform mat4 proj;\nout vec3 vColor;\nvoid main() {\n    gl_Position = proj * view * model * vec4(position, 1.0);\n    vColor = color;\n}"
-let fs: string = "#version 330 core\nin vec3 vColor;\nout vec4 fragColor;\nvoid main() {\n    fragColor = vec4(vColor, 1.0);\n}"
+let vs: string =
+"#version 330 core
+in vec3 position;
+in vec3 color;
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 proj;
+out vec3 vColor;
+
+void main() {
+    gl_Position = proj * view * model * vec4(position, 1.0);
+    vColor = color;
+}"
+let fs: string =
+"#version 330 core
+in vec3 vColor;
+out vec4 fragColor;
+
+void main() {
+    fragColor = vec4(vColor, 1.0);
+}"
 let shader = w.program(vs, fs)
 let cube = w.mesh(gl.cubeData())
 
