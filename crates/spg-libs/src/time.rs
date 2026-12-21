@@ -18,6 +18,7 @@ pub static MODULE: NativeModule = NativeModule {
         NativeFn { name: "now", sig: "() -> string", doc: "the current date and time as text", call: now },
         NativeFn { name: "unix", sig: "() -> int", doc: "milliseconds since 1970 (the Unix epoch), as an int", call: unix },
         NativeFn { name: "elapsed", sig: "() -> string", doc: "time since the program started, as text", call: elapsed },
+        NativeFn { name: "uptime", sig: "() -> int", doc: "milliseconds since the program started, as an int", call: uptime },
         NativeFn { name: "sleep", sig: "(ms: int) -> void", doc: "pause for n milliseconds. other tasks keep running meanwhile", call: sleep },
     ],
 };
@@ -52,6 +53,11 @@ fn now(_: &CallCtx, _: Vec<LibValue>) -> Result<LibValue, LibError> {
 /// @time.unix(): whole ms since 1970-01-01 UTC. wall clock, so it can jump around.
 fn unix(_: &CallCtx, _: Vec<LibValue>) -> Result<LibValue, LibError> {
     Ok(LibValue::Int(unix_millis()))
+}
+
+/// @time.uptime(): whole ms since the program started (monotonic clock), as an int, so it can be compared and subtracted.
+fn uptime(_: &CallCtx, _: Vec<LibValue>) -> Result<LibValue, LibError> {
+    Ok(LibValue::Int(program_start().elapsed().as_millis() as i64))
 }
 
 /// @time.elapsed(): time since the program started (monotonic clock), already formatted in

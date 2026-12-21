@@ -89,6 +89,26 @@ println(@sys.platform())   // linux
 println(@sys.cwd() != "")   // true
 ```
 
+### Version, processor and process id
+
+**`@sys.version()`** returns the version of `spg` that runs the program, as text:
+
+```typescript
+println(@sys.version())   // 1.0.0
+```
+
+**`@sys.arch()`** returns the processor architecture: `"x64"` for 64-bit Intel and AMD, `"arm64"` for 64-bit ARM. Any other processor gives the name the platform uses for it:
+
+```typescript
+println(@sys.arch())   // x64
+```
+
+**`@sys.pid()`** returns the id of the running process, as an `int`:
+
+```typescript
+println(@sys.pid() > 0)   // true
+```
+
 ### Ending the program
 
 **`@sys.exit(code)`** ends the program right away with that exit code. Anything printed before it is shown:
@@ -156,6 +176,14 @@ let start = @time.unix()
 
 let took = @time.unix() - start
 println("took " + @into.string(took) + " ms")
+```
+
+**`@time.uptime()`** returns the milliseconds since the program started, as an `int`. It uses the same clock as `@time.elapsed()`, so it does not jump when the system clock changes. Unlike `elapsed()`, which returns text for people to read, this one can be compared and subtracted:
+
+```typescript
+let start = @time.uptime()
+// ... work ...
+println(@time.uptime() - start >= 0)   // true
 ```
 
 ### Pausing

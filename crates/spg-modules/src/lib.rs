@@ -200,7 +200,7 @@ pub fn resolve_collect(
     }
     let mut stmts = prelude;
     stmts.extend(r.merged);
-    Ok((Program { stmts, natives: r.natives }, r.sources))
+    Ok((Program { stmts, natives: r.natives, entry: Some(canonical.to_string_lossy().into_owned()) }, r.sources))
 }
 
 /// `canonicalize`, except that a path in the overlay gets taken lexically

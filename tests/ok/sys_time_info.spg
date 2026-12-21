@@ -1,0 +1,5 @@
+println(@sys.pid() > 0)
+println(@time.uptime() >= 0)
+println(@sys.version())
+println(@sys.arch().len() > 0)
+println(@time.uptime() >= @time.uptime() - 1)

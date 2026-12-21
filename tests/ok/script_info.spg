@@ -1,0 +1,10 @@
+// the script facts come from where each call is written
+println(@file.name(@script.file()))
+println(@script.line())
+println(@script.column())
+println(@script.isEntry())
+fn where() {
+    println(@script.func())
+}
+where()
+println(@script.func())

@@ -235,7 +235,7 @@ impl Parser {
             stmts.append(&mut self.pending);
         }
         let stmts = crate::curly::expand_stmts(stmts)?;
-        Ok((Program { stmts, natives: Vec::new() }, self.public_aliases))
+        Ok((Program { stmts, natives: Vec::new(), entry: None }, self.public_aliases))
     }
 
     // navigation helpers (lost, but found)

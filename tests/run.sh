@@ -581,7 +581,7 @@ err ns_reservado_param.spg  "'@array' is a library namespace, not a name"
 err ns_reservado_struct.spg "'@string' is a library namespace, not a name" ':1:8'
 err ns_no_member.spg       "namespace '@math' used without a member"
 err ns_membro_inexistente.spg "namespace '@math' has no member 'foo'"
-err ns_desconhecido.spg     "unknown namespace '@mth'" 'available: @string, @array, @map, @into, @math, @sys, @task, @file, @json, @time, @char' ':1:9'
+err ns_desconhecido.spg     "unknown namespace '@mth'" 'available: @string, @array, @map, @into, @math, @sys, @task, @script, @file, @json, @time, @char' ':1:9'
 err ns_arroba_solto.spg     "'@' must be followed by a namespace name" ':1:14'
 err ns_sintaxe_antiga.spg   "undefined variable 'math'"
 err ns_string_antigo.spg    "expected an expression"
@@ -1181,6 +1181,8 @@ ok bitwise_ops.spg '2\n7\n5\n-1\n-6\n-1\n1024\n-4\n-9223372036854775808\n1\n-922
 ok bitwise_literals.spg '250\n48\n5\n9223372036854775808\n8\n127'
 ok bitwise_native.spg '134358219\n144\n-128\n1\n65535\n-6\n-125\n1'
 ok sized_literals.spg '7\n8\ntrue\n6\n5\n8\n1\n8\nfalse\na\neight\n0\n1\n2\nu16\n3.0\n12\n42\n'
+ok script_info.spg 'script_info.spg\n3\n9\ntrue\nwhere\nnone\n'
+ok sys_time_info.spg 'true\ntrue\n1.0.0\ntrue\ntrue\n'
 err friendly_parse_token.spg 'found '"'"'='"'"''
 err bit_mixed_types.spg "operator '&' not supported for u8 and i8"
 err bit_shift_float.spg "operator '<<' not supported for int and float"

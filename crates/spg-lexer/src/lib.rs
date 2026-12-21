@@ -10,7 +10,7 @@ pub use token::{Token, TokenKind};
 /// collide with anything the user declares. `struct @math {}` is a lex-level
 /// namespace token in a name position, reported as a reserved-name error. don't.
 /// the CORE namespaces: always there, always written with `@` (`@math.sqrt`).
-pub const NAMESPACES: [&str; 7] = ["string", "array", "map", "into", "math", "sys", "task"];
+pub const NAMESPACES: [&str; 8] = ["string", "array", "map", "into", "math", "sys", "task", "script"];
 
 /// every namespace that takes an `@`: the ones built into the engine (`NAMESPACES`) and the
 /// core libraries of `spg-libs` (`@file`, ...). in the order the editor and the errors list them.

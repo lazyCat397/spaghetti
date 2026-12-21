@@ -96,6 +96,9 @@ pub enum BuiltinId {
     SysPlatform,
     SysCwd,
     SysClear,
+    SysArch,
+    SysPid,
+    SysVersion,
 
     /// a function of a native library (`ps`, `http`, ...): the global index in the registry of
     /// `spg-libs`. its signature and its code live in that library's own file.
@@ -423,6 +426,11 @@ pub fn checker_builtins() -> Vec<(&'static str, &'static str)> {
         ("@array.last", "@array.last(arr) -> T?"),
         ("@map.map", "@map.map(m, fn(k: K, v: V) -> U) -> map<K, U>"),
         ("@map.filter", "@map.filter(m, fn(k: K, v: V) -> bool) -> map<K, V>"),
+        ("@script.file", "@script.file() -> string?"),
+        ("@script.line", "@script.line() -> int"),
+        ("@script.column", "@script.column() -> int"),
+        ("@script.func", "@script.func() -> string?"),
+        ("@script.isEntry", "@script.isEntry() -> bool"),
     ]
 }
 
@@ -619,6 +627,9 @@ pub fn builtin_signatures() -> std::collections::HashMap<String, Vec<BuiltinSig>
     add("@sys.platform", BuiltinSig { id: BuiltinId::SysPlatform, params: vec![], return_type: s.clone() });
     add("@sys.cwd", BuiltinSig { id: BuiltinId::SysCwd, params: vec![], return_type: s.clone() });
     add("@sys.clear", BuiltinSig { id: BuiltinId::SysClear, params: vec![], return_type: Ty::Void });
+    add("@sys.arch", BuiltinSig { id: BuiltinId::SysArch, params: vec![], return_type: s.clone() });
+    add("@sys.pid", BuiltinSig { id: BuiltinId::SysPid, params: vec![], return_type: Ty::Int });
+    add("@sys.version", BuiltinSig { id: BuiltinId::SysVersion, params: vec![], return_type: s.clone() });
 
     // ---- native libraries (ps, http, ...): the registry in spg-libs gives name, signature and docs ----
     for (index, module, f) in spg_libs::all_functions() {

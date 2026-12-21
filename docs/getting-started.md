@@ -229,6 +229,7 @@ Each part of the language has its own page:
 - [maps-and-lists.md](standard-lib/maps-and-lists.md) is the reference for `@array` and `@map`.
 - [data-and-files.md](standard-lib/data-and-files.md) covers files and JSON.
 - [system-and-time.md](standard-lib/system-and-time.md) covers arguments, input, exit codes and time.
+- [script.md](standard-lib/script.md) covers `@script`: the file, line and function a call is written in, and whether the file is the one that was run.
 - [whats-new.md](whats-new.md) lists the latest changes to the language, with an example for each.
 - [errors-and-debugging.md](standard-lib/errors-and-debugging.md) covers `throw`, `try`, stack traces and directives.
 - [tools.md](installation/tools.md) covers the command line, the editor extension and the JIT.

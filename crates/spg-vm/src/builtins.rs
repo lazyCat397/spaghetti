@@ -520,6 +520,9 @@ pub fn call_builtin(id: BuiltinId, mut args: Vec<Value>) -> Result<Value, Runtim
             }
         }
         SysPlatform => Value::String(Rc::new(std::env::consts::OS.to_string())),
+        SysArch => Value::String(Rc::new(arch_name(std::env::consts::ARCH).to_string())),
+        SysPid => Value::Int(std::process::id() as i64),
+        SysVersion => Value::String(Rc::new(env!("CARGO_PKG_VERSION").to_string())),
         SysCwd => {
             let dir = std::env::current_dir().map_err(|e| io_error("@sys.cwd", "", e))?;
             Value::String(Rc::new(dir.to_string_lossy().into_owned()))
@@ -1106,5 +1109,15 @@ fn int_in(lo: i64, hi: i64) -> i64 {
         if r < zone {
             return lo.wrapping_add((r % span) as i64);
         }
+    }
+}
+
+/// the cpu name `@sys.arch()` shows: the two common ones get the short names people type
+/// (`x64`, `arm64`); any other architecture keeps the name the platform gives it
+fn arch_name(raw: &str) -> &str {
+    match raw {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
     }
 }

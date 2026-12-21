@@ -601,6 +601,8 @@ pub struct Program {
     pub stmts: Vec<Stmt>,
     /// native libraries enabled by `attach #...` (e.g. "powershell")
     pub natives: Vec<String>,
+    /// canonical path of the file that was run (`@script.isEntry()` compares with it). none when unknown
+    pub entry: Option<String>,
 }
 
 impl Expr {

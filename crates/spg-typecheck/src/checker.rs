@@ -20,6 +20,11 @@ use crate::builtins::{
 use crate::error::TypeError;
 
 thread_local! {
+    /// canonical path of the file that was run, for `@script.isEntry()` (set by `type_check_with`)
+    static ENTRY_FILE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
     /// the type parameters of the generic instance being checked (`T` -> `int`). set only
     /// while that instance is checked, so a `let x: T` in its body resolves to the concrete type
     static TYPE_BINDINGS: std::cell::RefCell<Vec<(String, Ty)>> = std::cell::RefCell::new(Vec::new());
@@ -315,6 +320,7 @@ pub fn type_check(program: p::Program) -> Result<TypedProgram, Vec<TypeError>> {
 /// `strict` is the file's `#> strict`. it only HARDENS the rules (hidden names and
 /// dead code become errors). the language accepted is the same
 pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram, Vec<TypeError>> {
+    ENTRY_FILE.with(|e| *e.borrow_mut() = program.entry.clone());
     GENERIC_BASES.with(|b| b.borrow_mut().clear());
     GENERIC_REQUESTS.with(|r| r.borrow_mut().clear());
     GENERIC_FAILED.with(|f| f.borrow_mut().clear());
@@ -4524,6 +4530,45 @@ impl Checker {
     }
 
     /// `@array.first(arr)` / `@array.last(arr)`: the element, or `none` for an empty array
+    /// `@script.file()`, `line()`, `column()`, `func()` and `isEntry()`: facts about the call site,
+    /// known when the program is checked, so each one becomes a literal here. the call's own
+    /// position is the source location; the function is the owner of the body the call sits in
+    fn check_script_info(&mut self, name: &str, typed_args: Vec<TypedExpr>, pos: &p::Pos) -> Option<TypedExpr> {
+        if !typed_args.is_empty() {
+            self.errors.push(TypeError::ArityMismatch {
+                function_name: name.to_string(),
+                expected: 0,
+                found: typed_args.len(),
+                pos: pos.clone(),
+            });
+            return None;
+        }
+        let opt_string = Ty::Optional(Box::new(Ty::String));
+        Some(match name {
+            "@script.file" => match &pos.file {
+                Some(file) => TypedExpr::StringLit(script_path(file)),
+                None => TypedExpr::NoneLit { ty: opt_string },
+            },
+            "@script.line" => TypedExpr::IntLit(pos.line as i64),
+            "@script.column" => TypedExpr::IntLit(pos.col as i64),
+            "@script.func" => {
+                if self.current_owner == "main" {
+                    TypedExpr::NoneLit { ty: opt_string }
+                } else {
+                    TypedExpr::StringLit(self.current_owner.clone())
+                }
+            }
+            _ => {
+                let entry = ENTRY_FILE.with(|e| e.borrow().clone());
+                let is_entry = match (&pos.file, &entry) {
+                    (Some(file), Some(entry)) => script_path(file) == script_path(entry),
+                    _ => false,
+                };
+                TypedExpr::BoolLit(is_entry)
+            }
+        })
+    }
+
     fn check_first_last(&mut self, name: &str, typed_args: Vec<TypedExpr>, pos: &p::Pos) -> Option<TypedExpr> {
         if typed_args.len() != 1 {
             self.errors.push(TypeError::ArityMismatch {
@@ -5378,6 +5423,10 @@ impl Checker {
                 }
                 if matches!(name.as_str(), "@map.map" | "@map.filter") {
                     return self.check_map_fn(&name, typed_args, pos);
+                }
+                if name.starts_with("@script.") {
+                    self.builtin_spots = std::mem::take(&mut self.arg_spots);
+                    return self.check_script_info(&name, typed_args, pos);
                 }
 
                 // builtins have their own signature table (see `check_builtin_call`)
@@ -7059,4 +7108,11 @@ fn exact_from_end(elems: &[(Ty, crate::variadic::Repeat)], k: usize) -> Option<T
         return Some(elems[n - 1].0.clone());
     }
     None
+}
+
+/// the absolute, symlink-free form of a source path, so `@script.file()` and the entry file compare
+/// the same way whatever spelling the path had on the command line. a file that is not on disk
+/// (a bundled one) keeps the path it was given
+fn script_path(file: &str) -> String {
+    std::fs::canonicalize(file).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| file.to_string())
 }
