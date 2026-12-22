@@ -30,7 +30,7 @@ for (i, number in result) {
 }
 
 println(10 |> double() |> add(5))
-```
+``` 
 
 ## Documentation
 
