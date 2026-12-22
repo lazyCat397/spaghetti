@@ -114,7 +114,7 @@ A `let` tuple changes by position, with `=` or a compound operator. A `const` tu
 
 ```typescript
 let pair: tuple<int, string> = (1, "a")
-pair.0 = 7
+pair.0 = 7 
 pair.0 += 1
 println(pair)        // (8, a)
 
