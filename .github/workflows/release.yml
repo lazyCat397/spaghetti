@@ -5,7 +5,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: read
+  contents: read 
 
 jobs:
   # gate: nothing is built or published unless the Rust tests and the multi-file suite pass
