@@ -30,7 +30,7 @@ const SHOT_W: float = 8.0
 const SHOT_H: float = 20.0
 
 fn rnd(lo: float, hi: float) -> float {
-    return lo + @math.random() *(hi - lo)
+    return lo + @math.random() * (hi - lo)
 }
 
 fn overlaps(ax: float, ay: float, aw: float, ah: float, bx: float, by: float, bw: float, bh: float) -> bool {
@@ -182,12 +182,12 @@ fn burst(win: Window, list: array<Spark>, x: float, y: float, kind: int) -> void
         let sz = rnd(2.0, 3.0)
 
         list.push(Spark {
-                shape: win.rect(x, y, sz, sz, c),
-                vx: rnd(-150.0, 150.0),
-                vy: rnd(-150.0, 150.0),
-                life: rnd(0.3, 0.6),
-                alive: true
-            })
+            shape: win.rect(x, y, sz, sz, c),
+            vx: rnd(-150.0, 150.0),
+            vy: rnd(-150.0, 150.0),
+            life: rnd(0.3, 0.6),
+            alive: true
+        })
 
         n = n + 1
     }
@@ -203,9 +203,9 @@ let n = 0
 while (n < 60) {
     let sz = rnd(1.0, 1.5)
     stars.push(Star {
-            shape: win.rect(rnd(0.0, W), rnd(0.0, H), sz, sz, ui.hex("#6879B8")),
-            speed: rnd(15.0, 70.0)
-        })
+        shape: win.rect(rnd(0.0, W), rnd(0.0, H), sz, sz, ui.hex("#6879B8")),
+        speed: rnd(15.0, 70.0)
+    })
     n = n + 1
 }
 
@@ -297,7 +297,7 @@ while (true) {
     }
 
     // start or restart: clear everything and build a new formation
-    let wantStart =(state == 0 &&(win.isDown(Key.Enter) || win.isDown(Key.Space))) ||(state == 2 && endTimer <= 0.0 &&(win.isDown(Key.Enter) || win.isDown(Key.R)))
+    let wantStart = (state == 0 && (win.isDown(Key.Enter) || win.isDown(Key.Space))) || (state == 2 && endTimer <= 0.0 && (win.isDown(Key.Enter) || win.isDown(Key.R)))
     if (wantStart) {
         for (sh in shots) {
             if (sh.alive) { sh.die() }
@@ -350,12 +350,12 @@ while (true) {
         // Cheat code: Hold E to shoot without cooldown, for testing or fun >:)
         let cheatFire = win.isDown(Key.E)
 
-        if (cheatFire ||(win.isDown(Key.Space) && ship.cool <= 0.0)) {
+        if (cheatFire || (win.isDown(Key.Space) && ship.cool <= 0.0)) {
             shots.push(Shot {
-                    img: win.image(ship.x - 16.0, SHIP_Y - 24.0, SHOT_IMG, 32, 32),
-                    vy: -560.0,
-                    alive: true
-                })
+                img: win.image(ship.x - 16.0, SHIP_Y - 24.0, SHOT_IMG, 32, 32),
+                vy: -560.0,
+                alive: true
+            })
 
             if (!cheatFire) {
                 ship.cool = 0.25
@@ -396,11 +396,11 @@ while (true) {
             setBanner(banner, "WAVE " + wave.string())
         } else {
             // formation: faster as it empties and as the waves go on
-            let speed = 26.0 +(40.0 - @into.float(count)) * 2.4 + @into.float(wave) * 4.0
+            let speed = 26.0 + (40.0 - @into.float(count)) * 2.4 + @into.float(wave) * 4.0
             fx = fx + dir * speed * dt
             let leftEdge = fx + minCol * COL_GAP
             let rightEdge = fx + maxCol * COL_GAP + INV_W
-            if ((dir > 0.0 && rightEdge > W - 16.0) ||(dir < 0.0 && leftEdge < 16.0)) {
+            if ((dir > 0.0 && rightEdge > W - 16.0) || (dir < 0.0 && leftEdge < 16.0)) {
                 dir = -dir
                 fy = fy + 14.0
             }
@@ -426,10 +426,10 @@ while (true) {
                 }
                 let shooter = @array.pick(pool)
                 enemyShots.push(Shot {
-                        img: win.image(shooter.frameA.x, shooter.frameA.y + 24.0, SHOT_IMG, 32, 32),
-                        vy: 240.0 + @into.float(wave) * 20.0,
-                        alive: true
-                    })
+                    img: win.image(shooter.frameA.x, shooter.frameA.y + 24.0, SHOT_IMG, 32, 32),
+                    vy: 240.0 + @into.float(wave) * 20.0,
+                    alive: true
+                })
             }
         }
 

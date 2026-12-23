@@ -13,10 +13,10 @@ while (true) {
     let dt = win.nextFrame()
     if (dt < 0.0) { break }
 
-    if (win.isDown(Key.Left))  { box.x = box.x - 200.0 * dt }
+    if (win.isDown(Key.Left)) { box.x = box.x - 200.0 * dt }
     if (win.isDown(Key.Right)) { box.x = box.x + 200.0 * dt }
-    if (win.isDown(Key.Up))    { box.y = box.y - 200.0 * dt }
-    if (win.isDown(Key.Down))  { box.y = box.y + 200.0 * dt }
+    if (win.isDown(Key.Up)) { box.y = box.y - 200.0 * dt }
+    if (win.isDown(Key.Down)) { box.y = box.y + 200.0 * dt }
 
     if (win.wasPressed(Key.Space)) { box.color = ui.rgb(0, 255, 120) }
 }

@@ -12,9 +12,9 @@ win.antialias = modes[at]
 
 // a five-pointed star, turning around its centre
 let star = win.polygon([
-    110.0, 66.0, 125.3, 107.0, 169.0, 108.8, 134.7, 136.0, 146.4, 178.2,
-    110.0, 154.0, 73.6, 178.2, 85.3, 136.0, 51.0, 108.8, 94.7, 107.0
-], ui.hex("#ffd23f"))
+        110.0, 66.0, 125.3, 107.0, 169.0, 108.8, 134.7, 136.0, 146.4, 178.2,
+        110.0, 154.0, 73.6, 178.2, 85.3, 136.0, 51.0, 108.8, 94.7, 107.0
+    ], ui.hex("#ffd23f"))
 star.pivotY = 0.5526
 
 // a rounded outline, turning the other way

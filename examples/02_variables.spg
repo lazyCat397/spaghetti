@@ -2,6 +2,6 @@
 let points = 0
 points += 10
 
-const name: string = "Spaghetti"
+const NAME: string = "Spaghetti"
 
-println(name, points)
+println(NAME, points)
