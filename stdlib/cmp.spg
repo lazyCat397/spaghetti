@@ -1,6 +1,7 @@
 // `attach #cmp`: tolerant comparisons. the tolerance is always an argument, never hidden
 public namespace cmp {
     // numbers: the suffix says the type; Rel means the tolerance is a percent of the larger value
+
     /// true when a and b differ by at most tol
     public fn nearFloat(a: float, b: float, tol: float) -> bool {
         return @math.abs(a - b) <= tol
