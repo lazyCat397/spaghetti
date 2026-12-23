@@ -23,7 +23,7 @@
   "main": "./extension.js",
   "contributes": {
     "configurationDefaults": {
-      "[spg]": { 
+      "[spg]": {
         "editor.defaultFormatter": "spaghetti.spaghetti",
         "editor.formatOnSave": true
       }
