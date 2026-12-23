@@ -1,0 +1,2 @@
+# shell scripts run on Linux CI: keep LF even when the repo is checked out on Windows
+*.sh text eol=lf
