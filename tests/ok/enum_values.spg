@@ -1,4 +1,4 @@
-enum Ns { one = 1, two = 2, three = 2 }
+enum Ns { One = 1, Two = 2, Three = 2 }
 enum Level { Low, Mid = 10, High, Top }
 enum Name { A = "alfa", B = "beta" }
 enum Flag { On = true, Off = false }
@@ -6,7 +6,7 @@ enum Ratio { Half = 0.5, Neg = -1.5 }
 enum Neg { A = -5, B }
 enum Plain { X, Y, Z }
 
-println(Ns.three.value, Ns.one.value, Ns.two == Ns.three, Ns.two.value == Ns.three.value)
+println(Ns.Three.value, Ns.One.value, Ns.Two == Ns.Three, Ns.Two.value == Ns.Three.value)
 println(Level.Low.value, Level.Mid.value, Level.High.value, Level.Top.value)
 println(Name.B.value, Flag.Off.value, Ratio.Half.value + 1.0, Ratio.Neg.value)
 println(Neg.A.value, Neg.B.value, Plain.Z.value)
@@ -14,4 +14,4 @@ let l = Level.High
 println(l.value + 1, l, @into.string(l))
 for (n in Name) { println(n, n.value) }
 fn code(s: Ns) -> int { return s.value * 100 }
-println(code(Ns.two))
+println(code(Ns.Two))

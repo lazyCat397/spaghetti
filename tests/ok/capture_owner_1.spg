@@ -17,7 +17,7 @@ fn plain(n: int) -> int {
     }
     return y
 }
-fn param_y(y: int) -> int {
+fn paramY(y: int) -> int {
     return y * 2
 }
 // two closures share one variable, and the function sees their changes
@@ -31,7 +31,7 @@ fn shared() -> int {
     return c
 }
 // a closure inside a closure changes the variable of the function around both
-fn nested_lambdas() -> int {
+fn nestedLambdas() -> int {
     let c = 10
     let outer = fn(a: int) -> int {
         let inner = fn(b: int) -> int {
@@ -43,7 +43,7 @@ fn nested_lambdas() -> int {
     return outer(1) + outer(2) + c
 }
 // a function declared inside another one changes the local of the one around it
-fn with_nested(n: int) -> int {
+fn withNested(n: int) -> int {
     let total = 0
     fn add(k: int) {
         total += k
@@ -79,10 +79,10 @@ let total = 0
 for (i in 0..120) {
     total += counter()
     total += plain(i)
-    total += param_y(i)
+    total += paramY(i)
     total += shared()
-    total += nested_lambdas()
-    total += with_nested(5)
+    total += nestedLambdas()
+    total += withNested(5)
     total += shadow(5)
     total += lookalike(4)
 }

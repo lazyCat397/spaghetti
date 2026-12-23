@@ -5,7 +5,7 @@ fn h(x: bool, a: bool, b: bool) -> bool {
     return x == (a or b)
 }
 fn k(n: int, a: bool) -> bool {
-    return (n > 1) == (a and n > 2)
+    return (n > 1) == (a && n > 2)
 }
 let i = 0
 let hits = 0

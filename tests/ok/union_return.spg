@@ -6,7 +6,7 @@ fn make(n: int) -> int | float {
     return 1.5
 }
 // the union param itself comes back
-fn pass_through(x: int | float) -> int | float {
+fn passThrough(x: int | float) -> int | float {
     return x
 }
 // all three members
@@ -20,7 +20,7 @@ fn pick(n: int) -> int | float | bool {
     return 2.5
 }
 // a union local comes back
-fn from_local(x: int | float, flag: bool) -> int | float {
+fn fromLocal(x: int | float, flag: bool) -> int | float {
     let y: int | float = x
     if (flag) {
         y = 7
@@ -28,7 +28,7 @@ fn from_local(x: int | float, flag: bool) -> int | float {
     return y
 }
 // a native function that takes the union another one returns
-fn use_make(n: int) -> int {
+fn useMake(n: int) -> int {
     let r = make(n)
     if (type(r) == "int") {
         return r + 100
@@ -36,7 +36,7 @@ fn use_make(n: int) -> int {
     return -1
 }
 // a loop does the work, and a union comes out of it
-fn total_or_half(n: int) -> int | float {
+fn totalOrHalf(n: int) -> int | float {
     let s = 0
     for (i in 0..n) {
         s += i
@@ -61,11 +61,11 @@ for (i in 0..150) {
     } else {
         acc += 1.0
     }
-    let p = pass_through(i)
+    let p = passThrough(i)
     if (type(p) == "int") {
         total += p
     }
-    let q = pass_through(f)
+    let q = passThrough(f)
     if (type(q) == "float") {
         acc += q
     }
@@ -79,14 +79,14 @@ for (i in 0..150) {
             acc += 10.0
         }
     }
-    let l = from_local(f, i > 100)
+    let l = fromLocal(f, i > 100)
     if (type(l) == "int") {
         total += l
     } else {
         acc += 0.25
     }
-    total += use_make(i)
-    let t = total_or_half(i)
+    total += useMake(i)
+    let t = totalOrHalf(i)
     if (type(t) == "int") {
         total += 1
     } else {

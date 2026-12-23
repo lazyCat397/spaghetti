@@ -1,6 +1,6 @@
-const frozen: array<int> = [1, 2, 3, 4]
-fn bump_copy(n: int) -> int {
-    let a = frozen.copy()
+const FROZEN: array<int> = [1, 2, 3, 4]
+fn bumpCopy(n: int) -> int {
+    let a = FROZEN.copy()
     let i = 0
     while (i < n) {
         a[i % 4] = a[i % 4] + 1
@@ -8,5 +8,5 @@ fn bump_copy(n: int) -> int {
     }
     return a[0]
 }
-println(bump_copy(200000))
-println(frozen[0])
+println(bumpCopy(200000))
+println(FROZEN[0])

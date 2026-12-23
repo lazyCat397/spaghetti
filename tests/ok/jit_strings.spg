@@ -1,20 +1,20 @@
 fn shout(name: string) -> string {
     let out = ""
-        out = name + "!"
+    out = name + "!"
     return out
 }
 println(shout("hi"))
 
 let words = "a"
-    let i = 0
-    while (i < 3) {
-        words = words + "x"
-        i = i + 1
-    }
+let i = 0
+while (i < 3) {
+    words = words + "x"
+    i = i + 1
+}
 println(words)
 
 let tag = "start"
-    if (tag == "start") {
-        tag = "end"
-    }
+if (tag == "start") {
+    tag = "end"
+}
 println(tag)

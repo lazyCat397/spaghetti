@@ -1,15 +1,15 @@
 // namespace: static functions and static let, no instances, no `me`
 public namespace som {
-   let calls;
+    let calls;
 
-   fn add(a: int, b: int) -> int {
-      calls += 1;
-      return a + b;
-   }
+    fn add(a: int, b: int) -> int {
+        calls += 1;
+        return a + b;
+    }
 
-   fn count() -> int {
-      return calls;
-   }
+    fn count() -> int {
+        return calls;
+    }
 }
 
 println(som.add(1, 2));
@@ -19,11 +19,11 @@ println(som.calls);
 
 // a sibling function is called by its bare name inside the namespace
 public namespace pair {
-   fn twice(a: int) -> int {
-      return a + a;
-   }
-   fn quad(a: int) -> int {
-      return twice(twice(a));
-   }
+    fn twice(a: int) -> int {
+        return a + a;
+    }
+    fn quad(a: int) -> int {
+        return twice(twice(a));
+    }
 }
 println(pair.quad(3));

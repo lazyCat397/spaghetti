@@ -5,10 +5,10 @@ struct Box {
 
     guard (me.value as v) {
         if (v > 5) {
-            let reset = fn (b: Box) {
+            let reset = fn(b: Box) {
                 b.value = 0
             }
-            reset = fn (b: Box) {
+            reset = fn(b: Box) {
                 b.value = 0
             }
             reset(me)

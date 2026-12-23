@@ -1,10 +1,10 @@
 // `for c in s` walks the characters, `x in s` is a substring test, string:: holds plain texts
-const fake = "Аbcde"
-const real = "Abcde"
+const FAKE = "Аbcde"
+const REAL = "Abcde"
 
-if (!(fake == real)) {
-    for (l in fake) {
-        if (!(l in string::lower) or !(l in string::upper)) {
+if (!(FAKE == REAL)) {
+    for (l in FAKE) {
+        if (!(l in string::lower) or ! (l in string::upper)) {
             println(l, @char.code(l))
         }
     }

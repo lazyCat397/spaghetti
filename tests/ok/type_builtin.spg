@@ -12,6 +12,6 @@ let nothing: string? = none
 println(type(opt), type(nothing))
 println(type(p) == "Point", type(c) == "Point", type(Color.Red) == "Color")
 fn check(a: string) -> void {
-   if (type(a) == "string") { println("texto", a) }
+    if (type(a) == "string") { println("texto", a) }
 }
 check("hi")

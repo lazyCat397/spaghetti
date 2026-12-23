@@ -9,7 +9,7 @@ struct Student {
     }
 
     guard {
-        if (me.name == "" and me.grade > 9.0) {
+        if (me.name == "" && me.grade > 9.0) {
             throw "a top grade needs a name"
         }
     }

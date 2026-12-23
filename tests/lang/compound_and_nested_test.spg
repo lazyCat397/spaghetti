@@ -4,7 +4,7 @@ x += 5
 x -= 2
 x *= 3
 x /= 2
-println(x) // (((10+5-2)*3)/2) = 19
+println(x)  // (((10+5-2)*3)/2) = 19
 
 // compound assignment on a simple array
 let a: array<int> = [1, 2, 3]

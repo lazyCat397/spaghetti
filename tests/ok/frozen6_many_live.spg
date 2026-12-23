@@ -1,8 +1,8 @@
 let keep: array<array<int>> = []
 let i = 0
 while (i < 50000) {
-    const c = [i]
-    keep.push(c)
+    const C = [i]
+    keep.push(C)
     i += 1
 }
 println(len(keep), keep[49999][0])

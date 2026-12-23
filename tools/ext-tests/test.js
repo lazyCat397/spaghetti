@@ -3,7 +3,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const vscode = require('vscode'); 
+const vscode = require('vscode');
 const m = global.__vscode;
 
 const SPG = process.env.SPG_BIN;

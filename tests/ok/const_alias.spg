@@ -1,6 +1,6 @@
 let a = [1]
-const c = a
+const C = a
 a.push(2)
 a[0] = 9
-println(len(c))
-println(c[0])
+println(len(C))
+println(C[0])

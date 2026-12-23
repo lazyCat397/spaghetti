@@ -1,14 +1,14 @@
 // a namespace declared in its own file, with an exported static and an exported and a private function
 public namespace base {
-   public let version: int = 3;
-   let inner_calls;
+    public let version: int = 3;
+    let innerCalls;
 
-   public fn label(a: int) -> int {
-      inner_calls += 1;
-      return inner(a) + version;
-   }
+    public fn label(a: int) -> int {
+        innerCalls += 1;
+        return inner(a) + version;
+    }
 
-   fn inner(a: int) -> int {
-      return a * 100;
-   }
+    fn inner(a: int) -> int {
+        return a * 100;
+    }
 }

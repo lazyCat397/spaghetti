@@ -4,6 +4,6 @@ let x = add(
     2
 )
 let y = 10
-    - 3
+-3
 println(x)
 println(y)

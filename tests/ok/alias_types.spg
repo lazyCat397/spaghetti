@@ -2,7 +2,7 @@
 attach "../lib/alias_geo.spg" as g
 
 fn show(v: g.Vec2) -> int {
-   return v.x * 100 + v.y;
+    return v.x * 100 + v.y;
 }
 
 let w: g.Vec2 = g.Vec2 { x: 3, y: 4 };
@@ -11,6 +11,6 @@ println(show(g.create(5, 6)));
 
 // a parameter named like the alias shadows it inside the function
 fn local(g: int) -> int {
-   return g + 1;
+    return g + 1;
 }
 println(local(2));

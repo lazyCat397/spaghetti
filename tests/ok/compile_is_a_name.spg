@@ -3,7 +3,7 @@ fn plain(x: int) -> int {
 }
 
 fn guarded(x: int) -> int {
-        println("guarded runs")
+    println("guarded runs")
     return x + 1
 }
 
@@ -18,7 +18,7 @@ println("plain loop", total)
 let j = 0
 let acc = 0
 while (j < 100) {
-        acc = acc + j
+    acc = acc + j
     j = j + 1
 }
 println("vm loop", acc)

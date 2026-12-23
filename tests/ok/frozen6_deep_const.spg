@@ -11,5 +11,5 @@ while (i < 2000000) {
     cur = nn
     i += 1
 }
-const frozen = root
-println(frozen.value, frozen.next[0].value)
+const FROZEN = root
+println(FROZEN.value, FROZEN.next[0].value)

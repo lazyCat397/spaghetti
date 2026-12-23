@@ -54,7 +54,7 @@ fn both(a: int | float, b: int | bool) -> int {
     }
     return s
 }
-fn both_caller(a: int | float, n: int) -> int {
+fn bothCaller(a: int | float, n: int) -> int {
     return both(a, n) + both(a, true) + both(1.5, n > 2)
 }
 let total = 0
@@ -66,8 +66,8 @@ for (i in 0..150) {
     total += forward(f, 3)
     total += mixed(i)
     total += flags(i)
-    total += both_caller(i, i)
-    total += both_caller(f, i)
+    total += bothCaller(i, i)
+    total += bothCaller(f, i)
     total += both(f, true)
 }
 println(total)

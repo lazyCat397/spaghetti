@@ -1,7 +1,7 @@
-const c: (int, int) = (1, 2)
+const C: (int, int) = (1, 2)
 try {
-    c.0 = 5
+    C.0 = 5
 } catch (e) {
     println(e)
 }
-println(c)
+println(C)

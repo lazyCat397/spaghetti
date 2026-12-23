@@ -1,4 +1,4 @@
-fn plus_one(x: int | float) -> int {
+fn plusOne(x: int | float) -> int {
     if (type(x) == "int") {
         return x + 1
     }
@@ -10,7 +10,7 @@ fn twice(x: int | float) -> float {
     }
     return 0.0
 }
-fn is_yes(x: int | bool) -> bool {
+fn isYes(x: int | bool) -> bool {
     if (type(x) == "bool") {
         return x
     }
@@ -19,14 +19,14 @@ fn is_yes(x: int | bool) -> bool {
 let total = 0
 let acc = 0.0
 for (i in 0..150) {
-    total += plus_one(i)
-    total += plus_one(2.5)
+    total += plusOne(i)
+    total += plusOne(2.5)
     acc += twice(1.5)
     acc += twice(i)
-    if (is_yes(true)) {
+    if (isYes(true)) {
         total += 1000
     }
-    if (is_yes(i)) {
+    if (isYes(i)) {
         total += 50
     }
 }

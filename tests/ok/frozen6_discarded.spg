@@ -1,8 +1,8 @@
 let k = 0
 let acc = 0
 while (k < 200000) {
-    const c = [k, k]
-    acc += c[1] - c[0]
+    const C = [k, k]
+    acc += C[1] - C[0]
     k += 1
 }
 println(acc)

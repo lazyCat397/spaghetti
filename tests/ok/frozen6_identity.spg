@@ -1,7 +1,7 @@
 let a = [1]
 let b = [1]
-const x = [a, b]
-println(x[0] == x[1], x[0] == a)
+const X = [a, b]
+println(X[0] == X[1], X[0] == a)
 let shared = [2]
-const y = [shared, shared]
-println(y[0] == y[1])
+const Y = [shared, shared]
+println(Y[0] == Y[1])

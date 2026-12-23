@@ -7,12 +7,12 @@ struct Improvised {
     }
 }
 
-let example = Improvised {value: 126}
+let example = Improvised { value: 126 }
 example.value += 1
 println(example.value)
 example.value += 1
 println(example.value)
 example.value += 1
 println(example.value)
-let lit = Improvised {value: 500}
+let lit = Improvised { value: 500 }
 println(lit.value)

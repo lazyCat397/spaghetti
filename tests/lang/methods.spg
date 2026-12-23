@@ -6,7 +6,7 @@ struct Counter {
 
     fn tick() -> Counter {
         me.n += me.step
-        return me          // returning `me` lets calls chain
+        return me  // returning `me` lets calls chain
     }
     fn describe() -> string {
         return "Counter at " + @into.string(me.n)
@@ -18,6 +18,6 @@ struct Counter {
 
 let c = Counter { n: 0, step: 5 }
 c.tick().tick().tick()
-println(c.describe())    // Counter at 15
+println(c.describe())  // Counter at 15
 c.reset()
-println(c.describe())    // Counter at 0
+println(c.describe())  // Counter at 0

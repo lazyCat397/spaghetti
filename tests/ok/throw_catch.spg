@@ -32,7 +32,7 @@ try { throw "after loop" } catch (e) { println(e) }
 let s = 0
 while (s < 3) {
     s += 1
-    try { if (s == 2) { break } } catch (e) { }
+    try { if (s == 2) { break } } catch (e) {}
 }
 try { throw "post-while" } catch (e) { println(e, s) }
 

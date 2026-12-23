@@ -1,6 +1,6 @@
 #> strict
 fn f(a: int) -> int {
-  if (a > 0) { return 1 }
-  return 2
+    if (a > 0) { return 1 }
+    return 2
 }
 println(f(1))

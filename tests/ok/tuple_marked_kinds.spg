@@ -25,6 +25,6 @@ let (first, more..) = big
 println(more)
 println(first)
 // a const copy and json keep the kind too
-const k: tuple<int.., u64> = (3, 18446744073709551615)
-println(k)
+const K: tuple<int.., u64> = (3, 18446744073709551615)
+println(K)
 println(@json.stringify(m))

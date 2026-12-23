@@ -7,9 +7,9 @@ println(float::min)
 println(float::max)
 let x: int = int::max
 println(x)
-const big: float = float::max
-println(big)
+const BIG: float = float::max
+println(BIG)
 println([int::min, 0])
-println(int::max > 0 and int::min < 0)
-println(float::min < 0.0 and float::epsilon > 0.0)
+println(int::max > 0 && int::min < 0)
+println(float::min < 0.0 && float::epsilon > 0.0)
 println(-int::min)

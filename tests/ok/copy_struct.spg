@@ -1,6 +1,6 @@
 struct P { x: int }
-const p = P { x: 1 }
-let q = p.copy()
+const DEFAULT_P = P { x: 1 }
+let q = DEFAULT_P.copy()
 q.x = 9
-println(p.x)
+println(DEFAULT_P.x)
 println(q.x)

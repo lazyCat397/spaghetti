@@ -11,7 +11,7 @@ while (i < 30) {
     t = T.Node(t, t)
     i += 1
 }
-const c = t
+const C = t
 let w = W { t: t }
 let m = w.copy()
-println(c == t, m.t == t)
+println(C == t, m.t == t)

@@ -8,7 +8,7 @@ fn flag(x: float | bool) -> bool {
     return type(x) == "bool"
 }
 fn both(a: int | float, b: int | bool) -> bool {
-    return type(a) == "float" and type(b) == "bool"
+    return type(a) == "float" && type(b) == "bool"
 }
 let total = 0
 let f: float = 2.5

@@ -31,7 +31,7 @@ fn describe(e: Event) -> string {
     }
 }
 
-fn first_flag(e: Event) -> bool {
+fn firstFlag(e: Event) -> bool {
     when (e) {
         Event.Pair(_, flag) {
             return flag
@@ -46,6 +46,6 @@ let events = [Event.Tick, Event.Key("a"), Event.Move(Point { x: 3, y: 4 }), Even
 for (e in events) {
     println(describe(e))
 }
-println(first_flag(Event.Pair(1, true)), first_flag(Event.Pair(1, false)), first_flag(Event.Tick))
+println(firstFlag(Event.Pair(1, true)), firstFlag(Event.Pair(1, false)), firstFlag(Event.Tick))
 println(events[2])
 println(type(events[3]))

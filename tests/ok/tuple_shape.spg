@@ -18,8 +18,8 @@ let one: (u64,) = (18446744073709551615,);
 println(one);
 let o: (u64, f32)? = (18446744073709551615, 0.1);
 println(o);
-let none_t: (u64, f32)? = none;
-println(none_t);
+let noneT: (u64, f32)? = none;
+println(noneT);
 let m: map<string, (u64, f32)> = ["k": (18446744073709551615, 0.1)];
 println(m);
 struct Box2 {

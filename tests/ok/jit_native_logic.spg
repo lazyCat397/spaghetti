@@ -5,41 +5,41 @@ fn t(tag: string, v: bool) -> bool {
     return v
 }
 // every and/or shape: a side effect on each operand shows whether it was evaluated
-println(t("a", true) and t("b", true))
-println(t("a", true) and t("b", false))
-println(t("a", false) and t("b", true))
-println(t("a", false) and t("b", false))
+println(t("a", true) && t("b", true))
+println(t("a", true) && t("b", false))
+println(t("a", false) && t("b", true))
+println(t("a", false) && t("b", false))
 println(t("a", true) or t("b", true))
 println(t("a", true) or t("b", false))
 println(t("a", false) or t("b", true))
 println(t("a", false) or t("b", false))
 // nested, both sides
-println((t("a", false) or t("b", true)) and (t("c", true) or t("d", false)))
-println(t("a", true) and (t("b", false) or t("c", true)))
-println(t("a", false) or (t("b", true) and t("c", false)))
-println((t("a", true) and t("b", false)) or (t("c", false) or t("d", true)))
+println((t("a", false) or t("b", true)) && (t("c", true) or t("d", false)))
+println(t("a", true) && (t("b", false) or t("c", true)))
+println(t("a", false) or(t("b", true) && t("c", false)))
+println((t("a", true) && t("b", false)) or(t("c", false) or t("d", true)))
 // chains, the parser's shape
 println(t("x", false) or t("y", false) or t("z", true) or t("w", false))
-println(t("x", true) and t("y", true) and t("z", false) and t("w", true))
+println(t("x", true) && t("y", true) && t("z", false) && t("w", true))
 // as call arguments and inside arithmetic-free expressions
 fn pick(p: bool, q: bool) -> bool { return p == q }
-println(pick(t("l", true) and t("r", true), t("m", false) or t("n", true)))
+println(pick(t("l", true) && t("r", true), t("m", false) or t("n", true)))
 // in conditions, while loops and returns
 if (t("c1", false) or t("c2", true)) { println("if-or yes") } else { println("if-or no") }
-if (t("c3", true) and t("c4", false)) { println("if-and yes") } else { println("if-and no") }
+if (t("c3", true) && t("c4", false)) { println("if-and yes") } else { println("if-and no") }
 let i = 0
 let hits = 0
-while (i < 6 and i != 4 or i == 5) {
+while (i < 6 && i != 4 or i == 5) {
     hits = hits + 1
     i = i + 1
 }
 println(hits)
 println(i)
 // and/or results are real booleans, usable anywhere a bool is
-let r = (1 < 2) and (2 < 3)
-let s = (1 > 2) or (2 > 3)
+let r = (1 < 2) && (2 < 3)
+let s = (1 > 2) or(2 > 3)
 println(r)
 println(s)
-println(r == true and s == false)
+println(r == true && s == false)
 // deep nesting, to exercise the shared temporary
-println(((t("p", true) or t("q", false)) and ((t("r", false) or t("s", true)) or t("u", false))) or t("v", true))
+println(((t("p", true) or t("q", false)) && ((t("r", false) or t("s", true)) or t("u", false))) or t("v", true))

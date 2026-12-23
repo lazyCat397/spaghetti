@@ -3,7 +3,7 @@ struct Point {
     y: int
 }
 // a parameter captured by a lambda and by a function declared inside
-fn param_capture(n: int) -> int {
+fn paramCapture(n: int) -> int {
     let add = fn(k: int) -> int {
         n += k
         return n
@@ -31,7 +31,7 @@ fn deep(start: int) -> int {
     return acc
 }
 // a lambda inside a nested function, reading the variables of both
-fn lambda_in_nested(base: int) -> int {
+fn lambdaInNested(base: int) -> int {
     let total = base
     fn work(k: int) {
         let local = 0
@@ -57,7 +57,7 @@ fn Point.walk(n: int) -> int {
     return steps
 }
 // a generic function with a closure, instantiated for two types
-fn apply_n<T>(x: T, n: int) -> int {
+fn applyN<T>(x: T, n: int) -> int {
     let count = 0
     let tick = fn() {
         count += n
@@ -84,12 +84,12 @@ fn plain2(n: int) -> int {
 }
 let total = 0
 for (i in 0..60) {
-    total += param_capture(2)
+    total += paramCapture(2)
     total += deep(1)
-    total += lambda_in_nested(100)
+    total += lambdaInNested(100)
     total += Point.walk(4)
-    total += apply_n(5, 3)
-    total += apply_n("s", 4)
+    total += applyN(5, 3)
+    total += applyN("s", 4)
     total += plain2(i)
 }
 println(total)

@@ -7,7 +7,7 @@ let e: tuple<int.., string..> = ()
 println(e)
 let u: tuple<(int | string)..> = ("x", 64, "y")
 println(u)
-let m: tuple<int+, string> = (1, "x")
+let m: tuple<int +, string> = (1, "x")
 println(m)
 let src = (1, "x")
 let fits: tuple<int.., string..> = src

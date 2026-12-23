@@ -1,6 +1,6 @@
 // the old namespace words are plain identifiers now: every kind of
 // declaration may use them, side by side with the real '@' namespaces
-struct str { x: int }
+struct Str { x: int }
 fn time(a: int) -> int {
     return a + 1
 }
@@ -13,7 +13,7 @@ fn sum(list: array<int>) -> int {
 }
 let math: float = 2.0
 let transform: string = "t"
-let s: str = str { x: 5 }
+let s: Str = Str { x: 5 }
 println(time(s.x))
 println(sum([1, 2, 3]))
 println(@math.sqrt(math * 8.0))

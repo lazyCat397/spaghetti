@@ -1,7 +1,7 @@
 // tuple<...> is the declared form; (a, b) still works; () is the empty tuple
 let t: tuple<string, int, bool> = ("x", 72, true)
 println(t)
-let one: tuple<int>= (5,)
+let one: tuple<int >= (5,)
 println(one)
 let e: tuple<> = ()
 println(e)
@@ -10,6 +10,6 @@ let pair: tuple<int, string> = (1, "a")
 println(pair.1)
 let old: (int, string) = (2, "b")
 println(old.0)
-let a: array<int>=[1, 2]
+let a: array<int >= [1, 2]
 println(a)
 println(@json.stringify(e))

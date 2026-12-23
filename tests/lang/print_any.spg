@@ -1,4 +1,4 @@
-fn main_test() -> void {
+fn mainTest() -> void {
     println("a string")
     println(42)
     println(true)

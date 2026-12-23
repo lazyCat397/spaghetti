@@ -11,15 +11,15 @@ fn failIfBig(n: int) -> task<int> {
     return n
 }
 
-let t = double(21)            // the body already ran. the task just holds the result
+let t = double(21)  // the body already ran. the task just holds the result
 println("created, not waited yet")
-println(t)                      // <task>
-println(t.wait() + 1)           // 43
+println(t)  // <task>
+println(t.wait() + 1)  // 43
 
 let f = failIfBig(5)
 try {
-    println(f.wait())           // the error re-throws HERE, not at the call
+    println(f.wait())  // the error re-throws HERE, not at the call
 } catch (e) {
     println("caught: ${e}")
 }
-println(failIfBig(1).wait())    // 1
+println(failIfBig(1).wait())  // 1

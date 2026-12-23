@@ -1,7 +1,7 @@
 #> strict
 let x: int = 9223372036854775807
 try {
-  println(x + 1)
+    println(x + 1)
 } catch (e) {
-  println("caught")
+    println("caught")
 }

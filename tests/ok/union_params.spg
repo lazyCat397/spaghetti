@@ -1,21 +1,21 @@
 fn check(a: string | float) -> void {
-   if (a == "hi" or a == 2.5) {
-      println("checked", type(a))
-   }
+    if (a == "hi" or a == 2.5) {
+        println("checked", type(a))
+    }
 }
 check("hi")
 check(2.5)
 check("no")
 
 fn pick(a: string | int | bool) -> void {
-   if (a == 30 or a == true or a == "x") { println("hit") } else { println("miss") }
+    if (a == 30 or a == true or a == "x") { println("hit") } else { println("miss") }
 }
 pick(30)
 pick(false)
 pick("x")
 
 fn maybe(a: (string | float)?) -> void {
-   if (a == none) { println("none") } else { println("value", type(a)) }
+    if (a == none) { println("none") } else { println("value", type(a)) }
 }
 maybe(none)
 maybe("s")

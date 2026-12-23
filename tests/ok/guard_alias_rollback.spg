@@ -12,7 +12,7 @@ struct Box {
     }
 }
 
-let b = Box {a: 1, tags: ["x"]}
+let b = Box { a: 1, tags: ["x"] }
 println(b.a)
 println(len(b.tags))
 b.a = 60

@@ -1,5 +1,5 @@
 // the narrowed member is not the one the local holds: dead code, the function stays on the VM
-fn dead_branch(n: int) -> float {
+fn deadBranch(n: int) -> float {
     let v: int | float = n
     if (type(v) == "float") {
         return v * 2.0
@@ -18,7 +18,7 @@ fn reassigned(n: int, f: float) -> float {
     return 0.0
 }
 // the bool member
-fn bool_member(x: int | bool) -> int {
+fn boolMember(x: int | bool) -> int {
     let w = x
     if (type(w) == "bool") {
         if (w) {
@@ -40,7 +40,7 @@ fn captured(x: int | float) -> int {
     return g()
 }
 // a hot loop in a function with no union param: a loop region reads a union local
-fn region_loop(n: int) -> int {
+fn regionLoop(n: int) -> int {
     let k: int | float = n
     let s = 0
     for (i in 0..2000) {
@@ -54,15 +54,15 @@ let total = 0
 let t = true
 let f: float = 2.5
 for (i in 0..80) {
-    if (dead_branch(i) > 1.0) {
+    if (deadBranch(i) > 1.0) {
         total += 1000
     }
     total += @into.int(reassigned(i, f) * 2.0)
-    total += bool_member(i)
-    total += bool_member(t)
-    total += bool_member(false)
+    total += boolMember(i)
+    total += boolMember(t)
+    total += boolMember(false)
     total += captured(i)
     total += captured(f)
-    total += region_loop(i % 4)
+    total += regionLoop(i % 4)
 }
 println(total)

@@ -1,5 +1,5 @@
 // a union param given a new member
-fn reassign_param(x: int | float, flag: bool) -> int {
+fn reassignParam(x: int | float, flag: bool) -> int {
     if (flag) {
         x = 2.5
     }
@@ -9,7 +9,7 @@ fn reassign_param(x: int | float, flag: bool) -> int {
     return 0
 }
 // a union local that changes member
-fn local_changes(n: int, f: float) -> float {
+fn localChanges(n: int, f: float) -> float {
     let v: int | float = n
     if (n > 5) {
         v = f
@@ -20,7 +20,7 @@ fn local_changes(n: int, f: float) -> float {
     return 0.0
 }
 // a union copied over another union
-fn copy_assign(a: int | float, b: int | float) -> int {
+fn copyAssign(a: int | float, b: int | float) -> int {
     let y: int | float = a
     y = b
     if (type(y) == "int") {
@@ -59,12 +59,12 @@ fn walk(n: int) -> int {
 let total = 0
 let f: float = 1.5
 for (i in 0..150) {
-    total += reassign_param(i, true)
-    total += reassign_param(i, false)
-    total += reassign_param(f, false)
-    total += @into.int(local_changes(i, f) * 2.0)
-    total += copy_assign(i, f)
-    total += copy_assign(f, i)
+    total += reassignParam(i, true)
+    total += reassignParam(i, false)
+    total += reassignParam(f, false)
+    total += @into.int(localChanges(i, f) * 2.0)
+    total += copyAssign(i, f)
+    total += copyAssign(f, i)
     total += bump(i)
     total += bump(f)
     total += walk(10)

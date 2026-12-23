@@ -1,5 +1,5 @@
 struct P { x: int }
 let ps = [P { x: 1 }]
-const c = ps
+const C = ps
 ps[0].x = 50
-println(c[0].x)
+println(C[0].x)

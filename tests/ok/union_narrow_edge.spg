@@ -1,4 +1,4 @@
-fn not_float(v: int | float) -> int {
+fn notFloat(v: int | float) -> int {
     if (type(v) != "float") {
         return v * 3
     } else {
@@ -6,7 +6,7 @@ fn not_float(v: int | float) -> int {
     }
 }
 fn both(a: int | float, b: int | bool) -> int {
-    if (type(a) == "int" and type(b) == "bool") {
+    if (type(a) == "int" && type(b) == "bool") {
         return a + 100
     }
     return -1
@@ -22,8 +22,8 @@ fn captured(x: int | float) -> int {
 }
 let total = 0
 for (i in 0..120) {
-    total += not_float(i)
-    total += not_float(0.5)
+    total += notFloat(i)
+    total += notFloat(0.5)
     total += both(i, true)
     total += both(0.5, false)
     total += captured(i)

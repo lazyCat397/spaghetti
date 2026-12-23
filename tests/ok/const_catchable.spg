@@ -1,8 +1,8 @@
-const c = [1]
+const C = [1]
 try {
-    c.push(2)
+    C.push(2)
     println("no error")
 } catch (e) {
     println("caught: " + e)
 }
-println(len(c))
+println(len(C))

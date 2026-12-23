@@ -4,9 +4,9 @@ public fn create(x: int, y: int) -> Vec2 { return Vec2 { x: x, y: y } }
 public fn double(n: int) -> int { return n * 2 }
 public let origin: int = 7
 public namespace tool {
-   let calls;
-   public fn shown(a: int) -> int { calls += 1; return a * 10 }
+    let calls;
+    public fn shown(a: int) -> int { calls += 1; return a * 10 }
 }
-fn private_fn() -> int { return 1 }
+fn privateFn() -> int { return 1 }
 // a struct with a private field: built by the public constructor only
 public struct Sec { public a: int, b: int }

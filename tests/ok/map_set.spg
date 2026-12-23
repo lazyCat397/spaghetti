@@ -3,9 +3,9 @@ let ages: map<string, int> = ["ana": 30]
 @map.set(ages, "bia", 25)
 @map.set(ages, "ana", 31)
 println(ages, @map.len(ages))
-const cfg: map<string, int> = ["a": 1]
+const CFG: map<string, int> = ["a": 1]
 try {
-    @map.set(cfg, "b", 2)
+    @map.set(CFG, "b", 2)
 } catch (e: string) {
     println(e)
 }

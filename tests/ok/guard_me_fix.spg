@@ -6,7 +6,7 @@ struct Clamp {
         }
     }
 }
-let c = Clamp {value: 3}
+let c = Clamp { value: 3 }
 c.value += 20
 println(c.value)
 c.value = 99

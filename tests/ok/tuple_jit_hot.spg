@@ -1,5 +1,5 @@
 // tuples as parameters, read and written, inside hot loops (JIT candidates)
-fn sum_pair(t: (int, int)) -> int {
+fn sumPair(t: (int, int)) -> int {
     return t.0 + t.1;
 }
 
@@ -17,11 +17,11 @@ fn mix(t: (int, float, bool)) -> float {
     return f;
 }
 
-fn main_loop() -> int {
+fn mainLoop() -> int {
     let acc = 0;
     let p = (3, 4);
     for (i in 0..20000) {
-        acc += sum_pair(p);
+        acc += sumPair(p);
         acc += bump((i, 1), 1) % 7;
         p.0 = i % 5;
         acc += p.0;
@@ -29,7 +29,7 @@ fn main_loop() -> int {
     return acc;
 }
 
-let total = main_loop();
+let total = mainLoop();
 println(total);
 
 let q = (1, 2.5, true);

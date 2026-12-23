@@ -31,20 +31,20 @@ println(twice(4), twice(4.5))
 
 // and: the right side sees the member
 fn evenInt(x: int | string) -> bool {
-    return type(x) == "int" and x % 2 == 0
+    return type(x) == "int" && x % 2 == 0
 }
 println(evenInt(4), evenInt(3), evenInt("4"))
 
 // or: the right side sees the member not tested by the left one
 fn isNumber(x: int | float | string) -> bool {
-    return type(x) == "int" or (type(x) == "float" and x > 0.0)
+    return type(x) == "int" or(type(x) == "float" && x > 0.0)
 }
 println(isNumber(2), isNumber(-1.5), isNumber("s"))
 
 // while: the body sees the member
 fn countdown(x: int | string) -> int {
     let n = 0
-    while (type(x) == "int" and n < 3) {
+    while (type(x) == "int" && n < 3) {
         n = n + x
         x = "stop"
     }

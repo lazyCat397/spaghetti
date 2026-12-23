@@ -5,7 +5,7 @@ fn sum(a: int, b: int) -> int {
 }
 
 let x = 10
-const name: string = "spaghetti"
+const NAME: string = "spaghetti"
 
 if (x > 5) {
     println("grande")

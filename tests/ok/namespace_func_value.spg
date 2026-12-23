@@ -2,13 +2,13 @@
 use (base) from "../lib/ns_base.spg"
 
 namespace local {
-   public fn twice(a: int) -> int {
-      return a * 2;
-   }
+    public fn twice(a: int) -> int {
+        return a * 2;
+    }
 }
 
 fn label(a: int) -> int {
-   return a + 1000;
+    return a + 1000;
 }
 
 let f = base.label;

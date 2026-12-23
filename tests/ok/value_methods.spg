@@ -9,7 +9,7 @@ float::methods.add(fn half() -> float {
     return me / 2.0
 })
 bool::methods.add(fn flip() -> bool {
-    return not me
+    return !me
 })
 println("hello".shout())
 println(21.double())

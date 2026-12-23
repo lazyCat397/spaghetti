@@ -14,7 +14,7 @@ enum Group {
     Empty
 }
 
-fn left_value(n: Node) -> int {
+fn leftValue(n: Node) -> int {
     when (n) {
         Node.Leaf(v) {
             return v
@@ -23,13 +23,13 @@ fn left_value(n: Node) -> int {
             if (l == none) {
                 return -1
             }
-            return left_value(l)
+            return leftValue(l)
         }
     }
 }
 
 let p = Node.Pair(Node.Leaf(4), none)
-println(left_value(p), left_value(Node.Pair(none, none)))
+println(leftValue(p), leftValue(Node.Pair(none, none)))
 println(p)
 let h = Holder { label: "a", next: Holder { label: "b", next: none } }
 if (h.next != none) {

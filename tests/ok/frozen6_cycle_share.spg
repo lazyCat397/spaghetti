@@ -4,8 +4,8 @@ struct Node {
 }
 let n = Node { value: 1, items: [] }
 n.items.push(n)
-const c = n
-println(c.items[0].value, c.items[0].items[0].value)
+const C = n
+println(C.items[0].value, C.items[0].items[0].value)
 println(n.items[0].value)
 let d = n.copy()
 d.value = 9

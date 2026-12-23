@@ -1,8 +1,8 @@
 struct Bag { items: array<int | string> }
 struct Pt { x: int }
 struct Holder {
-   n: int
-   fn add(xs: array<int | string>) -> int { return xs.len() }
+    n: int
+    fn add(xs: array<int | string>) -> int { return xs.len() }
 }
 fn total(xs: array<int | string>) -> int { return @array.len(xs) }
 fn make() -> array<string | int> { return [1, "b"] }

@@ -1,5 +1,5 @@
-const m = ["a": 1]
-let n = m.copy()
+const M = ["a": 1]
+let n = M.copy()
 n["b"] = 2
 println(n.len())
-println(m.len())
+println(M.len())
