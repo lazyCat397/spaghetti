@@ -1,101 +1,72 @@
-# Spaghetti para Linux
+Spaghetti for Linux
 
-Linguagem de programação Spaghetti (arquivos `.spg`). Este pacote contém os programas, a biblioteca padrão, exemplos e a extensão do VSCode.
+Spaghetti programming language (.spg files). This package includes the programs, standard library, examples, and VSCode extension.
 
-## Requisitos
+Requirements
 
-- Linux x86_64 com glibc 2.35 ou mais nova (Ubuntu 22.04, Ubuntu 24.04 e distros equivalentes).
-- Para os exemplos com janela (pasta `examples/ui`): um ambiente gráfico (X11 ou Wayland).
+- Linux x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Ubuntu 24.04, and equivalent distributions).
+- For windowed examples (examples/ui folder): a graphical environment (X11 or Wayland).
 
-Para ver a versão da sua glibc:
+To check your glibc version:
 
-```bash
 ldd --version
-```
 
-## Instalação
+Installation
 
-Extraia o pacote e rode o instalador a partir da pasta extraída:
+Extract the package and run the installer from the extracted directory:
 
-```bash
-tar -xzf spaghetti-*-linux.tar.gz
-cd spaghetti
-bash install.sh
-```
+tar -xzf spaghetti-*-linux.tar.gz  cd spaghetti  bash install.sh
 
-O instalador copia os programas para `~/.local/bin`, a biblioteca padrão e os exemplos para a mesma pasta, e instala a extensão do VSCode se o comando `code` estiver disponível.
+The installer copies the programs to ~/.local/bin, the standard library and examples to the same location, and installs the VSCode extension if the code command is available.
 
-Se o terminal não encontrar `spg` depois da instalação, adicione a pasta ao PATH (uma vez só):
+If your terminal cannot find spg after installation, add the directory to your PATH (one time only):
 
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-source ~/.bashrc
-```
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc  source ~/.bashrc
 
-Teste:
+Test the installation:
 
-```bash
 spg --help
-```
 
-## Os programas
+The Programs
 
-| Arquivo | O que é |
-|---|---|
-| `spg` | Interpretador com compilação JIT (mais rápido). Use este. |
-| `spg-lean` | Versão menor, sem JIT. Use se `spg` não abrir. |
+File: spg Description: Interpreter with JIT compilation (faster). Use this one.
 
-Se `spg` mostrar `GLIBC_2.xx not found`, sua glibc é mais antiga que a do pacote. Use `spg-lean` no lugar dele e confira a versão da glibc com o comando acima.
+File: spg-lean Description: Smaller version without JIT. Use it if spg fails to launch.
 
-## Primeiro programa
+If spg displays GLIBC_2.xx not found, your glibc version is older than the one required by the package. Use spg-lean instead and check your glibc version with the command above.
 
-Crie um arquivo `ola.spg`:
+Your First Program
 
-```typescript
-// the first program: print shows text on the screen
-println("Hello, Spaghetti!");
-```
+Create a file named hello.spg:
 
-Rode:
+// The first program: println displays text on the screen  println("Hello, Spaghetti!");
 
-```bash
-spg ola.spg
-```
+Run it:
 
-Saída:
+spg hello.spg
 
-```
+Output:
+
 Hello, Spaghetti!
-```
 
-## Exemplos
+Examples
 
-A pasta `~/.local/bin/examples` tem 15 exemplos numerados, do básico ao avançado:
+The ~/.local/bin/examples directory contains 15 numbered examples, ranging from basic to advanced:
 
-```bash
-cd ~/.local/bin/examples
-spg 02_variables.spg
-spg 04_functions.spg
-spg 07_structs.spg
-```
+cd ~/.local/bin/examples  spg 02_variables.spg  spg 04_functions.spg  spg 07_structs.spg
 
-Os exemplos de `ui/` abrem janelas e precisam de um ambiente gráfico. Os de `lib/` e `12_modules.spg` usam outros arquivos da mesma pasta, então rode-os a partir dela.
+The examples in ui/ open windows and require a graphical environment. The examples in lib/ and 12_modules.spg use other files from the same directory, so run them from within that directory.
 
-## Comandos úteis
+Useful Commands
 
-```bash
-spg arquivo.spg          # roda o programa
-spg check arquivo.spg    # confere tipos sem rodar
-spg fmt arquivo.spg      # formata o código
-spg build arquivo.spg    # gera um executável standalone
-```
+spg file.spg # runs the program  spg check file.spg # checks types without running  spg fmt file.spg # formats the code  spg build file.spg # generates a standalone executable
 
-## Editor
+Editor
 
-Com o VSCode instalado, abra um arquivo `.spg` e o destaque de sintaxe, o autocompletar e as mensagens de erro já funcionam, pela extensão `spaghetti.vsix` que o instalador adiciona.
+With VSCode installed, open any .spg file to get syntax highlighting, autocomplete, and error messages through the spaghetti.vsix extension installed by the installer.
 
-## Problemas comuns
+Common Issues
 
-- **`command not found: spg`**: o PATH não inclui `~/.local/bin` (veja a seção de instalação).
-- **`GLIBC_2.xx not found`**: use `spg-lean`. Se mesmo assim falhar, sua distro é mais antiga que o Ubuntu 22.04.
-- **Janela não abre**: verifique se há um ambiente gráfico ativo (`echo $DISPLAY` ou `echo $WAYLAND_DISPLAY`).
+- command not found: spg — Your PATH does not include ~/.local/bin (see the Installation section).
+- GLIBC_2.xx not found — Use spg-lean. If it still fails, your Linux distribution may be older than Ubuntu 22.04.
+- Window does not open — Make sure a graphical environment is active (echo $DISPLAY or echo $WAYLAND_DISPLAY).
