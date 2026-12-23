@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs spg into ~/.local/bin and the VSCode extension, if "code" is available.
-set -e 
+set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 bin="$HOME/.local/bin"
 mkdir -p "$bin"
