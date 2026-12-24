@@ -8,23 +8,23 @@ Spaghetti programming language (.spg files). This package includes the programs,
 - For windowed examples (examples/ui folder): a graphical environment (X11 or Wayland).
 
 To check your glibc version:
-```
+```typescript
 ldd --version
 ```
 ## Installation
 
 Extract the package and run the installer from the extracted directory:
-```
+```typescript
 tar -xzf spaghetti-*-linux.tar.gz  cd spaghetti  bash install.sh
 ```
 The installer copies the programs to `~/.local/bin`, the standard library and examples to the same location, and installs the VSCode extension if the code command is available.
 
 If your terminal cannot find spg after installation, add the directory to your `PATH` (one time only):
-```
+```typescript
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc  source ~/.bashrc
 ```
 ## Test the installation
-```
+```typescript
 spg --help
 ```
 If everything is alright, this should give you an little shallow explanation on some of the features.
@@ -36,21 +36,22 @@ If spg displays **"GLIBC_2.xx not found"**, your `glibc` version is older than t
 ## Your First Program
 
 Create a file named **hello.spg**:
-```
-// The first program: println displays text on the screen  println("Hello, Spaghetti!");
+```typescript
+// The first program: println displays text on the screen
+println("Hello, Spaghetti!");
 ```
 Run it:
-```
+```typescript
 spg hello.spg
 ```
 Output:
-```
+```typescript
 Hello, Spaghetti!
 ```
 Examples
 
 The `~/.local/bin/examples` directory contains 15 ordenated examples, ranging from basic to advanced:
-```
+```typescript
 cd ~/.local/bin/examples  spg 02_variables.spg  spg 04_functions.spg  spg 07_structs.spg
 ```
 The examples in `ui/` open windows and require a graphical environment. The examples in `lib/` and `12_modules.spg` use other files from the same directory, so run them from within that directory.
