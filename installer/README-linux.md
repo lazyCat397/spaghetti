@@ -1,72 +1,72 @@
-Spaghetti for Linux
+# Spaghetti for Linux
 
 Spaghetti programming language (.spg files). This package includes the programs, standard library, examples, and VSCode extension.
 
-Requirements
+## Requirements
 
 - Linux x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Ubuntu 24.04, and equivalent distributions).
 - For windowed examples (examples/ui folder): a graphical environment (X11 or Wayland).
 
 To check your glibc version:
-
+```
 ldd --version
-
-Installation
+```
+## Installation
 
 Extract the package and run the installer from the extracted directory:
-
+```
 tar -xzf spaghetti-*-linux.tar.gz  cd spaghetti  bash install.sh
+```
+The installer copies the programs to `~/.local/bin`, the standard library and examples to the same location, and installs the VSCode extension if the code command is available.
 
-The installer copies the programs to ~/.local/bin, the standard library and examples to the same location, and installs the VSCode extension if the code command is available.
-
-If your terminal cannot find spg after installation, add the directory to your PATH (one time only):
-
+If your terminal cannot find spg after installation, add the directory to your `PATH` (one time only):
+```
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc  source ~/.bashrc
-
-Test the installation:
-
+```
+## Test the installation
+```
 spg --help
+```
+If everything is alright, this should give you an little shallow explanation on some of the features.
 
-The Programs
+## The Programs
 
-File: spg Description: Interpreter with JIT compilation (faster). Use this one.
+If spg displays **"GLIBC_2.xx not found"**, your `glibc` version is older than the one required by the package. Use `spg-lean` instead and check your `glibc` version.
 
-File: spg-lean Description: Smaller version without JIT. Use it if spg fails to launch.
+## Your First Program
 
-If spg displays GLIBC_2.xx not found, your glibc version is older than the one required by the package. Use spg-lean instead and check your glibc version with the command above.
-
-Your First Program
-
-Create a file named hello.spg:
-
+Create a file named **hello.spg**:
+```
 // The first program: println displays text on the screen  println("Hello, Spaghetti!");
-
+```
 Run it:
-
+```
 spg hello.spg
-
+```
 Output:
-
+```
 Hello, Spaghetti!
-
+```
 Examples
 
-The ~/.local/bin/examples directory contains 15 numbered examples, ranging from basic to advanced:
-
+The `~/.local/bin/examples` directory contains 15 ordenated examples, ranging from basic to advanced:
+```
 cd ~/.local/bin/examples  spg 02_variables.spg  spg 04_functions.spg  spg 07_structs.spg
+```
+The examples in `ui/` open windows and require a graphical environment. The examples in `lib/` and `12_modules.spg` use other files from the same directory, so run them from within that directory.
 
-The examples in ui/ open windows and require a graphical environment. The examples in lib/ and 12_modules.spg use other files from the same directory, so run them from within that directory.
+## Useful Commands
 
-Useful Commands
+`spg file.spg` runs the program `spg check file.spg` checks types without running `spg fmt file.spg` formats the code `spg build file.spg` generates a standalone executable.
 
-spg file.spg # runs the program  spg check file.spg # checks types without running  spg fmt file.spg # formats the code  spg build file.spg # generates a standalone executable
+## Editor
 
-Editor
+With VSCode installed, open any .spg file to get syntax highlighting, autocomplete, and error messages through the `spaghetti.vsix` extension installed by the installer.
 
-With VSCode installed, open any .spg file to get syntax highlighting, autocomplete, and error messages through the spaghetti.vsix extension installed by the installer.
+## Common Issues
 
-Common Issues
+- **command not found: spg** — Your `PATH` does not include `~/.local/bin` (see the Installation section).
 
-- command not found: spg — Your PATH does not include ~/.local/bin (see the Installation section).
-- GLIBC_2.xx not found — Use spg-lean. If it still fails, your Linux distribution may be older than Ubuntu 22.04.
-- Window does not open — Make sure a graphical environment is active (echo $DISPLAY or echo $WAYLAND_DISPLAY).
+- **GLIBC_2.xx not found** — Use spg-lean. If it still fails, your Linux distribution may be older than Ubuntu 22.04.
+
+- **Window does not open** — Make sure a graphical environment is active (`echo $DISPLAY` or `echo $WAYLAND_DISPLAY`).
