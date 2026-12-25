@@ -120,6 +120,32 @@ println(makeAdder(2)(3))   // 5
 
 `makeAdder(2)(3)` calls `makeAdder` with `2`, then calls the result with `3`.
 
+### Short lambdas
+
+`x => body` is a lambda with one parameter and no types written. `(a, b) => body` has two. The body is one expression, and its value is what the lambda returns. The parameter types come from the place the lambda is in, which must expect a function type:
+
+```typescript
+let f: fn(int) -> int = x => x + 1
+let g: fn(int, int) -> int = (a, b) => a * b
+println(f(2), g(3, 4))   // 3 12
+
+let nums = [1, 2, 3, 4]
+println(@array.map(nums, x => x * 10))            // [10, 20, 30, 40]
+println(@array.filter(nums, p => p > 2))          // [3, 4]
+println(@array.reduce(nums, (acc, x) => acc + x, 0))   // 10
+```
+
+A short lambda that is passed to a function takes the parameter types of that function, the same way. It also works with a generic function or a generic method: the other arguments are checked first, and their types fix the type parameters, so the lambda gets its types from them:
+
+```typescript
+fn applyTwice<T>(f: fn(T) -> T, v: T) -> T {
+    return f(f(v))
+}
+println(applyTwice(x => x + 1, 2))   // 4
+```
+
+Where no function type is expected, or a type parameter is not fixed by any other argument, the lambda needs the types written: `fn(x: int) -> int { return x + 1 }`. A short lambda with the wrong number of parameters is an error.
+
 ## Calling a function value
 
 When a variable holds a function, call it with parentheses like any function:
@@ -380,6 +406,38 @@ println(soma2(1, 2), soma2("a", "b"))   // 3 ab
 
 A generic with no bound is checked only where it is called. A generic whose parameters all have a bound is also checked for every type the bound allows, so an error in its body shows up even without a call.
 
+### Explicit type arguments
+
+A type parameter can also be given at the call, before the arguments. That is needed when the arguments do not show it:
+
+```typescript
+fn describe<T>(n: int) -> int {
+    return n + 1
+}
+println(describe<string>(3))   // 4
+println(add<int>(3))           // the same as add(3), written out
+```
+
+The written types must match the function's type parameters in number, and any argument must fit the type written for it: `add<int>("x")` is an error. A function that is not generic takes no type arguments. `add<int>` with no call after it is an error too.
+
+A `<` after a name is read as type arguments only when the names inside cannot be operands of a comparison: a builtin type such as `int` or `string`, or a generic function declared in the file or imported by name with `use (...)`. So `println(a < b, c > (d))` is still two comparisons. A generic function that comes in with `attach` (the whole file) takes builtin types written before its call, but a type you define in the other file needs `use (name)` for the call to read as type arguments.
+
+### Generic structs
+
+A type parameter can also be found inside a generic struct the argument is. `Box<T>` takes a `Box<int>`, and `T` becomes `int`, whether the box is a variable or a literal written in the call. Nested boxes, two parameters and an array inside the box work the same way:
+
+```typescript
+struct Box<T> {
+    v: T,
+}
+fn unwrapIt<T>(b: Box<T>) -> T {
+    return b.v
+}
+println(unwrapIt(Box { v: 4 }))   // 4
+```
+
+If another argument gives `T` a different type, the call is an error.
+
 ### Arrays and optionals
 
 A type parameter can appear inside `array<T>` and `T?`. It is inferred from the value passed in:
@@ -397,8 +455,6 @@ println(primeiro([1, 2, 3]))   // 1
 
 ### What is not in generics yet
 
-- **Explicit types at the call.** `add<int>(3)` is not written; the type always comes from the arguments.
-- **Generic enums.** Only functions and structs take type parameters. See [Structs and enums](structs-and-enums.md#generic-structs).
 - **Generic as a value.** `let f = add` is an error: a generic needs its arguments to be a value. Call it, or write the function you need.
 - **Nesting.** A generic that keeps calling itself with a bigger type (such as wrapping its argument in an array each time) is an error after 32 levels.
 

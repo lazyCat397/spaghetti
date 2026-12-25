@@ -109,6 +109,8 @@ pub enum TokenKind {
     NoneLit,
     Not,
     Arrow,     // ->
+    /// `=>`: a short lambda, `x => x + 1` (see the parser)
+    FatArrow,
     Colon,     // :
     DoubleColon, // `::`: type properties (`int::max`)
     Comma,
@@ -236,6 +238,7 @@ pub fn describe(kind: &TokenKind) -> String {
         EqEq => "'=='".to_string(),
         NotEq => "'!='".to_string(),
         Arrow => "'->'".to_string(),
+        FatArrow => "'=>'".to_string(),
         Plus => "'+'".to_string(),
         Minus => "'-'".to_string(),
         Star => "'*'".to_string(),

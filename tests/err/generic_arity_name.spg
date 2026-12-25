@@ -1,0 +1,4 @@
+struct Box<T> {
+    v: T,
+}
+let b: Box<int, int> = Box { v: 1 }

@@ -1959,7 +1959,14 @@ impl<'a> FunctionCompiler<'a> {
                     let zero = self.chunk.add_constant(Value::Int(0));
                     self.chunk.emit(OpCode::Const(zero));
                     self.compile_expr(expr)?;
-                    self.emit_arith(&BinaryOp::Sub, expr.ty());
+                    let (lo, hi) = expr.ty().sized_bounds().expect("signed sized int has bounds");
+                    self.chunk.emit(OpCode::SizedArith {
+                        op: spg_vm::chunk::SizedOp::Neg,
+                        lo,
+                        hi,
+                        wraps: true,
+                        ty: sized_name(expr.ty()),
+                    });
                 } else if matches!(op, UnaryOp::BitNot) {
                     // `~x`: the bits of x's type, complemented (see OpCode::Bitwise)
                     self.compile_expr(expr)?;

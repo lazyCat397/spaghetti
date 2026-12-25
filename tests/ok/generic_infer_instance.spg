@@ -1,0 +1,26 @@
+// a type parameter is inferred through a generic struct instance: a literal, a typed variable,
+// two parameters, nested instances, and an array inside the instance
+struct Box<T> {
+    v: T,
+}
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+fn unwrapIt<T>(b: Box<T>) -> T {
+    return b.v
+}
+fn firstOf<A, B>(p: Pair<A, B>) -> A {
+    return p.first
+}
+fn deep<T>(b: Box<Box<T>>) -> T {
+    return b.v.v
+}
+fn headOf<T>(b: Box<array<T>>) -> T {
+    return b.v[0]
+}
+let bx: Box<int> = Box { v: 9 }
+println(unwrapIt(Box { v: 4 }), unwrapIt(bx))
+println(firstOf(Pair { first: 7, second: "x" }))
+println(deep(Box { v: Box { v: 2 } }))
+println(headOf(Box { v: [5, 6] }))

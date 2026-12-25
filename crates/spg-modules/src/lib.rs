@@ -379,12 +379,12 @@ impl Resolver {
         for stmt in &program.stmts {
             let (names, from, pos, is_reexport, alias) = match stmt {
                 Stmt::Use { names, from, pos, alias } => (names, from, pos, false, alias.as_ref()),
-                Stmt::ReExport { names, from, pos } => (names, from, pos, true, None),
+                Stmt::ReExport { names, from, pos, alias } => (names, from, pos, true, alias.as_ref()),
                 _ => continue, // `attach` is handled after this loop
             };
-            if let Some(alias) = alias {
+            if let Some(alias) = alias.filter(|_| !is_reexport) {
                 note_alias(&mut aliases, alias, pos, path)?;
-                if native::is_native_path(from) && !is_reexport {
+                if native::is_native_path(from) {
                     let exports = native::open_cached(&dir.join(from))
                         .map(|(_, lib)| lib.manifest.functions.iter().map(|f| f.name.clone()).collect())
                         .unwrap_or_default();
@@ -398,6 +398,22 @@ impl Resolver {
             let resolved = self.resolve_names(path, &dir, names, from, pos)?;
 
             for (name, sym) in resolved {
+                if let (Some(alias), true) = (alias, is_reexport) {
+                    // `public (x) from "y" as m`: exported as `m.x`, for the files that attach this one.
+                    // it is not a name of this file, so it does not enter its scope
+                    let key = format!("{alias}.{name}");
+                    if let Some(prev) = reexports.get(&key) {
+                        return Err(ModuleError::Collision {
+                            file: path.to_path_buf(),
+                            name: key,
+                            kind: CollisionKind::ReExportVsReExport,
+                            second: pos.clone(),
+                            first: prev.pos.clone(),
+                        });
+                    }
+                    reexports.insert(key, Symbol { mangled: sym.mangled, exported: true, pos: pos.clone() });
+                    continue;
+                }
                 if let Some(alias) = alias {
                     // `file.x`: in scope only under that dotted name, never as a plain `x`
                     add_aliased(&mut name_map, &mut aliased, alias, &name, sym.mangled, pos, path)?;
@@ -747,6 +763,15 @@ impl Resolver {
                 continue;
             }
             let Some(sym) = dep.symbols.get(name) else {
+                // `use (m) from "y"`, where `m` is a file alias of `y` (`public (...) from ... as m`): its
+                // members come in one by one as `m.x`, the same names `attach "y"` would bring
+                let prefix = format!("{name}.");
+                let members: Vec<(String, Symbol)> =
+                    dep.reexports.iter().filter(|(key, _)| key.starts_with(&prefix)).map(|(key, sym)| (key.clone(), sym.clone())).collect();
+                if !members.is_empty() {
+                    out.extend(members);
+                    continue;
+                }
                 // it's in that module's scope only because it imported it
                 // say so, since "no declaration" would send the user
                 // looking at a file where the name plainly appears. ugh, yes.

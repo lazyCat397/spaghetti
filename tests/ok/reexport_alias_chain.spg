@@ -1,0 +1,3 @@
+// an alias of an alias: `p` attaches the middle file, whose alias `m` gives `p.m.wrap`
+attach "../lib/reexport_alias_mid.spg" as p
+println(p.m.wrap(5))

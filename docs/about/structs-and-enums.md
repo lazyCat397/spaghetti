@@ -466,7 +466,35 @@ println(a.get())   // 3
 println(b.get())   // 2.5
 ```
 
-`Box<int>` and `Box<float>` are different types. A method can have its own type parameters, and an enum cannot have them yet. A struct that keeps creating bigger types for itself, such as wrapping its own value in an array on every call, stops with an error after a few levels.
+`Box<int>` and `Box<float>` are different types. A method can have its own type parameters. A struct that keeps creating bigger types for itself, such as wrapping its own value in an array on every call, stops with an error after a few levels.
+
+## Generic enums
+
+An enum takes type parameters the same way a struct does. Each type used gets its own copy of the enum: `Opt<int>` and `Opt<string>` are different types.
+
+```typescript
+enum Opt<T> {
+    Some(T),
+    Nothing,
+}
+
+let a = Opt.Some(3)                   // Opt<int>, from the value
+let b: Opt<string> = Opt.Nothing      // Opt<string>, from the type written
+
+fn orZero(o: Opt<int>) -> int {
+    when (o) {
+        Opt.Some(v) {
+            return v
+        }
+        Opt.Nothing {
+            return 0
+        }
+    }
+}
+println(orZero(a), orZero(Opt.Nothing))   // 3 0
+```
+
+A variant with a field gets its type parameter from that field: `Opt.Some(3)` is an `Opt<int>`. A variant without a field, like `Opt.Nothing`, has nothing to give it a type, so it needs the type written, as in `let b: Opt<string> = Opt.Nothing`. Writing a generic enum without its type arguments, as `Opt` in a type, is an error.
 
 ## Enums
 

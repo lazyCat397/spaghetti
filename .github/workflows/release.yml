@@ -3,66 +3,69 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "version X.Y.Z (without the v)"
+        type: string
+        required: true
+      title:
+        description: "release title (empty = default)"
+        type: string
+        required: false
+        default: ""
+      notes:
+        description: "release notes, markdown (empty = default)"
+        type: string
+        required: false
+        default: ""
+      replace:
+        description: "replace the tag and release if they already exist"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  # gate: nothing is built or published unless the Rust tests and the multi-file suite pass
-  # on Windows the suite runs too (Git Bash), so the native code is tested where users run it
-  # gl-core is excluded here: its GPU tests open a real window and need a display (see job gl-core)
-  # ubuntu-22.04 (glibc 2.35), not ubuntu-latest: a binary links against the glibc of the machine
-  # that built it and refuses to start on older systems; ubuntu-latest is a moving label
-  test:
-    strategy:
-      matrix:
-        os: [ubuntu-22.04, windows-latest]
-    runs-on: ${{ matrix.os }}
+  # finds the version and checks whether the tag already exists (manual dispatch only)
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: Swatinem/rust-cache@v2
-
-      # the tag is the version: a `v1.1.0` tag built from a Cargo.toml that says 1.0.0 would ship the wrong binary
-      - name: Cargo.toml version matches the tag
-        shell: bash
+      - name: Version and tag check
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REPLACE: ${{ inputs.replace }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          grep -qE "^version = \"$TAG\"$" Cargo.toml || { echo "Cargo.toml version is not $TAG"; exit 1; }
+          if [ "$EVENT" = "push" ]; then
+            VER="${REF_NAME#v}"
+          else
+            VER="$INPUT_VERSION"
+          fi
+          echo "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "invalid version: $VER"; exit 1; }
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v$VER" >/dev/null 2>&1 && [ "$INPUT_REPLACE" != "true" ]; then
+              echo "tag v$VER already exists: tick 'replace' or use another version"
+              exit 1
+            fi
+          fi
 
-      # --no-fail-fast: one failing test binary must not hide the results of the others
-      - name: Rust tests
-        run: cargo test --workspace --exclude gl-core --no-fail-fast
-
-      # the suite runs the RELEASE binary at target/release/spg, which cargo test does not build
-      # spg-lean is built on its own: in one workspace build its features would unify with spg-cli's
-      - name: Build release binary
-        run: |
-          cargo build --release --workspace --exclude spg-lean
-          cargo build --release -p spg-lean
-          cargo build --release -p spgw-lean
-
-      - name: Multi-file suite - default, native code on
-        shell: bash
-        run: bash tests/run.sh
-
-      # same suite with the VM only: the fallback must stay correct too
-      - name: Multi-file suite (--no-jit)
-        shell: bash
-        run: |
-          REAL="$(pwd)/target/release/spg"
-          WRAP="$RUNNER_TEMP/spg-novm"
-          cat > "$WRAP" <<EOF
-          #!/bin/bash
-          case "\$1" in
-            run) shift; exec "$REAL" run --no-jit "\$@" ;;
-            check|build|fmt|lsp) exec "$REAL" "\$@" ;;
-            *) exec "$REAL" "\$1" --no-jit "\${@:2}" ;;
-          esac
-          EOF
-          chmod +x "$WRAP"
-          # only the files where the JIT compiles code need this second run (tests/jit-list.txt)
-          NOJIT_ONLY=1 SPG="$WRAP" bash tests/run.sh
+  # gate: nothing is built or published unless the Rust tests and the multi-file suite pass
+  # the job itself lives in test.yml, so the release and the manual test run share one definition
+  test:
+    needs: prepare
+    uses: ./.github/workflows/test.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
 
   # GPU tests of gl-core: they open a real window, so they run under a virtual display (Xvfb)
   # a separate job, so a failure shows up as its own red check; not in `build.needs`, because
@@ -86,6 +89,7 @@ jobs:
 
   # the .vsix is generated here, not committed to the repository
   vsix:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +100,7 @@ jobs:
 
       - name: Check the extension version matches the tag
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
+          TAG="${{ needs.prepare.outputs.version }}"
           grep -q "\"version\": \"$TAG\"" editors/vscode/package.json
 
       - name: Package the extension
@@ -109,7 +113,7 @@ jobs:
           path: ${{ runner.temp }}/spaghetti.vsix
 
   build:
-    needs: [test, vsix]
+    needs: [prepare, test, vsix]
     strategy:
       matrix:
         os: [windows-latest, ubuntu-22.04]
@@ -122,7 +126,7 @@ jobs:
       - name: Read version from tag
         id: ver
         shell: bash
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: echo "version=${{ needs.prepare.outputs.version }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
@@ -176,10 +180,17 @@ jobs:
           path: release-out/*
 
   publish:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      EVENT: ${{ github.event_name }}
+      REPLACE: ${{ inputs.replace }}
+      INPUT_TITLE: ${{ inputs.title }}
+      INPUT_NOTES: ${{ inputs.notes }}
+      TAG: v${{ needs.prepare.outputs.version }}
+      REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -190,25 +201,38 @@ jobs:
           path: assets
           merge-multiple: true
 
+      # manual dispatch only: the tag-push run already has its tag, and tags created with GITHUB_TOKEN
+      # do not trigger another workflow, so there is no duplicate run
+      - name: Create the tag (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$REPLACE" = "true" ]; then
+            gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag >/dev/null 2>&1 || true
+            git push origin --delete "$TAG" >/dev/null 2>&1 || true
+          fi
+          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+
       - name: Publish release to the public repository
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
-          REPO="${{ github.repository }}"
-          NOTES="# Spaghetti $TAG"
+          if [ -n "$INPUT_TITLE" ]; then TITLE="$INPUT_TITLE"; else TITLE="Spaghetti $TAG"; fi
+          if [ -n "$INPUT_NOTES" ]; then
+            printf '%s' "$INPUT_NOTES" > "$RUNNER_TEMP/notes.md"
+          else
+            printf '# Spaghetti %s\n' "$TAG" > "$RUNNER_TEMP/notes.md"
+          fi
 
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" assets/* --clobber --repo "$REPO"
-            gh release edit "$TAG" \
-              --repo "$REPO" \
-              --title "Spaghetti $TAG" \
-              --notes "$NOTES" \
-              --draft=false
+            gh release edit "$TAG" --repo "$REPO" --title "$TITLE" \
+              --notes-file "$RUNNER_TEMP/notes.md" --draft=false
           else
-            gh release create "$TAG" assets/* \
-              --repo "$REPO" \
-              --title "Spaghetti $TAG" \
-              --notes "$NOTES" \
-              --verify-tag
+            gh release create "$TAG" assets/* --repo "$REPO" --title "$TITLE" \
+              --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
           fi

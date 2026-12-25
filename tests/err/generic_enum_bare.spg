@@ -1,0 +1,6 @@
+// a generic enum used without its type arguments
+enum Opt<T> {
+    Some(T),
+    Nothing,
+}
+let x: Opt = Opt.Nothing

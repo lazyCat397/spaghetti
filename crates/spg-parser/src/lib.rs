@@ -5,4 +5,4 @@ pub mod parser;
 pub mod variadic;
 
 pub use ast::*;
-pub use parser::{ParseError, Parser};
+pub use parser::{logical_or_spots, type_app_callees, ParseError, Parser};

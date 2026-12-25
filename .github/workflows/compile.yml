@@ -1,0 +1,56 @@
+name: compile
+
+# Only compiles the binaries (Windows and Ubuntu), without tests or publishing.
+# The binaries are kept as run artifacts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "expected version (X.Y.Z); empty skips the check"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cargo.toml version matches
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          grep -qE "^version = \"${VERSION//./\\.}\"[[:space:]]*\r?$" Cargo.toml || { echo "Cargo.toml version is not $VERSION"; exit 1; }
+
+      - name: Build
+        run: |
+          cargo build --release --workspace --exclude spg-lean
+          cargo build --release -p spg-lean
+          cargo build --release -p spgw-lean
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spg-${{ matrix.os }}
+          if-no-files-found: ignore
+          path: |
+            target/release/spg
+            target/release/spg.exe
+            target/release/spgw
+            target/release/spgw.exe
+            target/release/spg-lean
+            target/release/spg-lean.exe
+            target/release/spgw-lean
+            target/release/spgw-lean.exe

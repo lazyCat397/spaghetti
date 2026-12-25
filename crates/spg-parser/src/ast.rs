@@ -78,6 +78,9 @@ pub struct Pos {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeExpr {
+    /// the type of a lambda parameter written without one (`x => x + 1`). the checker gives it the
+    /// type of the place the lambda is in; it is never a declared type
+    Infer,
     Int,
     /// `i8`: a signed 8-bit int. the value is still an int at run time; the range is checked at compile time
     I8,
@@ -252,6 +255,13 @@ pub enum Expr {
         params: Vec<Param>,
         return_type: Option<TypeExpr>,
         body: Block,
+        pos: Pos,
+    },
+    /// `add<int>` written before a call: the type arguments of a generic function. only valid as the callee
+    /// of a call (`add<int>(3)`), where the checker makes them the bindings of the call
+    TypeApp {
+        callee: Box<Expr>,
+        type_args: Vec<TypeExpr>,
         pos: Pos,
     },
     /// `{a, b}`: a curly. it is expanded before the checker (see `curly.rs`) into one copy of the
@@ -463,6 +473,8 @@ pub enum Stmt {
     /// where it was written. shame.
     EnumDecl {
         name: String,
+        /// `enum Opt<T> { Some(T), Nothing }`: empty for an ordinary enum
+        type_params: Vec<TypeParam>,
         variants: Vec<String>,
         /// one resolved value per variant, same order as `variants`. the parser
         /// fills in the automatic numbering (0, 1, 2...), so everything after it
@@ -506,6 +518,9 @@ pub enum Stmt {
     ReExport {
         names: Vec<String>,
         from: String,
+        /// `public (a) from "./y.spg" as m`: the names are exported as `m.a`, so a file that attaches
+        /// this one uses them as `m.a`. not in this file's own scope, like any re-export
+        alias: Option<String>,
         pos: Pos,
     },
 
@@ -632,7 +647,8 @@ impl Expr {
             | Expr::Slice { pos, .. }
             | Expr::TypeProp { pos, .. }
             | Expr::IfExpr { pos, .. }
-            | Expr::Lambda { pos, .. } => Some(pos),
+            | Expr::Lambda { pos, .. }
+            | Expr::TypeApp { pos, .. } => Some(pos),
         }
     }
 }

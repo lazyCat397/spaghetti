@@ -1,0 +1,2 @@
+// re-exports `wrap` under the alias `m`: the files that attach this one use it as `m.wrap`
+public (wrap) from "./reexport_alias_x.spg" as m

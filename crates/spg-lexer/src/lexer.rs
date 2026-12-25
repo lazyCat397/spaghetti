@@ -125,6 +125,17 @@ fn closest_directive(name: &str) -> Option<&'static str> {
         .map(|(_, d)| d)
 }
 
+/// the namespace closest to a mistyped `@name`, within the same limit as the other did-you-mean hints
+fn closest_namespace(name: &str) -> Option<&'static str> {
+    let limit = (name.chars().count() / 3).clamp(1, 3);
+    crate::namespaces()
+        .into_iter()
+        .map(|n| (edit_distance(name, n), n))
+        .filter(|(d, _)| *d <= limit)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n)
+}
+
 fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
@@ -872,6 +883,9 @@ impl<'a> Lexer<'a> {
                 if self.peek() == Some('=') {
                     self.advance();
                     TokenKind::EqEq
+                } else if self.peek() == Some('>') {
+                    self.advance();
+                    TokenKind::FatArrow
                 } else {
                     TokenKind::Eq
                 }
@@ -1374,7 +1388,10 @@ impl LexError {
             LexError::UnterminatedString { .. } => Some("a string starts with a quote and ends with the same quote".to_string()),
             LexError::UnterminatedBlockComment { .. } => Some("a block comment has to end before the file does".to_string()),
             LexError::EmptyInterpolation { .. } => None,
-            LexError::UnknownNamespace { .. } => Some("only the namespaces of the language and of the installed libraries exist".to_string()),
+            LexError::UnknownNamespace { name, .. } => Some(match closest_namespace(name) {
+                Some(s) => format!("did you mean '@{}'?", s),
+                None => "only the namespaces of the language and of the installed libraries exist".to_string(),
+            }),
             LexError::UnknownDirective { .. } => None,
             LexError::DuplicateDirective { .. } => Some("a directive can be given only once per file".to_string()),
             LexError::MisplacedDirective { .. } => Some("directives go at the top of the file".to_string()),

@@ -809,7 +809,8 @@ fn show_syntax_error(e: &spg_modules::ModuleError) -> Option<String> {
         _ => return None,
     };
     let source = std::fs::read_to_string(path).ok()?;
-    let file = path.display().to_string();
+    // the same name a type error gives the file (relative to the current directory when it is under it)
+    let file = spg_modules::error::friendly(path);
     // a file that ends too early points at its last line: the error is where reading stopped
     // a spot past the last line (the file ended while something was still open) points at the end
     let lines = source.lines().count().max(1);

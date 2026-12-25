@@ -117,12 +117,29 @@ impl<'a> Renamer<'a> {
     /// `file.x` where `file` is an alias of this module: the dotted name the resolver put in
     /// the map, with the position of the access. `None` for anything else
     fn alias_member(&self, expr: &Expr) -> Option<(String, Pos)> {
-        let Expr::Field { object, field, pos } = expr else { return None };
-        let Expr::Ident(root, _) = object.as_ref() else { return None };
-        if self.is_local(root) {
+        let Expr::Field { pos, .. } = expr else { return None };
+        // the whole chain `root.a.b`: an alias member can itself be dotted (`p.m.wrap`, when `p` attaches a
+        // file that re-exports `wrap` as `m`). the chain is one name, looked up as it reads
+        let mut parts: Vec<&str> = Vec::new();
+        let mut cur = expr;
+        loop {
+            match cur {
+                Expr::Field { object, field, .. } => {
+                    parts.push(field.as_str());
+                    cur = object.as_ref();
+                }
+                Expr::Ident(root, _) => {
+                    parts.push(root.as_str());
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        parts.reverse();
+        if self.is_local(parts[0]) {
             return None;
         }
-        self.map.get(&format!("{root}.{field}")).map(|mangled| (mangled.clone(), pos.clone()))
+        self.map.get(&parts.join(".")).map(|mangled| (mangled.clone(), pos.clone()))
     }
 
     /// `file.x = ...` where `file` is an alias and `x` one of its members: read-only
@@ -494,6 +511,13 @@ impl<'a> Renamer<'a> {
 
             Expr::IncDec { target, .. } => self.rename_expr(target),
 
+            // `add<int>`: the function is renamed like any callee, and the type arguments like any written type
+            Expr::TypeApp { callee, type_args, .. } => {
+                self.rename_expr(callee);
+                for t in type_args {
+                    self.rename_type(t);
+                }
+            }
             Expr::Call { callee, args, .. } => {
                 self.rename_expr(callee);
                 for a in args {

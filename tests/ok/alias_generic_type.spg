@@ -1,0 +1,16 @@
+// `g.Box<int>` is a generic type through the alias: in a let, a param, a return, a field and nested
+use (Box) from "../lib/alias_generic_box.spg" as g
+struct Holder {
+    item: g.Box<int>,
+}
+fn unwrap(b: g.Box<int>) -> int {
+    return b.v
+}
+fn make(x: int) -> g.Box<int> {
+    return g.Box { v: x }
+}
+let b: g.Box<int> = g.Box { v: 4 }
+let h = Holder { item: make(3) }
+let nested: g.Box<g.Box<int>> = g.Box { v: g.Box { v: 9 } }
+println(b.v)
+println(unwrap(h.item), nested.v.v)

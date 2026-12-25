@@ -125,7 +125,9 @@ pub fn declarations(tokens: &[Token]) -> Vec<Decl> {
             }
             T::Enum => {
                 if let Some(T::Ident(name)) = kind_at(tokens, i + 1) {
-                    out.push(decl(name, Kind::Enum, tokens, i + 1, String::new(), None, None));
+                    // the enum's type parameters are kept as its type, like a struct's: `T,U` for `enum Opt<T, U>`
+                    let params = struct_type_params(tokens, i + 2).join(",");
+                    out.push(decl(name, Kind::Enum, tokens, i + 1, params, None, None));
                     // the variants: the names at the top level of the braces, skipping their field types
                     let mut j = i + 3;
                     let mut nested = 0usize;
@@ -134,7 +136,7 @@ pub fn declarations(tokens: &[Token]) -> Vec<Decl> {
                             T::LParen => nested += 1,
                             T::RParen => nested = nested.saturating_sub(1),
                             T::Ident(v) if nested == 0 => {
-                                out.push(decl(v, Kind::Variant, tokens, j, String::new(), Some(name.clone()), None));
+                                out.push(decl(v, Kind::Variant, tokens, j, variant_payload(tokens, j), Some(name.clone()), None));
                             }
                             _ => {}
                         }
@@ -253,6 +255,28 @@ pub enum Target {
 /// the struct a receiver names: `me` is the struct of the method we're in, a
 /// variable or param is its declared type
 /// the type parameter names of `<T: Numeric, U>` starting at `start`, if there is a `<`
+/// the payload types of a variant declared as `Name(float, string)`, read from the tokens after its name:
+/// `float, string`. empty for a variant without payload
+fn variant_payload(tokens: &[Token], name: usize) -> String {
+    if kind_at(tokens, name + 1) != Some(&T::LParen) {
+        return String::new();
+    }
+    let mut types = Vec::new();
+    let mut k = name + 2;
+    while k < tokens.len() && tokens[k].kind != T::RParen {
+        let (ty, next) = signature::read_type(tokens, k);
+        if next <= k {
+            break;
+        }
+        types.push(ty);
+        k = next;
+        if kind_at(tokens, k) == Some(&T::Comma) {
+            k += 1;
+        }
+    }
+    types.join(", ")
+}
+
 fn struct_type_params(tokens: &[Token], start: usize) -> Vec<String> {
     let mut out = Vec::new();
     if kind_at(tokens, start) != Some(&T::Lt) {
@@ -416,6 +440,10 @@ pub fn target(tokens: &[Token], decls: &[Decl], at: usize) -> Option<Target> {
         return None;
     }
 
+    // a variant named where it is declared (inside its enum's braces)
+    if let Some(own) = decls.iter().find(|d| d.kind == Kind::Variant && d.index == at) {
+        return Some(Target::Local(own.clone()));
+    }
     if let Some(local) = decls
         .iter()
         .filter(|d| d.name == name && d.index <= at && matches!(d.kind, Kind::Let | Kind::Param))
@@ -559,11 +587,16 @@ pub fn describe(d: &Decl) -> String {
         Kind::Struct if d.ty.is_empty() => format!("struct {}", d.name),
         // `d.ty` keeps the type parameters as `T,U`: the hover shows `struct Box<T, U>`
         Kind::Struct => format!("struct {}<{}>", d.name, d.ty.replace(',', ", ")),
-        Kind::Enum => format!("enum {}", d.name),
-        Kind::Variant => match &d.owner {
-            Some(owner) => format!("variant {}.{}", owner, d.name),
-            None => format!("variant {}", d.name),
-        },
+        Kind::Enum if d.ty.is_empty() => format!("enum {}", d.name),
+        Kind::Enum => format!("enum {}<{}>", d.name, d.ty.replace(',', ", ")),
+        // `d.ty` is the payload types of a variant (`float, float` for `Rect(float, float)`)
+        Kind::Variant => {
+            let payload = if d.ty.is_empty() { String::new() } else { format!("({})", d.ty) };
+            match &d.owner {
+                Some(owner) => format!("variant {}.{}{}", owner, d.name, payload),
+                None => format!("variant {}{}", d.name, payload),
+            }
+        }
         Kind::Let if d.ty.is_empty() => format!("let {}", d.name),
         Kind::Let => format!("let {}: {}", d.name, d.ty),
         Kind::Param => format!("parameter {}: {}", d.name, d.ty),

@@ -1,0 +1,9 @@
+// `let x = []` takes its element type from the first value pushed or assigned into it
+let s = []
+s.push("str")
+let b = []
+println(b.len())
+b.push(3)
+let c = []
+c = [1, 2]
+println(s, b, c)

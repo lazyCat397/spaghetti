@@ -21,6 +21,9 @@ pub enum SizedOp {
     Div,
     Mod,
     Pow,
+    /// `-x` on a signed sized int, emitted as `0 - x` (the 0 is pushed first). same arithmetic as `Sub`,
+    /// but a range error names the negation
+    Neg,
 }
 
 /// a bitwise operation on an int or a sized int. see `OpCode::Bitwise`

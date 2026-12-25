@@ -282,6 +282,7 @@ fn children_mut(expr: &mut Expr) -> Vec<&mut Expr> {
             vec![object.as_mut()]
         }
         Expr::IfExpr { cond, .. } => vec![cond.as_mut()],
+        Expr::TypeApp { callee, .. } => vec![callee.as_mut()],
         Expr::IntLit(..)
         | Expr::UIntLit(..)
         | Expr::FloatLit(..)

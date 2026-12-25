@@ -1,0 +1,9 @@
+// a struct as the type argument of a call made in the same file
+struct P {
+    v: int,
+}
+fn idOf<T>(x: T) -> T {
+    return x
+}
+let p = P { v: 5 }
+println(idOf<P>(p).v)

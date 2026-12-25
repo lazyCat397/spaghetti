@@ -42,6 +42,11 @@ fn note_unknown_type(name: &str) {
     if name == "Numeric" {
         return;
     }
+    // a name with `<` is a generic instance (`L<int>`) that came back as a type argument was
+    // substituted: the parser never writes one, and the instance is requested where it was written
+    if name.contains('<') {
+        return;
+    }
     if KNOWN_TYPES.with(|k| k.borrow().contains(name)) {
         return;
     }
@@ -52,6 +57,12 @@ fn note_unknown_type(name: &str) {
 }
 
 // the position of the statement being checked: the spot a type name is reported at
+thread_local! {
+    /// each generic struct instance's base and type arguments (`Box<int>` -> (`Box`, [int])), so a type
+    /// parameter can be inferred through an instance (`fn f<T>(b: Box<T>)` called with a `Box<int>`)
+    static INSTANCE_ARGS: std::cell::RefCell<HashMap<String, (String, Vec<Ty>)>> = Default::default();
+}
+
 thread_local! {
     /// names of the generic structs, so a bare `Box` in a type can be reported
     static GENERIC_BASES: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
@@ -153,6 +164,9 @@ struct VarInfo {
     origin: Option<usize>,
     /// the type the variable has outside the narrowing. an assignment ends it.
     narrowed_from: Option<Ty>,
+    /// `let x = []` with no type written: the position of that declaration, until the first value that
+    /// is pushed (or assigned by index) into it gives the element type. still set at the end of its scope is an error
+    pending: Option<p::Pos>,
 }
 
 /// one declaration of a value-type method (`fn string.nice`). `internal` is the name the
@@ -249,6 +263,14 @@ pub struct Checker {
     lifted: Vec<TypedStmt>,
     /// the declaration of every generic struct, by its name (instances are made from it)
     generic_struct_decls: HashMap<String, Stmt>,
+    /// `enum Opt<T>`: the generic enums, made concrete per instance (`Opt<int>`), like the structs above
+    generic_enum_decls: HashMap<String, Stmt>,
+    /// the type arguments written before a call (`add<int>(3)`), by the call's position (line, col). the
+    /// call's instantiation takes them as its first bindings, and removes them
+    explicit_type_args: HashMap<(usize, usize), Vec<Ty>>,
+    /// expressions already checked ahead of their place (`x.push(v)` checks `v` first), by position. the next
+    /// check of such an expression takes the result instead of checking it again
+    pre_checked: HashMap<(usize, usize), TypedExpr>,
     /// the generic struct each instance was made from, by the instance's name
     instance_base: HashMap<String, String>,
     /// the methods and guards of each generic struct (checked once per instance)
@@ -322,6 +344,7 @@ pub fn type_check(program: p::Program) -> Result<TypedProgram, Vec<TypeError>> {
 pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram, Vec<TypeError>> {
     ENTRY_FILE.with(|e| *e.borrow_mut() = program.entry.clone());
     GENERIC_BASES.with(|b| b.borrow_mut().clear());
+    INSTANCE_ARGS.with(|m| m.borrow_mut().clear());
     GENERIC_REQUESTS.with(|r| r.borrow_mut().clear());
     GENERIC_FAILED.with(|f| f.borrow_mut().clear());
     let native_objects = native_objects_of(&program.natives);
@@ -400,6 +423,9 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
         pending_calls: HashMap::new(),
         lifted: Vec::new(),
         generic_struct_decls: HashMap::new(),
+        generic_enum_decls: HashMap::new(),
+        explicit_type_args: HashMap::new(),
+        pre_checked: HashMap::new(),
         instance_base: HashMap::new(),
         generic_methods,
         generic_fn_fixed: HashMap::new(),
@@ -438,7 +464,8 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
     let mut reported = std::collections::HashSet::new();
     for (name, pos) in unknown {
         if reported.insert(name.clone()) {
-            checker.errors.push(TypeError::UnknownType { name, pos });
+            let suggestion = closest_type_name(&name);
+            checker.errors.push(TypeError::UnknownType { name, suggestion, pos });
         }
     }
 
@@ -456,6 +483,10 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
             locs.push(loc);
         }
     }
+
+    // an empty `let x = []` at the top level, never filled: its element type is unknown
+    let root = checker.scopes.first().cloned().unwrap_or_default();
+    checker.report_pending(&root);
 
     // a guard must not reach a write to its own struct (only when the rest is fine)
     if checker.errors.is_empty() {
@@ -502,6 +533,12 @@ impl Checker {
                     GENERIC_BASES.with(|b| b.borrow_mut().insert(name.clone()));
                 }
             }
+            if let Stmt::EnumDecl { name, type_params, .. } = stmt {
+                if !type_params.is_empty() {
+                    self.generic_enum_decls.insert(name.clone(), stmt.clone());
+                    GENERIC_BASES.with(|b| b.borrow_mut().insert(name.clone()));
+                }
+            }
         }
         // structs have no inference to do (every field is always
         // explicitly typed, like a function param). one pass is
@@ -538,6 +575,8 @@ impl Checker {
                         self.guarded_structs.insert(name.clone());
                     }
                 }
+                // a generic enum is not an enum until it is used at some arguments (see `make_enum_instance`)
+                Stmt::EnumDecl { type_params, .. } if !type_params.is_empty() => {}
                 Stmt::EnumDecl { name, variants, values, fields, pos, .. } => {
                     self.decl_positions.insert(name.clone(), pos.clone());
                     self.enum_defs.insert(name.clone(), variants.clone());
@@ -996,7 +1035,39 @@ impl Checker {
     }
 
     fn pop_scope(&mut self) {
-        self.scopes.pop();
+        if let Some(scope) = self.scopes.pop() {
+            self.report_pending(&scope);
+        }
+    }
+
+    /// an empty `let x = []` that no value was pushed into by the end of its scope: its element type is unknown
+    fn report_pending(&mut self, scope: &HashMap<String, VarInfo>) {
+        let mut found: Vec<(String, p::Pos)> = scope
+            .iter()
+            .filter_map(|(name, info)| info.pending.clone().map(|pos| (name.clone(), pos)))
+            .collect();
+        found.sort_by_key(|(_, pos)| (pos.line, pos.col));
+        for (name, pos) in found {
+            self.errors.push(TypeError::ArrayElemUnknown { name, pos });
+        }
+    }
+
+    /// the empty array `name` (declared without a type) is pending: its element type is not known yet
+    fn is_pending_array(&self, expr: &p::Expr) -> bool {
+        matches!(expr, p::Expr::Ident(name, _) if self.lookup_var(name).is_some_and(|info| info.pending.is_some()))
+    }
+
+    /// gives the element type to the pending array `name`, the first time a value goes into it
+    fn fix_pending_elem(&mut self, name: &str, elem: Ty) {
+        for scope in self.scopes.iter_mut().rev() {
+            if let Some(info) = scope.get_mut(name) {
+                if info.pending.is_some() {
+                    info.ty = Ty::Array(Box::new(elem));
+                    info.pending = None;
+                }
+                return;
+            }
+        }
     }
 
     fn declare(&mut self, name: &str, ty: Ty, mutable: bool, pos: &p::Pos) {
@@ -1016,7 +1087,7 @@ impl Checker {
             });
             return;
         }
-        current.insert(name.to_string(), VarInfo { ty, mutable, assigned: false, origin: None, narrowed_from: None });
+        current.insert(name.to_string(), VarInfo { ty, mutable, assigned: false, origin: None, narrowed_from: None, pending: None });
     }
 
     /// the visible variable closest to a misspelled name (for "did you mean")
@@ -1025,8 +1096,15 @@ impl Checker {
         crate::error::closest_name(name, names)
     }
 
-    /// the declared function closest to a misspelled name
+    /// the declared function closest to a misspelled name. a dotted name (`string.lenn`) is looked up among
+    /// the members of its builtin namespace instead
     fn closest_function(&self, name: &str) -> Option<String> {
+        if let Some((ns, member)) = name.split_once('.') {
+            // the name may come with its `@` (`@string.lenn`): the namespace is written without it
+            let ns = ns.trim_start_matches('@');
+            return crate::error::closest_in(member, crate::builtins::builtin_member_names(ns).iter())
+                .map(|m| format!("{}.{}", ns, m));
+        }
         crate::error::closest_name(name, self.functions.keys())
     }
 
@@ -1233,6 +1311,7 @@ impl Checker {
             assigned: true,
             origin: None,
             narrowed_from: Some(Ty::Optional(inner)),
+            pending: None,
         };
         self.scopes.last_mut().expect("at least one scope always active").insert(key.to_string(), shadow);
     }
@@ -1279,6 +1358,7 @@ impl Checker {
                 assigned: info.assigned,
                 origin: Some(info.origin.unwrap_or(scope)),
                 narrowed_from: Some(info.ty.clone()),
+                pending: None,
             };
             self.scopes.last_mut().expect("at least one scope always active").insert(name.clone(), narrowed);
         }
@@ -1305,6 +1385,7 @@ impl Checker {
             assigned: info.assigned,
             origin: Some(info.origin.unwrap_or(scope)),
             narrowed_from: Some(info.ty.clone()),
+            pending: None,
         };
         self.scopes.last_mut().expect("at least one scope always active").insert(name.to_string(), narrowed);
     }
@@ -1603,6 +1684,7 @@ impl Checker {
             .map_or(false, |overloads| overloads.iter().any(|sig| sig.params.first().map_or(false, |p| ty_matches(p, receiver.ty()))));
         if !takes_receiver {
             self.errors.push(TypeError::NoSuchNativeMethod {
+                suggestion: closest_native_method(receiver.ty(), &method[..]),
                 found: receiver.ty().clone(),
                 method: method.to_string(),
                 pos: pos.clone(),
@@ -1875,6 +1957,16 @@ impl Checker {
                 return self.check_expr(&call);
             }
         }
+        // `x.push(v)` on `let x = []`: the value's type is the element type, so it is checked before the array
+        if method == "push" && args.len() == 1 && self.is_pending_array(object) {
+            let value = self.check_expr(&args[0])?;
+            if let Some(pos) = args[0].pos() {
+                self.pre_checked.insert((pos.line, pos.col), value.clone());
+            }
+            if let p::Expr::Ident(var, _) = object {
+                self.fix_pending_elem(var, value.ty().clone());
+            }
+        }
         let typed_object = self.check_expr(object)?;
         // a method of a native object is a call of the module's function, with the object first
         if let Some((module, native)) = self.native_object_of(typed_object.ty()) {
@@ -2017,6 +2109,7 @@ impl Checker {
             }
             if matches!(receiver_ty, Ty::String | Ty::Array(_) | Ty::Map(..) | Ty::Int | Ty::Float) {
                 self.errors.push(TypeError::NoSuchNativeMethod {
+                    suggestion: closest_native_method(&receiver_ty, &method[..]),
                     found: receiver_ty,
                     method: method.to_string(),
                     pos: pos.clone(),
@@ -2355,7 +2448,7 @@ impl Checker {
                 if let Some(ty) = &self_fn {
                     self.scopes.last_mut().expect("at least one scope always active").insert(
                         name.to_string(),
-                        VarInfo { ty: ty.clone(), mutable: true, assigned: false, origin: None, narrowed_from: None },
+                        VarInfo { ty: ty.clone(), mutable: true, assigned: false, origin: None, narrowed_from: None, pending: None },
                     );
                 }
                 let Some(mut typed_value) = self.check_expr_expecting(value, hint.as_ref()) else {
@@ -2373,7 +2466,10 @@ impl Checker {
                 }
 
                 let final_ty = if let Some(ann) = type_ann {
+                    let unknown_before = unknown_type_count();
                     let declared = resolve_type_expr(ann);
+                    // a name that is not a type was already reported as unknown: no mismatch on top of it
+                    let declared = if unknown_type_count() > unknown_before { Ty::Any } else { declared };
                     if !declared.accepts(&inferred) && !matches!(declared, Ty::Any) {
                         // what the types cannot prove is checked when the program runs; the rest is an error now
                         if crate::variadic::fit(&declared, &inferred) == crate::variadic::Fit::Runtime {
@@ -2399,6 +2495,11 @@ impl Checker {
 
                 if self_fn.is_none() {
                     self.declare(name, final_ty.clone(), true, pos);
+                    if type_ann.is_none() && matches!(value, p::Expr::ArrayLit(items, _) if items.is_empty()) {
+                        if let Some(info) = self.scopes.last_mut().and_then(|scope| scope.get_mut(name)) {
+                            info.pending = Some(pos.clone());
+                        }
+                    }
                 }
                 Some(TypedStmt::Let { name: name.clone(), ty: final_ty, value: typed_value, exported: *exported })
             }
@@ -2413,7 +2514,9 @@ impl Checker {
                 }
 
                 let final_ty = if let Some(ann) = type_ann {
+                    let unknown_before = unknown_type_count();
                     let declared = resolve_type_expr(ann);
+                    let declared = if unknown_type_count() > unknown_before { Ty::Any } else { declared };
                     if !declared.accepts(&inferred) {
                         self.errors.push(TypeError::AnnotationMismatch {
                             expected: declared.clone(),
@@ -2439,6 +2542,9 @@ impl Checker {
             Stmt::Match { subject, arms, else_branch, pos } => {
                 let typed_subject = self.check_expr(subject)?;
                 let subject_ty = typed_subject.ty().clone();
+                // `Opt.Some(v)` over an `Opt<int>` subject: the pattern names the instance, as the subject does
+                let instance_arms = instance_patterns(arms, &subject_ty, &self.instance_base);
+                let arms = &instance_arms;
 
                 // enum subjects carry their variant names. int and string ones have none. sad.
                 let variants: Option<Vec<String>> = match &subject_ty {
@@ -3053,6 +3159,7 @@ impl Checker {
                 })
             }
 
+            Stmt::EnumDecl { type_params, .. } if !type_params.is_empty() => None,
             Stmt::EnumDecl { name, variants, values, exported, pos, .. } => {
                 let fields = self.enum_fields.get(name).cloned().unwrap_or_default();
                 // an enum with no finite value is already reported: its field types are not checked on top of that
@@ -3103,9 +3210,14 @@ impl Checker {
                 if let Some(full) = self.namespace_member(name) {
                     return self.check_stmt(&Stmt::Assign { name: full, value: value.clone(), pos: pos.clone() });
                 }
-                let hint = self.lookup_var(name).map(|info| info.ty.clone());
+                // an empty `let x = []` takes its element type from the array assigned to it, not from its own
+                let pending = self.lookup_var(name).is_some_and(|info| info.pending.is_some());
+                let hint = if pending { None } else { self.lookup_var(name).map(|info| info.ty.clone()) };
                 let mut typed_value = self.check_expr_expecting(value, hint.as_ref())?;
                 let found_ty = typed_value.ty().clone();
+                if let (true, Ty::Array(elem)) = (pending, &found_ty) {
+                    self.fix_pending_elem(name, (**elem).clone());
+                }
                 // assigning to a captured variable is allowed: the capture is shared
                 self.register_capture(name);
 
@@ -3151,10 +3263,22 @@ impl Checker {
             }
 
             Stmt::IndexAssign { array, index, value, pos } => {
+                // `x[i] = v` on `let x = []`: the value's type is the element type
+                let mut early_value = None;
+                if self.is_pending_array(array) {
+                    let typed = self.check_expr_expecting(value, None)?;
+                    if let p::Expr::Ident(var, _) = array {
+                        self.fix_pending_elem(var, typed.ty().clone());
+                    }
+                    early_value = Some(typed);
+                }
                 let typed_array = self.check_expr(array)?;
                 let typed_index = self.check_index_expr(typed_array.ty(), index)?;
                 let elem_ty = self.index_target(typed_array.ty(), typed_index.ty(), pos)?;
-                let typed_value = self.check_expr_expecting(value, Some(&elem_ty))?;
+                let typed_value = match early_value {
+                    Some(typed) => typed,
+                    None => self.check_expr_expecting(value, Some(&elem_ty))?,
+                };
 
                 if !elem_ty.accepts(typed_value.ty()) {
                     if matches!(typed_array.ty(), Ty::Map(..)) {
@@ -3241,7 +3365,12 @@ impl Checker {
                 if let Some((module, native)) = self.native_object_of(typed_object.ty()) {
                     let struct_name = native.name.to_string();
                     let Some(def) = native.fields.iter().find(|f| f.name == field) else {
-                        self.errors.push(TypeError::NoSuchField { struct_name, field: field.clone(), pos: pos.clone() });
+                        self.errors.push(TypeError::NoSuchField {
+                            struct_name,
+                            field: field.clone(),
+                            suggestion: crate::error::closest_in(&field[..], native.fields.iter().map(|f| f.name)),
+                            pos: pos.clone(),
+                        });
                         return None;
                     };
                     let Some(setter) = def.set else {
@@ -3307,7 +3436,12 @@ impl Checker {
                 if let Some((module, native)) = self.native_object_of(typed_object.ty()) {
                     let struct_name = native.name.to_string();
                     let Some(def) = native.fields.iter().find(|f| f.name == field) else {
-                        self.errors.push(TypeError::NoSuchField { struct_name, field: field.clone(), pos: pos.clone() });
+                        self.errors.push(TypeError::NoSuchField {
+                            struct_name,
+                            field: field.clone(),
+                            suggestion: crate::error::closest_in(&field[..], native.fields.iter().map(|f| f.name)),
+                            pos: pos.clone(),
+                        });
                         return None;
                     };
                     let Some(setter) = def.set else {
@@ -3539,7 +3673,12 @@ impl Checker {
     /// makes every instance that a type written so far asks for, and reports the bare generic names
     fn settle_generic_requests(&mut self) {
         loop {
-            let next = GENERIC_REQUESTS.with(|r| r.borrow_mut().pop());
+            // oldest first: `L<L<int>>` asks for `L<int>` before `L<L<int>>`, and the outer instance needs
+            // the inner one to exist when its fields are checked
+            let next = GENERIC_REQUESTS.with(|r| {
+                let mut r = r.borrow_mut();
+                if r.is_empty() { None } else { Some(r.remove(0)) }
+            });
             let Some(request) = next else { break };
             let pos = CURRENT_POS.with(|c| c.borrow().clone()).expect("set for the statement being checked");
             match request {
@@ -3583,7 +3722,51 @@ impl Checker {
         }
     }
 
+    /// `Opt<int>`: a generic enum made concrete for one set of type arguments. the variants and their values
+    /// stay the same, the field types get the arguments substituted, and the enum is lifted like any other
+    fn make_enum_instance(&mut self, base: &str, args: Vec<Ty>, pos: &p::Pos, instance: String) -> Option<String> {
+        let Some(Stmt::EnumDecl { type_params, variants, values, fields, .. }) = self.generic_enum_decls.get(base).cloned() else {
+            return None;
+        };
+        if args.len() != type_params.len() {
+            self.errors.push(TypeError::GenericArity { name: base.to_string(), expected: type_params.len(), found: args.len(), pos: pos.clone() });
+            return None;
+        }
+        let mut subst: Vec<(String, TypeExpr)> = Vec::new();
+        for (tp, arg) in type_params.iter().zip(args.iter()) {
+            let Some(spelling) = ty_to_type_expr(arg) else {
+                self.errors.push(TypeError::GenericNotInferred { function_name: base.to_string(), param: tp.name.clone(), pos: pos.clone() });
+                return None;
+            };
+            subst.push((tp.name.clone(), spelling));
+        }
+        let field_tys: Vec<Vec<Ty>> = fields
+            .iter()
+            .map(|fs| fs.iter().map(|t| resolve_type_expr(&subst_type_expr(t, &subst))).collect())
+            .collect();
+        let field_shapes: Vec<Vec<String>> = field_tys
+            .iter()
+            .map(|tys| tys.iter().map(|ty| type_shape(ty).unwrap_or_else(|| "p".to_string())).collect())
+            .collect();
+        let value_ty = match values.first() {
+            Some(spg_parser::ast::EnumValue::Float(_)) => Ty::Float,
+            Some(spg_parser::ast::EnumValue::Str(_)) => Ty::String,
+            Some(spg_parser::ast::EnumValue::Bool(_)) => Ty::Bool,
+            _ => Ty::Int,
+        };
+        self.instance_base.insert(instance.clone(), base.to_string());
+        INSTANCE_ARGS.with(|m| m.borrow_mut().insert(instance.clone(), (base.to_string(), args.clone())));
+        self.enum_defs.insert(instance.clone(), variants.clone());
+        self.enum_fields.insert(instance.clone(), field_tys);
+        self.enum_value_tys.insert(instance.clone(), value_ty);
+        self.lifted.push(TypedStmt::EnumDecl { name: instance.clone(), variants, values, exported: false, field_shapes });
+        Some(instance)
+    }
+
     fn make_instance_or_report(&mut self, base: &str, args: Vec<Ty>, pos: &p::Pos, instance: String) -> Option<String> {
+        if self.generic_enum_decls.contains_key(base) {
+            return self.make_enum_instance(base, args, pos, instance);
+        }
         let Some(Stmt::StructDecl { type_params, fields, guarded, snapshot, .. }) = self.generic_struct_decls.get(base).cloned() else {
             // a generic that this file cannot see: report it, never drop the statement silently
             self.errors.push(TypeError::UndefinedStruct { name: base.to_string(), pos: pos.clone() });
@@ -3634,6 +3817,7 @@ impl Checker {
             })
             .collect();
         self.instance_base.insert(instance.clone(), base.to_string());
+        INSTANCE_ARGS.with(|m| m.borrow_mut().insert(instance.clone(), (base.to_string(), args.clone())));
         self.struct_defs.insert(instance.clone(), inst_fields.clone());
         self.report_uninhabited(Some(pos.clone()));
         self.lifted.push(TypedStmt::StructDecl { name: instance.clone(), fields: inst_fields, exported: false });
@@ -4254,8 +4438,125 @@ impl Checker {
     /// types from there, so `[1, "two"]` fits `array<int or string>` and `["a": [1, "x"]]` fits
     /// `map<string, array<int or string>>`. a `T?` expectation uses its `T`. anything else is checked
     /// as usual (`check_expr`), so the common path does not change
+    /// `Opt.Some(3)` or `Opt.Nothing` where `Opt` is a generic enum: the same expression with the enum made
+    /// concrete, `Opt<int>.Some(3)`. the type arguments come from the expected type if there is one, else from
+    /// the variant's arguments. Ok(None): not a generic variant. Err: the reason was reported
+    fn rewrite_generic_variant(&mut self, expr: &p::Expr, expected: Option<&Ty>) -> Result<Option<p::Expr>, ()> {
+        let (callee, args, pos) = match expr {
+            p::Expr::Call { callee, args, pos } => (callee.as_ref(), Some(args.as_slice()), pos),
+            p::Expr::Field { pos, .. } => (expr, None, pos),
+            _ => return Ok(None),
+        };
+        let p::Expr::Field { object, field, .. } = callee else { return Ok(None) };
+        let p::Expr::Ident(base, _) = object.as_ref() else { return Ok(None) };
+        if !self.generic_enum_decls.contains_key(base) || self.enum_defs.contains_key(base) {
+            return Ok(None);
+        }
+        let Some(Stmt::EnumDecl { type_params, variants, fields, .. }) = self.generic_enum_decls.get(base).cloned() else {
+            return Ok(None);
+        };
+        let Some(index) = variants.iter().position(|v| v == field) else {
+            self.errors.push(TypeError::NoSuchVariant { enum_name: base.clone(), variant: field.clone(), variants, pos: pos.clone() });
+            return Err(());
+        };
+        // the instance the place expects (`let o: Opt<int> = Opt.Nothing`)
+        let instance = match expected {
+            Some(Ty::Named(n)) if self.instance_base.get(n).is_some_and(|b| b == base) => n.clone(),
+            _ => {
+                let variant_fields = fields.get(index).cloned().unwrap_or_default();
+                let names: Vec<String> = type_params.iter().map(|tp| tp.name.clone()).collect();
+                let args = args.unwrap_or(&[]);
+                if args.len() != variant_fields.len() {
+                    self.errors.push(TypeError::VariantArity {
+                        enum_name: base.clone(),
+                        variant: field.clone(),
+                        expected: variant_fields.len(),
+                        found: args.len(),
+                        pos: pos.clone(),
+                    });
+                    return Err(());
+                }
+                // each argument fixes the type parameters its declared field type names
+                let mut bindings: Vec<(String, Ty)> = Vec::new();
+                for (declared, arg) in variant_fields.iter().zip(args.iter()) {
+                    let typed = self.check_expr(arg).ok_or(())?;
+                    let _ = unify_type_param(declared, typed.ty(), &names, &mut bindings);
+                }
+                let mut targs = Vec::new();
+                for tp in &type_params {
+                    match bindings.iter().find(|(n, _)| n == &tp.name) {
+                        Some((_, ty)) => targs.push(ty.clone()),
+                        None => {
+                            self.errors.push(TypeError::GenericNotInferred { function_name: base.clone(), param: tp.name.clone(), pos: pos.clone() });
+                            return Err(());
+                        }
+                    }
+                }
+                let name = instance_name(base, &targs);
+                if !self.enum_defs.contains_key(&name) && self.make_enum_instance(base, targs, pos, name.clone()).is_none() {
+                    return Err(());
+                }
+                name
+            }
+        };
+        let new_callee = p::Expr::Field {
+            object: Box::new(p::Expr::Ident(instance, pos.clone())),
+            field: field.clone(),
+            pos: pos.clone(),
+        };
+        Ok(Some(match args {
+            Some(args) => p::Expr::Call { callee: Box::new(new_callee), args: args.to_vec(), pos: pos.clone() },
+            None => new_callee,
+        }))
+    }
+
+    /// `x => body` and `(a, b) => body`: the parameters take the types of the function type the place
+    /// expects (`fn(T) -> R`), and the lambda is then checked as a lambda with those types written
+    fn check_short_lambda(&mut self, expr: &Expr, expected: Option<&Ty>) -> Option<TypedExpr> {
+        let Expr::Lambda { params, body, pos, .. } = expr else { return self.check_expr(expr) };
+        let expected = match expected {
+            Some(Ty::Optional(inner)) => Some(inner.as_ref()),
+            other => other,
+        };
+        let Some(Ty::Function { params: wanted, .. }) = expected else {
+            let name = params.first().map(|p| p.name.clone()).unwrap_or_default();
+            self.errors.push(TypeError::LambdaNeedsType { name, pos: pos.clone() });
+            return None;
+        };
+        if wanted.len() != params.len() {
+            self.errors.push(TypeError::ArityMismatch {
+                function_name: "<lambda>".to_string(),
+                expected: wanted.len(),
+                found: params.len(),
+                pos: pos.clone(),
+            });
+            return None;
+        }
+        let mut typed_params = Vec::new();
+        for (p, ty) in params.iter().zip(wanted.iter()) {
+            let Some(type_ann) = ty_to_type_expr(ty) else {
+                self.errors.push(TypeError::LambdaNeedsType { name: p.name.clone(), pos: pos.clone() });
+                return None;
+            };
+            typed_params.push(p::Param { name: p.name.clone(), type_ann, default: None, public: false });
+        }
+        let written = p::Expr::Lambda { params: typed_params, return_type: None, body: body.clone(), pos: pos.clone() };
+        self.check_expr(&written)
+    }
+
     fn check_expr_expecting(&mut self, expr: &Expr, expected: Option<&Ty>) -> Option<TypedExpr> {
         self.settle_generic_requests();
+        if let Some(done) = take_pre_checked(&mut self.pre_checked, expr) {
+            return Some(done);
+        }
+        match self.rewrite_generic_variant(expr, expected) {
+            Ok(Some(rewritten)) => return self.check_expr_expecting(&rewritten, expected),
+            Err(()) => return None,
+            Ok(None) => {}
+        }
+        if is_short_lambda(expr) {
+            return self.check_short_lambda(expr, expected);
+        }
         if let Expr::StructLit { name, fields, pos } = expr {
             if self.generic_struct_decls.contains_key(name) {
                 return self.check_generic_literal(name, fields, pos, expected);
@@ -4889,6 +5190,14 @@ impl Checker {
     }
 
     fn check_expr(&mut self, expr: &Expr) -> Option<TypedExpr> {
+        if let Some(done) = take_pre_checked(&mut self.pre_checked, expr) {
+            return Some(done);
+        }
+        match self.rewrite_generic_variant(expr, None) {
+            Ok(Some(rewritten)) => return self.check_expr(&rewritten),
+            Err(()) => return None,
+            Ok(None) => {}
+        }
         let result = self.check_expr_inner(expr);
         // a user function or method can write to any struct field it reaches, so the
         // field facts go once the call's arguments have been checked (builtins like `print` keep them)
@@ -5300,7 +5609,25 @@ impl Checker {
                 Some(TypedExpr::Unary { pos: None, op: op.clone(), expr: Box::new(typed_expr), ty })
             }
 
+            Expr::TypeApp { pos, .. } => {
+                self.errors.push(TypeError::TypeArgsNotCall { pos: pos.clone() });
+                None
+            }
             Expr::Call { callee, args, pos } => {
+                if let Expr::TypeApp { callee: inner, type_args, pos: type_pos } = callee.as_ref() {
+                    let Expr::Ident(name, _) = inner.as_ref() else {
+                        self.errors.push(TypeError::TypeArgsNotCall { pos: type_pos.clone() });
+                        return None;
+                    };
+                    if !self.generic_fns.contains_key(name) {
+                        self.errors.push(TypeError::TypeArgsNotGeneric { name: name.clone(), pos: type_pos.clone() });
+                        return None;
+                    }
+                    let tys: Vec<Ty> = type_args.iter().map(resolve_type_expr).collect();
+                    self.explicit_type_args.insert((pos.line, pos.col), tys);
+                    let plain = Expr::Call { callee: Box::new(Expr::Ident(name.clone(), type_pos.clone())), args: args.clone(), pos: pos.clone() };
+                    return self.check_expr(&plain);
+                }
                 // `Shape.Circle(2.0)`: a variant, built from its fields (a unit variant takes no arguments)
                 if let Some((enum_name, index)) = self.variant_callee(callee) {
                     let expected = self.enum_fields.get(&enum_name).and_then(|v| v.get(index)).map_or(0, |f| f.len());
@@ -5405,9 +5732,59 @@ impl Checker {
                         .unwrap_or_default()
                 };
                 let mut typed_args = Vec::new();
-                for (i, arg) in args.iter().enumerate() {
-                    let hint: Option<Ty> = user_params.get(i).cloned().or_else(|| builtin_arg_hint(&name, i, &typed_args));
-                    typed_args.push(self.check_expr_expecting(arg, hint.as_ref())?);
+                if name == "@array.push" && args.len() == 2 && self.is_pending_array(&args[0]) {
+                    // `x.push(v)` on `let x = []`: the value's type is the element type, then the array is checked
+                    let value = self.check_expr_expecting(&args[1], None)?;
+                    if let p::Expr::Ident(var, _) = &args[0] {
+                        self.fix_pending_elem(var, value.ty().clone());
+                    }
+                    let array = self.check_expr_expecting(&args[0], None)?;
+                    typed_args = vec![array, value];
+                } else if name == "@array.reduce" && args.len() == 3 && is_short_lambda(&args[1]) {
+                    // `reduce(arr, x => ..., init)`: the lambda's first parameter is the type of `init`, so
+                    // the array and `init` are checked first, then the lambda with `fn(A, T) -> A`
+                    let array = self.check_expr_expecting(&args[0], None)?;
+                    let init = self.check_expr_expecting(&args[2], None)?;
+                    let elem = match array.ty() {
+                        Ty::Array(inner) => (**inner).clone(),
+                        _ => Ty::Any,
+                    };
+                    let acc = init.ty().clone();
+                    let hint = Ty::Function { params: vec![acc.clone(), elem], ret: Box::new(acc) };
+                    let func = self.check_expr_expecting(&args[1], Some(&hint))?;
+                    typed_args = vec![array, func, init];
+                } else if let Some(Stmt::FunctionDecl { type_params, params, .. }) =
+                    self.generic_fns.get(&name).filter(|_| args.iter().any(is_short_lambda)).cloned()
+                {
+                    // a generic function called with short lambdas: the other arguments are checked first, their
+                    // types fix the type parameters, and each lambda then takes the function type they give
+                    // a method of a generic struct instance starts from the struct's type arguments (fixed)
+                    let fixed: Vec<(String, Ty)> = self.generic_fn_fixed.get(&name).cloned().unwrap_or_default();
+                    let mut names: Vec<String> = fixed.iter().map(|(n, _)| n.clone()).collect();
+                    names.extend(type_params.iter().map(|tp| tp.name.clone()));
+                    let mut slots: Vec<Option<TypedExpr>> = (0..args.len()).map(|_| None).collect();
+                    let mut bindings: Vec<(String, Ty)> = fixed;
+                    for (i, arg) in args.iter().enumerate() {
+                        if !is_short_lambda(arg) {
+                            let typed = self.check_expr_expecting(arg, None)?;
+                            if let Some(param) = params.get(i) {
+                                let _ = unify_type_param(&param.type_ann, typed.ty(), &names, &mut bindings);
+                            }
+                            slots[i] = Some(typed);
+                        }
+                    }
+                    for (i, arg) in args.iter().enumerate() {
+                        if is_short_lambda(arg) {
+                            let hint = params.get(i).and_then(|param| generic_lambda_hint(&param.type_ann, &names, &bindings));
+                            slots[i] = Some(self.check_expr_expecting(arg, hint.as_ref())?);
+                        }
+                    }
+                    typed_args = slots.into_iter().flatten().collect();
+                } else {
+                    for (i, arg) in args.iter().enumerate() {
+                        let hint: Option<Ty> = user_params.get(i).cloned().or_else(|| builtin_arg_hint(&name, i, &typed_args));
+                        typed_args.push(self.check_expr_expecting(arg, hint.as_ref())?);
+                    }
                 }
                 self.arg_spots = args.iter().map(|a| arg_pos(a, pos)).collect();
 
@@ -5557,6 +5934,7 @@ impl Checker {
                         self.errors.push(TypeError::UnknownField {
                             struct_name: name.clone(),
                             field: field_name.clone(),
+                            suggestion: crate::error::closest_in(&field_name[..], struct_fields.iter().map(|p| p.name.as_str())),
                             pos: pos.clone(),
                         });
                         continue;
@@ -5820,6 +6198,7 @@ impl Checker {
             self.errors.push(TypeError::NoSuchField {
                 struct_name: object.name.to_string(),
                 field: field.to_string(),
+                suggestion: crate::error::closest_in(field, object.fields.iter().map(|f| f.name)),
                 pos: pos.clone(),
             });
             return None;
@@ -5860,6 +6239,7 @@ impl Checker {
                 self.errors.push(TypeError::NoSuchField {
                     struct_name: struct_name.clone(),
                     field: field.to_string(),
+                    suggestion: None,
                     pos: pos.clone(),
                 });
                 return None;
@@ -5891,7 +6271,12 @@ impl Checker {
                 Some((struct_name, field_ty))
             }
             None => {
-                self.errors.push(TypeError::NoSuchField { struct_name, field: field.to_string(), pos: pos.clone() });
+                self.errors.push(TypeError::NoSuchField {
+                    suggestion: crate::error::closest_in(field, struct_fields.iter().map(|p| p.name.as_str())),
+                    struct_name,
+                    field: field.to_string(),
+                    pos: pos.clone(),
+                });
                 None
             }
         }
@@ -6207,6 +6592,8 @@ fn is_simple_place(e: &Expr) -> bool {
 
 pub fn resolve_type_expr(t: &TypeExpr) -> Ty {
     match t {
+        // a lambda parameter without a written type: the checker reports it where the lambda is checked
+        TypeExpr::Infer => Ty::Any,
         TypeExpr::Int => Ty::Int,
         TypeExpr::I8 => Ty::I8,
         TypeExpr::I16 => Ty::I16,
@@ -6381,8 +6768,18 @@ impl Checker {
         // a method of a generic struct instance starts from the struct's arguments
         let fixed: Vec<(String, Ty)> = self.generic_fn_fixed.get(name).cloned().unwrap_or_default();
 
-        // 1. infer: each argument fixes the type parameters that appear in its declared type
+        // 1. infer: the type arguments written at the call come first, then each argument fixes the rest.
+        // an argument of another type than the written one is then an argument error, as usual
         let mut bindings: Vec<(String, Ty)> = Vec::new();
+        if let Some(written) = self.explicit_type_args.remove(&(pos.line, pos.col)) {
+            if written.len() != type_params.len() {
+                self.errors.push(TypeError::GenericArity { name: name.to_string(), expected: type_params.len(), found: written.len(), pos: pos.clone() });
+                return None;
+            }
+            for (tp, ty) in type_params.iter().zip(written) {
+                bindings.push((tp.name.clone(), ty));
+            }
+        }
         for (param, arg) in params.iter().zip(typed_args.iter()) {
             infer_type_param(&param.type_ann, arg.ty(), &names, &mut bindings);
         }
@@ -6539,6 +6936,15 @@ fn infer_type_param(t: &TypeExpr, found: &Ty, names: &[String], out: &mut Vec<(S
         (TypeExpr::Map(k, v), Ty::Map(ak, av)) => {
             infer_type_param(k, ak, names, out);
             infer_type_param(v, av, names, out);
+        }
+        // `Box<T>` against the instance `Box<int>`: the instance's own arguments are what it was made with
+        (TypeExpr::Generic(base, targs), Ty::Named(instance)) => {
+            let made = INSTANCE_ARGS.with(|m| m.borrow().get(instance).cloned());
+            if let Some((_, made_args)) = made.filter(|(b, _)| b == base) {
+                for (t, a) in targs.iter().zip(made_args.iter()) {
+                    infer_type_param(t, a, names, out);
+                }
+            }
         }
         (TypeExpr::Function { params: tp, ret: tr }, Ty::Function { params: ap, ret: ar }) => {
             for (t, a) in tp.iter().zip(ap.iter()) {
@@ -7062,6 +7468,11 @@ fn builtin_arg_hint(name: &str, index: usize, earlier: &[TypedExpr]) -> Option<T
             Ty::Array(elem) => Some((**elem).clone()),
             _ => None,
         },
+        ("@array.map" | "@array.filter", 1) => match earlier.first()?.ty() {
+            // the result type of map is not known yet: `Any` lets the lambda's body decide it
+            Ty::Array(elem) => Some(Ty::Function { params: vec![(**elem).clone()], ret: Box::new(Ty::Any) }),
+            _ => None,
+        },
         ("@array.reduce", 2) => match earlier.get(1)?.ty() {
             Ty::Function { params, .. } => params.first().cloned(),
             _ => None,
@@ -7115,4 +7526,90 @@ fn exact_from_end(elems: &[(Ty, crate::variadic::Repeat)], k: usize) -> Option<T
 /// (a bundled one) keeps the path it was given
 fn script_path(file: &str) -> String {
     std::fs::canonicalize(file).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| file.to_string())
+}
+
+/// the function type a short lambda must have, for a generic callee's parameter `te`: its parameter types
+/// come from the type parameters bound by the other arguments. None when one of them is still unbound
+fn generic_lambda_hint(te: &TypeExpr, names: &[String], bindings: &[(String, Ty)]) -> Option<Ty> {
+    let TypeExpr::Function { params, .. } = te else { return None };
+    let mut out = Vec::new();
+    for param in params {
+        out.push(bound_type(param, names, bindings)?);
+    }
+    Some(Ty::Function { params: out, ret: Box::new(Ty::Any) })
+}
+
+/// the result of an expression checked ahead of its place, if there is one. it is used up by that check
+fn take_pre_checked(checked: &mut HashMap<(usize, usize), TypedExpr>, expr: &Expr) -> Option<TypedExpr> {
+    let pos = expr.pos()?;
+    checked.remove(&(pos.line, pos.col))
+}
+
+/// the arms of a `when` whose subject is an instance of a generic enum: a pattern `Opt.Some(v)` (or `Opt.Nothing`)
+/// names the enum by its base, and is rewritten to name the subject's instance (`Opt<int>.Some(v)`)
+fn instance_patterns(arms: &[p::MatchArm], subject: &Ty, instance_base: &HashMap<String, String>) -> Vec<p::MatchArm> {
+    let Ty::Named(instance) = subject else { return arms.to_vec() };
+    let Some(base) = instance_base.get(instance) else { return arms.to_vec() };
+    fn retarget(expr: &mut p::Expr, base: &str, instance: &str) {
+        match expr {
+            p::Expr::Call { callee, .. } => retarget(callee, base, instance),
+            p::Expr::Field { object, .. } => {
+                if let p::Expr::Ident(name, _) = object.as_mut() {
+                    if name == base {
+                        *name = instance.to_string();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    arms.iter()
+        .map(|arm| {
+            let mut arm = arm.clone();
+            for value in arm.values.iter_mut() {
+                retarget(value, base, instance);
+            }
+            arm
+        })
+        .collect()
+}
+
+/// a type written with the callee's type parameters, with each bound one replaced by its type
+fn bound_type(te: &TypeExpr, names: &[String], bindings: &[(String, Ty)]) -> Option<Ty> {
+    match te {
+        TypeExpr::Named(n) if names.contains(n) => bindings.iter().find(|(b, _)| b == n).map(|(_, t)| t.clone()),
+        TypeExpr::Array(inner) => Some(Ty::Array(Box::new(bound_type(inner, names, bindings)?))),
+        TypeExpr::Optional(inner) => Some(Ty::Optional(Box::new(bound_type(inner, names, bindings)?))),
+        other => Some(resolve_type_expr(other)),
+    }
+}
+
+/// a lambda with at least one parameter written without a type (`x => ...`)
+fn is_short_lambda(expr: &Expr) -> bool {
+    matches!(expr, Expr::Lambda { params, .. } if params.iter().any(|p| matches!(p.type_ann, TypeExpr::Infer)))
+}
+
+/// how many unknown type names have been noted so far (see `note_unknown_type`)
+fn unknown_type_count() -> usize {
+    UNKNOWN_NAMES.with(|u| u.borrow().len())
+}
+
+/// the type name closest to a misspelled one: the builtin types, and the structs and enums of the file
+fn closest_type_name(name: &str) -> Option<String> {
+    const BUILTIN: [&str; 16] = [
+        "int", "float", "bool", "string", "array", "map", "task", "fn", "i8", "i16", "i32", "u8", "u16", "u32", "u64", "f32",
+    ];
+    let declared: Vec<String> = KNOWN_TYPES.with(|k| k.borrow().iter().cloned().collect());
+    crate::error::closest_in(name, BUILTIN.iter().copied().chain(declared.iter().map(|s| s.as_str())))
+}
+
+/// the builtin method closest to a misspelled method on a value of type `ty` (`"abc".upperr()`)
+fn closest_native_method(ty: &Ty, method: &str) -> Option<String> {
+    let ns = match ty {
+        Ty::Int | Ty::Float => "math",
+        Ty::String => "string",
+        Ty::Array(_) => "array",
+        _ => "map",
+    };
+    crate::error::closest_in(method, crate::builtins::builtin_member_names(ns).iter())
 }

@@ -1,0 +1,5 @@
+// plain is not generic: it takes no type arguments
+fn plain(a: int) -> int {
+    return a
+}
+println(plain<int>(3))

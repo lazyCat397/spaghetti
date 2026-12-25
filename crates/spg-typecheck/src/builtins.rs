@@ -1040,3 +1040,15 @@ mod native_named_args_tests {
         );
     }
 }
+
+/// the member names of a builtin namespace, without the `@`: `builtin_member_names("string")` has `len`, `upper`...
+/// empty when there is no such namespace
+pub fn builtin_member_names(ns: &str) -> Vec<String> {
+    let prefix = format!("@{}.", ns);
+    let mut names: Vec<String> = builtin_signatures()
+        .keys()
+        .filter_map(|k| k.strip_prefix(prefix.as_str()).map(|m| m.to_string()))
+        .collect();
+    names.sort();
+    names
+}

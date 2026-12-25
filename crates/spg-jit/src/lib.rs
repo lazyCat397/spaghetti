@@ -3260,7 +3260,7 @@ fn lower(
                         let unreachable_value = b.ins().iconst(I64, 0);
                         stack.push((unreachable_value, K::Int));
                     }
-                    SizedOp::Add | SizedOp::Sub | SizedOp::Mul => {
+                    SizedOp::Add | SizedOp::Sub | SizedOp::Neg | SizedOp::Mul => {
                         let (r, overflow) = match *sop {
                             SizedOp::Add => {
                                 let r = b.ins().iadd(x, y);
@@ -3270,7 +3270,7 @@ fn lower(
                                 let zero = b.ins().iconst(I64, 0);
                                 (r, b.ins().icmp(IntCC::SignedLessThan, both, zero))
                             }
-                            SizedOp::Sub => {
+                            SizedOp::Sub | SizedOp::Neg => {
                                 let r = b.ins().isub(x, y);
                                 let x1 = b.ins().bxor(x, y);
                                 let x2 = b.ins().bxor(x, r);
@@ -3637,7 +3637,7 @@ fn lower(
                         guard(b, h, bad, fail, heap_temps(&stack));
                         stack.push((r, K::Int));
                     }
-                    SizedOp::Sub => {
+                    SizedOp::Sub | SizedOp::Neg => {
                         let r = b.ins().isub(x, y);
                         // unsigned borrow: the minuend is below the subtrahend
                         let bad = b.ins().icmp(IntCC::UnsignedLessThan, x, y);

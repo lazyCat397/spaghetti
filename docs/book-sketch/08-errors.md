@@ -2,7 +2,7 @@
 
 Errors in Spaghetti come from three places: the checker, which reads your program before it runs, the runtime, which hits a problem while the program is running, and your own code, which decides to stop with `throw`. This chapter shows what each kind looks like, how to read the message, and how to handle the ones you choose to catch.
 
-The messages in this chapter are the real output of the `spg` 1.0.0 binary, not paraphrases. When you run a program that fails, its message goes to the error output, and the command exits with code 1.
+The messages in this chapter are the real output of the `spg` 1.1.0 binary, not paraphrases. When you run a program that fails, its message goes to the error output, and the command exits with code 1.
 
 ## Reading a checker error
 
@@ -17,10 +17,10 @@ Spaghetti prints this:
 ```
 1 type error(s) found:
 error[E0001]: undefined variable 'missing'
-  --> p2.spg:1:7
+  --> p2.spg:1:9
    |
  1 | println(missing + 1)
-   |       ^~~~~~~
+   |         ^~~~~~~
    = why: a name must be declared (with let, const or as a parameter) before it is used
    = help: declare it before this line, for example: let missing = ...
    = help: check the spelling: names are case-sensitive
@@ -70,10 +70,10 @@ The output is:
 ```
 1 type error(s) found:
 error[E0003]: 'add' expects 2 argument(s), got 1
-  --> e2.spg:5:7
+  --> e2.spg:5:9
    |
  5 | println(add(1))
-   |       ~~~^~~
+   |         ~~~^~~
    = why: the call passes a different number of arguments than the function declares
    = help: call 'add' with exactly 2 argument(s)
    = help: a parameter with a default value may be left out
@@ -94,14 +94,14 @@ The output is:
 
 ```
 error[E0302]: index out of bounds: 10 (array has 3 element(s))
-  --> p3.spg:2:1
+  --> p3.spg:2:9
    |
  2 | println(a[10])
-   | ^~~~~~~~~~~~
+   |         ~^~~~
    = why: index 10 is outside 0..3
    = help: use an index between 0 and 2
 
-  at <main> (p3.spg:2:1)
+  at <main> (p3.spg:2:9)
 ```
 
 This message has the same layout as the checker's, with one addition at the bottom: the `at <main>` line is a trace. It names the function where the error happened, here `<main>`, which is the top level of the program, and the location. When an error happens inside a function, the trace lists each function that was running, so you can follow the path from the top to the point of failure.
@@ -117,14 +117,14 @@ The output is:
 
 ```
 error[E0301]: division by zero
-  --> p4.spg:1:1
+  --> p4.spg:1:9
    |
  1 | let d = 10 / 0
-   | ^~~~~~~~~~~~~~
+   |         ~~~^~~
    = why: the divisor is 0 at this point
    = help: check the divisor first, for example: if (b != 0) { ... }
 
-  at <main> (p4.spg:1:1)
+  at <main> (p4.spg:1:9)
 ```
 
 ## Errors you throw
@@ -186,10 +186,10 @@ The output is:
 
 ```
 error[E0202]: string is never closed
-  --> p7.spg:1:7
+  --> p7.spg:1:9
    |
  1 | println("unclosed
-   |       ^~~~~~~~~
+   |         ^~~~~~~~~
    = why: a string starts with a quote and ends with the same quote
    = help: add the closing quote at the end of the text
 ```

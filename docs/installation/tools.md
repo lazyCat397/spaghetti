@@ -55,7 +55,7 @@ let ex=2;if(ex==2){println(true)}else{println(false)}
 
 | Flag | What it does |
 |---|---|
-| `--version` | Prints the version and the build id, for example `spg 1.0.0 (a1b2c3d)`. |
+| `--version` | Prints the version and the build id, for example `spg 1.1.0 (a1b2c3d)`. |
 | `--time` | Prints only the time the program took to run inside the VM. |
 | `--dump-bytecode` | Prints the bytecode that the compiler produces. Useful when you work on the language itself. |
 | `--no-opt` | Turns off the bytecode optimizer. |

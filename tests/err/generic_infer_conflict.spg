@@ -1,0 +1,8 @@
+// T is 'int' from the box and 'string' from the other argument: the two disagree
+struct Box<T> {
+    v: T,
+}
+fn both<T>(b: Box<T>, x: T) -> T {
+    return x
+}
+println(both(Box { v: 1 }, "s"))

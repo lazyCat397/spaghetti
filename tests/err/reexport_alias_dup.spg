@@ -1,0 +1,2 @@
+public (wrap) from "../lib/reexport_alias_x.spg" as m
+public (wrap) from "../lib/reexport_alias_x.spg" as m

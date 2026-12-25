@@ -1,0 +1,4 @@
+// the first push fixed the element type: a later value of another type is an error
+let a = []
+a.push("x")
+a.push(1)

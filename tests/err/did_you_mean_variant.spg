@@ -1,0 +1,5 @@
+enum Cor {
+    Verde,
+    Azul,
+}
+println(Cor.Verde2)

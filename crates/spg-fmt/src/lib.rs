@@ -50,7 +50,7 @@ const KEYWORDS: &[&str] = &[
 /// but a call `f(x)` and a lambda or type `function(x)` take none
 const SPACED_PAREN_KEYWORDS: &[&str] = &["if", "elif", "while", "for", "return", "catch", "when", "else", "in", "try", "throw", "guard", "use", "public", "let"];
 
-const TWO_CHAR: &[&str] = &["==", "!=", "<=", ">=", "->", "+=", "-=", "*=", "/=", "%=", "**", "..", "&&", "||", "??", "|>", "::", "++", "--", "&=", "|=", "^=", "<<", ">>"];
+const TWO_CHAR: &[&str] = &["==", "!=", "<=", ">=", "->", "=>", "+=", "-=", "*=", "/=", "%=", "**", "..", "&&", "||", "??", "|>", "::", "++", "--", "&=", "|=", "^=", "<<", ">>"];
 
 /// the three-character operators: `<<=` and `>>=` (the shift compounds)
 const THREE_CHAR: &[&str] = &["<<=", ">>="];
@@ -286,7 +286,7 @@ fn is_curly_open(prev: Option<&Atom>) -> bool {
 
 /// `curly` is true when `prev` is the `{` of a curly or `next` is the `}` that closes one: a curly
 /// hugs its braces, `{1, 2}`, unlike a block, `{ x }`
-fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize, curly: bool) -> bool {
+fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize, curly: bool, prev_closed_generic: bool) -> bool {
     let p = prev.text.as_str();
     let n = next.text.as_str();
     if prev_unary && (p == "-" || p == "!" || p == "~") {
@@ -321,7 +321,9 @@ fn needs_space(prev: &Atom, next: &Atom, prev_unary: bool, generic: usize, curly
         // after an operator (`a + (b)`, `x & (y)`, `= (z)`) the paren opens a new operand: it is spaced
         // `>` is left out: it may close type parameters (`fn add<T>(`), which hug the paren
         // `,` is not in this list: `(1, (2))` keeps the space after the comma, like `[1, (2)]`
-        if prev.class == Class::Punct && !matches!(p, ")" | "]" | "}" | "(" | "[" | ">" | ">>") {
+        // `a > (b)` is a comparison: its `>` does not close anything, so the paren is spaced like after `+`
+        let closing_gt = matches!(p, ">" | ">>") && prev_closed_generic;
+        if prev.class == Class::Punct && !matches!(p, ")" | "]" | "}" | "(" | "[") && !closing_gt {
             return true;
         }
         return prev.class == Class::Keyword && SPACED_PAREN_KEYWORDS.contains(&p);
@@ -366,6 +368,12 @@ fn remember_generic_structs(src: &str) {
         }
         rest = &rest[i + "struct ".len()..];
     }
+    // a function called with type arguments (`add<int>(3)`) opens one at its call, as a generic struct does
+    if let Ok(tokens) = spg_lexer::Lexer::new(src).tokenize() {
+        if let Some(callees) = spg_parser::type_app_callees(tokens) {
+            names.extend(callees);
+        }
+    }
     GENERIC_STRUCTS.with(|g| *g.borrow_mut() = names);
 }
 
@@ -376,7 +384,38 @@ fn opens_generic(name: &str) -> bool {
 
 pub fn format_source(src: &str) -> String {
     remember_generic_structs(src);
+    let src = &logical_or_as_symbols(src);
     format_pieces(scan(src), src)
+}
+
+/// the `or` that the parser reads as the logical operator is written `||`, the way `and` is written `&&`.
+/// a union in a type (`int or string`) keeps its `or`: the parser reads it as a type, so it is not a spot.
+/// a file that does not parse keeps its text
+fn logical_or_as_symbols(src: &str) -> String {
+    let Ok(tokens) = spg_lexer::Lexer::new(src).tokenize() else { return src.to_string() };
+    let Some(spots) = spg_parser::logical_or_spots(tokens) else { return src.to_string() };
+    if spots.is_empty() {
+        return src.to_string();
+    }
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out: Vec<String> = Vec::new();
+    for (n, line) in src.split('\n').enumerate() {
+        let mut chars: Vec<char> = line.chars().collect();
+        for &(l, c) in &spots {
+            // columns are 1-based, in characters, as the lexer counts them
+            if l != n + 1 || c == 0 || c + 1 > chars.len() {
+                continue;
+            }
+            let at = c - 1;
+            let is_or = chars[at] == 'o' && chars[at + 1] == 'r' && chars.get(at + 2).map_or(true, |x| !is_word(*x));
+            if is_or {
+                chars[at] = '|';
+                chars[at + 1] = '|';
+            }
+        }
+        out.push(chars.into_iter().collect());
+    }
+    out.join("\n")
 }
 
 /// the canonical layout of already scanned pieces. `src` only tells the line ending the file uses
@@ -393,6 +432,8 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
     // one entry per open `{`: true when it opens a curly (see `is_curly_open`)
     let mut curly_stack: Vec<bool> = Vec::new();
     let mut generic: usize = 0;
+    // the atom just written closed a type argument list (`>` of `Box<T>`), so `(` after it hugs
+    let mut prev_closed_generic = false;
     let mut prev: Option<Atom> = None;
     // the line that was just left ends with a binary operator: the next line is a continuation, one level deeper.
     // it is set at the line break and read once by the next atom, so consecutive continuation lines stay one level
@@ -451,7 +492,7 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
                     // a curly's own braces hug its values: `{1, 2}`, `{}`
                     let curly_edge = (p.text == "{" && curly_stack.last() == Some(&true))
                         || (atom.text == "}" && curly_stack.last() == Some(&true));
-                    if !hug_type_params && needs_space(p, &atom, prev_unary, generic, curly_edge) {
+                    if !hug_type_params && needs_space(p, &atom, prev_unary, generic, curly_edge, prev_closed_generic) {
                         out.push(' ');
                     }
                 }
@@ -472,11 +513,14 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
                     ")" | "]" => paren -= 1,
                     _ => {}
                 }
+                let mut closed_now = false;
                 if atom.text == "<" && (fn_name_prev || prev.as_ref().is_some_and(|p| opens_generic(&p.text))) {
                     generic += 1;
                 } else if closes_generic(&atom.text) > 0 && generic > 0 {
+                    closed_now = true;
                     generic = generic.saturating_sub(closes_generic(&atom.text));
                 }
+                prev_closed_generic = closed_now;
                 prev_unary = atom.class == Class::Punct
                     && matches!(atom.text.as_str(), "-" | "!" | "~")
                     && is_unary_position(if starts_line { None } else { prev.as_ref() });
@@ -1085,10 +1129,22 @@ mod tests {
     }
 
     #[test]
-    fn or_stays_as_written_in_unions_and_operators() {
+    fn explicit_type_arguments_stay_together() {
+        // a call with type arguments hugs them, and a comparison keeps its spaces
+        assert_eq!(fmt("fn add<T>(a: T) -> T {\n    return a\n}\nprintln(add<int>(3))\n"), "fn add<T>(a: T) -> T {\n    return a\n}\nprintln(add<int>(3))\n");
+        assert_eq!(fmt("let x = 1\nif (x < 2) {\n    x = 3\n}\n"), "let x = 1\nif (x < 2) {\n    x = 3\n}\n");
+    }
+
+    #[test]
+    fn or_is_the_operator_in_expressions_and_a_union_in_types() {
+        // a union in a type keeps its `or`, and so does a `|` union
         assert_eq!(fmt("fn show(v: int or float) {\n    print(v)\n}\n"), "fn show(v: int or float) {\n    print(v)\n}\n");
         assert_eq!(fmt("fn show(v: int | float) {\n    print(v)\n}\n"), "fn show(v: int | float) {\n    print(v)\n}\n");
-        assert_eq!(fmt("let a = x or y\n"), "let a = x or y\n");
+        // an `or` operator is written `||`, however deep it is (`and` is `&&` the same way)
+        assert_eq!(fmt("let a = x or y\n"), "let a = x || y\n");
+        assert_eq!(fmt("if (y and (v or b)) {\n    x()\n}\n"), "if (y && (v || b)) {\n    x()\n}\n");
+        // the word inside a string is text, not an operator
+        assert_eq!(fmt("let s = \"or\"\n"), "let s = \"or\"\n");
     }
 
     #[test]

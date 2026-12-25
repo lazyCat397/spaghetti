@@ -14,7 +14,7 @@ The book also says where the language is still weak. Chapter 10 and the epilogue
 
 Read the chapters in order. Each one builds on the last, and each ends when its lesson is complete and its examples run. The reference pages in `docs/about` and `docs/standard-lib` are for lookup, once you know what you are looking for.
 
-Every example runs on Spaghetti 1.0.0. If an example prints something different on your machine, the example is right and the book is wrong. Tell us.
+Every example runs on Spaghetti 1.1.0. If an example prints something different on your machine, the example is right and the book is wrong. Tell us.
 
 ### Naming
 

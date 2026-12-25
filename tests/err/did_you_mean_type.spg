@@ -1,0 +1,2 @@
+let t: strng = "x"
+println(t)

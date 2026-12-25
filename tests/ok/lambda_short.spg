@@ -1,0 +1,17 @@
+// `x => body` takes its parameter types from the function type its place expects
+let f: fn(int) -> int = x => x + 1
+let g: fn(int, int) -> int = (a, b) => a * b
+let nums = [1, 2, 3, 4]
+let k = 10
+let h: fn(int) -> int = x => x + k
+fn apply(f: fn(int) -> int, v: int) -> int {
+    return f(v)
+}
+fn adder(n: int) -> fn(int) -> int {
+    return x => x + n
+}
+println(f(2), g(3, 4), h(1))
+println(@array.map(nums, x => x * 10))
+println(@array.filter(nums, p => p > 2))
+println(@array.reduce(nums, (acc, x) => acc + x, 0))
+println(apply(x => x * 2, 5), adder(3)(4))

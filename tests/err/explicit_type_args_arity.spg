@@ -1,0 +1,5 @@
+// add has one type parameter, two are written
+fn add<T>(a: T) -> T {
+    return a
+}
+println(add<int, string>(3))

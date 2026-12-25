@@ -1,0 +1,3 @@
+// `use (m)` brings the members of the alias `m` (exported by the middle file) in as `m.wrap`
+use (m) from "../lib/reexport_alias_mid.spg"
+println(m.wrap(1))

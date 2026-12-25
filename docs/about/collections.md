@@ -18,13 +18,17 @@ let grid: array<array<int>> = [[1, 2], [3, 4]]
 println(grid[1][0])   // 3
 ```
 
-An empty array needs its type written out:
+An empty array can be written with its type, or without it. Without it, the first value you push into it, or assign to one of its indexes, gives the element type. From then on every value must match:
 
 ```typescript
 let names: array<string> = []
+
+let tags = []
+tags.push("urgent")      // tags is now array<string>
+tags.push(1)             // error: expects string, got int
 ```
 
-Always write the type on an empty array, as above. Leaving it out is not a safe shortcut (see the limits at the end of this page).
+An empty array that nothing is pushed into, and that has no type written, is an error: its items cannot be known. Write the type on it, as above.
 
 ### Reading and writing items
 
@@ -482,6 +486,6 @@ for (k in m) {
 
 ## Limits
 
-- Writing the type on an empty array `[]` is required. The compiler currently accepts `let a = []` without one, but the array then has no type, so the items you add later are not checked. Always write the type.
+- An empty array with no type written takes its item type from the first value put into it, and the compiler reports an error if nothing is ever put into it. Until that first value, the array has no item type yet.
 - Map keys cannot be `float`.
 - `remove` on a map is slower than other map operations, because it has to reorder what comes after it. Use it sparingly on very large maps.

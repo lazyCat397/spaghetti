@@ -3,6 +3,132 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## An empty array takes its type from its first value
+
+**Breaking: an empty array that is never filled is now an error.** Before, `let x = []` with nothing pushed into it compiled. Now it does not: write its type, `let x: array<int> = []`.
+
+`let x = []` no longer leaves the items unchecked. The first value pushed into the array, or assigned to one of its indexes, gives its item type, and every later value is checked against it. An empty array that nothing is ever pushed into is an error. See [Collections](about/collections.md).
+
+```typescript
+// before: nothing stopped this
+let a = []
+a.push("x")
+a.push(1)
+
+// now: the second push is an error (expects string, got int)
+let a = []
+a.push("x")
+a.push(1)
+```
+
+Writing the type, `let a: array<string> = []`, still works and is still the clearest form.
+
+## Explicit type arguments at the call
+
+A generic function can be called with its type arguments written before the call: `add<int>(3)`. That fixes the type parameters even when the arguments do not show them, as in `describe<string>(3)`. Before, this was a syntax error. See [Generic functions](about/functions-and-lambdas.md#explicit-type-arguments).
+
+```typescript
+fn describe<T>(n: int) -> int {
+    return n + 1
+}
+println(describe<string>(3))   // 4
+```
+
+## Generic enums
+
+An enum can take type parameters, `enum Opt<T> { Some(T), Nothing }`, the same way a struct can. Each type used is its own enum (`Opt<int>`, `Opt<string>`). A variant with a field infers the type from it, `Opt.Some(3)`. A variant without a field takes the type from the place it is in, `let b: Opt<string> = Opt.Nothing`, and `when` works on the instances. Before, this was a syntax error. See [Generic enums](about/structs-and-enums.md#generic-enums).
+
+```typescript
+enum Opt<T> {
+    Some(T),
+    Nothing,
+}
+let a = Opt.Some(3)
+let b: Opt<string> = Opt.Nothing
+```
+
+## Type parameters are inferred through generic structs
+
+A generic function can take a generic struct as a parameter, `fn unwrapIt<T>(b: Box<T>) -> T`, and `T` is inferred from the box, whether it is a variable or a literal written in the call. Before, the literal case was an error ("cannot infer type parameter"). See [Generic functions](about/functions-and-lambdas.md#generic-structs).
+
+This used to be an error ("cannot infer type parameter T"). Now it prints `4`:
+
+```typescript
+println(unwrapIt(Box { v: 4 }))
+```
+
+## Short lambdas: `x => x + 1`
+
+A lambda can be written without types when the place it is in expects a function type. `x => body` has one parameter, `(a, b) => body` has two, and the body is one expression. It works in a `let` with a function type, as an argument of a function, and in `@array.map`, `filter` and `reduce`. See [Short lambdas](about/functions-and-lambdas.md#short-lambdas).
+
+```typescript
+// before
+let nums = [1, 2, 3, 4]
+println(@array.filter(nums, fn(p: int) -> bool { return p > 2 }))
+
+// now
+println(@array.filter(nums, p => p > 2))
+```
+
+It also works with generic functions and generic methods: the other arguments fix the type parameters first (`applyTwice(x => x + 1, 2)`).
+
+A lambda without types where no function type is expected is an error, and so is a lambda with the wrong number of parameters. `spg fmt` keeps `=>` spaced.
+
+## Re-exporting under an alias
+
+A `public ... from` line can give the names an alias with `as`. Importers use them as `m.name`, and the alias does not enter the file's scope. `attach` and `use (m)` both bring them in. See [modules](about/modules.md#re-exporting-under-an-alias).
+
+```typescript
+// ponte.spg
+public (square) from "./mathlib.spg" as m
+
+// app.spg
+attach "./ponte.spg"
+println(m.square(4))   // 16
+```
+
+## Generic types through an alias, and generics inside generics
+
+A generic type can be named through an alias, in a `let`, a parameter, a return, a field or nested: `g.Box<g.Box<int>>`. A generic struct can also take another generic struct as its type argument: `Local<Local<int>>` works now. Before, both were errors ("unknown type").
+
+```typescript
+use (Box) from "./boxes.spg" as g
+
+fn unwrap(b: g.Box<int>) -> int {
+    return b.v
+}
+```
+
+## `or` is `||` in expressions
+
+`spg fmt` writes the logical `or` as `||`, the same way it writes `and` as `&&`. A union in a type keeps its `or`.
+
+```typescript
+// before
+if (y and (v or b)) {
+    x()
+}
+let t: int or string = 1
+
+// after spg fmt
+if (y && (v || b)) {
+    x()
+}
+let t: int or string = 1
+```
+
+The program means the same thing: only the spelling changes.
+
+## Clearer errors
+
+- A negation that overflows says so: `negation overflow in i8` (it said `subtraction overflow`).
+- Misspelled names get a "did you mean" hint: a struct field (`p.idad`), an enum variant (`Cor.Verde2`), a namespace (`@mth`, `@math`), a member of a namespace (`@string.lenn`, `@string.len`), a method (`"abc".toUpperr()`, `toUpper`), and a type name (`let t: strng`, `string`).
+- A `let` with an unknown type name reports only `unknown type`. Before, it also reported a mismatch on top of that, with a wrong hint.
+
+## Editor: attached libraries and enum payloads
+
+Hover and signature help now work for the functions of an attached library (`attach #ps` then `ps.run(`), with the signature and the doc from the library. Hover on an enum shows its type parameters (`enum Opt<T>`), and a variant shows its payload (`variant Shape.Circle(float)`).
+
 ## Curlies: `{a, b}` repeats a statement
 
 A curly is a list of values in braces. It is not a value and not a type: before the checker runs, the statement that holds it is copied once per element, and each copy takes the next element. So a curly spreads values through a statement.

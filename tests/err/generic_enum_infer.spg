@@ -1,0 +1,6 @@
+// Nothing has no field to give T a type: write the type, or give the enum one from its place
+enum Opt<T> {
+    Some(T),
+    Nothing,
+}
+let n = Opt.Nothing

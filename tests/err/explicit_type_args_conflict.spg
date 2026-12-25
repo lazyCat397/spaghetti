@@ -1,0 +1,5 @@
+// the written type is int: a string argument does not fit it
+fn add<T>(a: T) -> T {
+    return a
+}
+println(add<int>("x"))

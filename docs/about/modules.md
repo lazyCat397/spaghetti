@@ -115,6 +115,35 @@ use (square) from "./fac2.spg"
 // using a name doesn't re-export it; add `public (square) from "./mathlib.spg"` there
 ```
 
+### Re-exporting under an alias
+
+A `public ... from` line can name the file with `as`. The names then go out under that alias, and they do not enter the file's own scope:
+
+```typescript
+// ponte.spg
+public (square) from "./mathlib.spg" as m
+```
+
+The files that take `ponte.spg` use the names with the alias. `attach` brings every name of it, and `use (m)` brings the whole alias in:
+
+```typescript
+// app.spg
+attach "./ponte.spg"
+println(m.square(4))     // 16
+
+// or, naming the alias
+use (m) from "./ponte.spg"
+println(m.square(5))     // 25
+```
+
+A plain `use (square) from "./ponte.spg"` is an error: `square` is exported only as `m.square`. An alias of an alias works too: `attach "./ponte.spg" as p` gives `p.m.square`.
+
+The rules:
+
+- Two lines that export the same name under the same alias are an error.
+- A local `m` in `ponte.spg` does not conflict with the alias. But `use (m) from "./ponte.spg"` then finds that local `m` first and reports it as not exported. `attach` still gives `m.square`.
+- Inside `ponte.spg`, `square` is not a name either: only the importers see `m.square`.
+
 ## Attaching a whole file
 
 `use` lists names one by one. For a file with many public names, `attach` brings in all of them at once:
@@ -242,6 +271,15 @@ fn length2(v: m.Vec) -> int {
 println(length2(m.Vec { x: 1, y: 2 }))   // 5
 ```
 
+Generic types work through the alias, in any position where a type is written:
+
+```typescript
+use (Box) from "./boxes.spg" as g
+
+let b: g.Box<int> = g.Box { v: 4 }
+let nested: g.Box<g.Box<int>> = g.Box { v: g.Box { v: 9 } }
+```
+
 The rules:
 
 - An alias is read-only. `m.version = "2.0"` is an error. To change state, call a `public` function of the file.
@@ -249,6 +287,7 @@ The rules:
 - Only `public` names come through the alias. `m.helper()` is an error, because `helper` is private.
 - One alias names one file. Two statements with `as m` are an error.
 - The alias is a name of this file too. A `let m` or a `fn m` in the same file conflicts with it.
+- That rule is for `as` on `attach` and `use`. The alias of a `public ... from ... as m` line is only exported, so it does not conflict with a `let m` in that file (see Re-exporting under an alias).
 - A parameter or local named `m` hides the alias inside its own scope, as any name does.
 - Only files take an alias. `attach #name` for a standard module has no `as`.
 

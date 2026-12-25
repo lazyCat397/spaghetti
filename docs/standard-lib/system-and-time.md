@@ -94,7 +94,7 @@ println(@sys.cwd() != "")   // true
 **`@sys.version()`** returns the version of `spg` that runs the program, as text:
 
 ```typescript
-println(@sys.version())   // 1.0.0
+println(@sys.version())   // 1.1.0
 ```
 
 **`@sys.arch()`** returns the processor architecture: `"x64"` for 64-bit Intel and AMD, `"arm64"` for 64-bit ARM. Any other processor gives the name the platform uses for it:

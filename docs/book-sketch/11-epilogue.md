@@ -1,9 +1,11 @@
 # 11. Epilogue: where Spaghetti goes next
 
-Every language has edges, and this chapter is a map of the ones we found while writing this book. The examples were tested against the `spg` 1.0.0 binary, and the messages are the ones it printed. Some edges have been fixed, and those are marked below. Some have workarounds that work today, and those are given too. The items are grouped by status: what is fixed, what is partly fixed, and what comes next.
+Every language has edges, and this chapter is a map of the ones we found while writing this book. The examples were tested against the `spg` 1.1.0 binary, and the messages are the ones it printed. Some edges have been fixed, and those are marked below. Some have workarounds that work today, and those are given too. The items are grouped by status: what is fixed, what is partly fixed, and what comes next.
 
 ## Fixed after 1.0.0
 
+
+**Error positions and suggestions.** In 1.0.0, an error pointed at the start of the statement. Now it points at the expression that failed, so `println(missing + 1)` marks `missing`, and a misspelled name gets a `did you mean` hint. The messages in chapter 8 are the ones the 1.1.0 binary prints.
 
 **Narrowing through a struct field.** With 1.0.0, the checker stopped with `type Node? has no fields` when an optional was narrowed through a struct field. The checker now follows the same path it uses for variables, so the check in chapter 7 works on `n.next` directly. The checker forgets what it knows about the field after an assignment to it or a call to a user function, so the check is repeated in those cases. With 1.0.0, copy the field into a local variable and test the local, which is what chapter 7 recommended:
 

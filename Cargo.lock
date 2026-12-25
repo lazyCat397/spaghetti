@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "gl-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "glow",
  "glutin",
@@ -2414,7 +2414,7 @@ dependencies = [
 
 [[package]]
 name = "spg-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-compiler",
  "spg-fmt",
@@ -2430,7 +2430,7 @@ dependencies = [
 
 [[package]]
 name = "spg-compiler"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-lexer",
  "spg-parser",
@@ -2440,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "spg-fmt"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-lexer",
  "spg-parser",
@@ -2448,7 +2448,7 @@ dependencies = [
 
 [[package]]
 name = "spg-jit"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -2461,21 +2461,21 @@ dependencies = [
 
 [[package]]
 name = "spg-lean"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-cli",
 ]
 
 [[package]]
 name = "spg-lexer"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-libs",
 ]
 
 [[package]]
 name = "spg-libs"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2499,7 +2499,7 @@ dependencies = [
 
 [[package]]
 name = "spg-lsp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-compiler",
  "spg-fmt",
@@ -2512,7 +2512,7 @@ dependencies = [
 
 [[package]]
 name = "spg-modules"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libloading",
  "spg-lexer",
@@ -2522,14 +2522,14 @@ dependencies = [
 
 [[package]]
 name = "spg-parser"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-lexer",
 ]
 
 [[package]]
 name = "spg-typecheck"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-lexer",
  "spg-libs",
@@ -2538,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "spg-vm"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-lexer",
  "spg-libs",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "spgw-lean"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "spg-cli",
 ]
@@ -2755,7 +2755,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "font8x8",
  "fontdue",

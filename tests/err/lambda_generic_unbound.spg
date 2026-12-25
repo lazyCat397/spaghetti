@@ -1,0 +1,5 @@
+// T is not bound by any other argument, so the lambda's parameter has no type
+fn only<T>(f: fn(T) -> int) -> int {
+    return 1
+}
+println(only(x => 1))

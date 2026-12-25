@@ -243,6 +243,11 @@ fn annotate_expr(expr: &mut Expr, file: &str) {
             annotate_expr(target, file);
         }
 
+        Expr::TypeApp { callee, pos, .. } => {
+            stamp(pos, file);
+            annotate_expr(callee, file);
+        }
+
         Expr::Call { callee, args, pos } => {
             stamp(pos, file);
             annotate_expr(callee, file);

@@ -1,0 +1,3 @@
+// `public (wrap) from "x" as m` in the middle file: attaching it gives `m.wrap`
+attach "../lib/reexport_alias_mid.spg"
+println(m.wrap(1))

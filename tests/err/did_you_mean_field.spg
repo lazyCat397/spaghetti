@@ -1,0 +1,5 @@
+struct P {
+    idade: int,
+}
+let p = P { idade: 1 }
+println(p.idad)

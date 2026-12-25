@@ -1,0 +1,6 @@
+// two comparisons as arguments of one call: `a < b` and `c > (d)`, not a call with type arguments
+let a = 1
+let b = 2
+let c = 3
+let d = 0
+println(a < b, c > (d))

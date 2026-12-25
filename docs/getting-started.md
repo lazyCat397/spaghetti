@@ -6,12 +6,12 @@ This page shows how to install Spaghetti, run your first program, and find the r
 
 Download the file for your system from the releases page:
 
-- Windows: `spaghetti-1.0.0-windows-setup.exe`
-- Linux: `spaghetti-1.0.0-linux.tar.gz`
+- Windows: `spaghetti-1.1.0-windows-setup.exe`
+- Linux: `spaghetti-1.1.0-linux.tar.gz`
 
 ### Windows
 
-1. Run `spaghetti-1.0.0-windows-setup.exe`.
+1. Run `spaghetti-1.1.0-windows-setup.exe`.
 2. Windows SmartScreen may stop the file, because it is not signed yet. Click **More info**, then **Run anyway**.
 3. Choose the language of the installer: English or Brazilian Portuguese.
 4. The installer opens. You do not need Inno Setup on your computer, because the installer already includes what it needs.
@@ -34,7 +34,7 @@ To uninstall, open the Spaghetti folder and run `unins000.exe`. You can also rem
 
 ### Linux
 
-1. Extract the archive: `tar -xzf spaghetti-1.0.0-linux.tar.gz`.
+1. Extract the archive: `tar -xzf spaghetti-1.1.0-linux.tar.gz`.
 2. Open the folder it created, and run the install script in it: `bash install-linux.sh`.
 
 The script copies `spg` and the `examples` folder to `~/.local/bin`, and installs the VSCode extension if the `code` command is available.
@@ -58,7 +58,7 @@ spg --version
 It prints the version:
 
 ```
-spg 1.0.0 (a1b2c3d)
+spg 1.1.0 (a1b2c3d)
 ```
 
 The part in brackets is the build id: the short git hash of the source the binary was built from. A `-dirty` suffix means it was built with local changes. It tells you which copy of `spg` you are running.

@@ -1,0 +1,85 @@
+name: test
+
+# gate: Rust tests, release build and the two rounds of the multi-file suite.
+# called by release.yml, and can also be dispatched on its own from the publisher.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "expected version (X.Y.Z); empty skips the check"
+        type: string
+        required: false
+        default: ""
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "expected version (X.Y.Z); empty skips the check"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  # gate: nothing is built or published unless the Rust tests and the multi-file suite pass
+  # on Windows the suite runs too (Git Bash), so the native code is tested where users run it
+  # gl-core is excluded here: its GPU tests open a real window and need a display (job gl-core in release.yml)
+  # ubuntu-22.04 (glibc 2.35), not ubuntu-latest: a binary links against the glibc of the machine
+  # that built it and refuses to start on older systems; ubuntu-latest is a moving label
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+
+      # the tag is the version: a `v1.1.0` tag built from a Cargo.toml with another version would ship the wrong binary
+      - name: Cargo.toml version matches the tag
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          TAG="$VERSION"
+          grep -qE "^version = \"${TAG//./\\.}\"[[:space:]]*\r?$" Cargo.toml || { echo "Cargo.toml version is not $TAG"; exit 1; }
+
+      # --no-fail-fast: one failing test binary must not hide the results of the others
+      - name: Rust tests
+        run: cargo test --workspace --exclude gl-core --no-fail-fast
+
+      # the suite runs the RELEASE binary at target/release/spg, which cargo test does not build
+      # spg-lean is built on its own: in one workspace build its features would unify with spg-cli's
+      - name: Build release binary
+        run: |
+          cargo build --release --workspace --exclude spg-lean
+          cargo build --release -p spg-lean
+          cargo build --release -p spgw-lean
+
+      - name: Multi-file suite - default, native code on
+        shell: bash
+        run: bash tests/run.sh
+
+      # same suite with the VM only: the fallback must stay correct too
+      # Linux only: the wrapper is an extensionless bash script, which Windows cannot execute as spg
+      - name: Multi-file suite (--no-jit)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          REAL="$(pwd)/target/release/spg"
+          WRAP="$RUNNER_TEMP/spg-novm"
+          cat > "$WRAP" <<WRAPEOF
+          #!/bin/bash
+          case "\$1" in
+            run) shift; exec "$REAL" run --no-jit "\$@" ;;
+            check|build|fmt|lsp) exec "$REAL" "\$@" ;;
+            *) exec "$REAL" "\$1" --no-jit "\${@:2}" ;;
+          esac
+          WRAPEOF
+          chmod +x "$WRAP"
+          # only the files where the JIT compiles code need this second run (tests/jit-list.txt)
+          NOJIT_ONLY=1 SPG="$WRAP" bash tests/run.sh

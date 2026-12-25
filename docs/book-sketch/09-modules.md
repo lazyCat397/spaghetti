@@ -2,7 +2,7 @@
 
 A program that grows past one file needs a way to share code between files. In Spaghetti, every file is a module. A module keeps its names private by default, and it shares only the names it marks with `public`. Another file brings those names in with `use`, or with `attach`, which brings in everything the module shares. This chapter covers the three parts of that system: `public`, `use`, and `attach`, along with the standard library that ships with the language.
 
-The examples in this chapter use the real `spg` 1.0.0 binary. Each one is a small set of files in the same folder.
+The examples in this chapter use the real `spg` 1.1.0 binary. Each one is a small set of files in the same folder.
 
 ## Sharing names with `public`
 

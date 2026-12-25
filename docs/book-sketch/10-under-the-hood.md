@@ -14,7 +14,7 @@ You can see the bytecode for a program with `--dump-bytecode`. For a program tha
 println("Hello, Spaghetti!")
 ```
 
-Running it with the flag prints this, before the output:
+Running it with the flag prints this, and then the output:
 
 ```
 compile OK — 0 function(s), main has 5 instruction(s)
@@ -22,14 +22,17 @@ compile OK — 0 function(s), main has 5 instruction(s)
 === main ===
 locals: 0, arity: 0
      0  Const(0)
-     1  CallBuiltin { id: Print, argc: 1 }
+     1  CallBuiltin { id: PrintLn, argc: 1 }
      2  Pop
      3  PushVoid
      4  Return
   constants: [String("Hello, Spaghetti!")]
+
+--- running ---
+Hello, Spaghetti!
 ```
 
-Each line is one instruction. `Const(0)` loads the string from the constants table, `CallBuiltin` calls `print`, and `Return` ends the program. The virtual machine is the part that runs these lines. It is simple and predictable, and it is the reason every Spaghetti program works without any compilation step on your side.
+Each line is one instruction. `Const(0)` loads the string from the constants table, `CallBuiltin` calls the `println` builtin, and `Return` ends the program. The virtual machine is the part that runs these lines. It is simple and predictable, and it is the reason every Spaghetti program works without any compilation step on your side.
 
 ## The just-in-time compiler
 
@@ -51,9 +54,9 @@ Two runs of the same program give these times. The first uses the JIT, which is 
 
 | Program | With the JIT | With `--no-jit` | Difference |
 |---|---|---|---|
-| loop of 30 million iterations | 26 ms | 515 ms | about 20 times faster |
-| `fib(30)`, recursive | 7 ms | 123 ms | about 18 times faster |
-| loop of 5 million iterations | 5 ms | 88 ms | about 18 times faster |
+| loop of 30 million iterations | 50 ms | 1266 ms | about 25 times faster |
+| `fib(30)`, recursive | 12 ms | 135 ms | about 11 times faster |
+| loop of 5 million iterations | 10 ms | 204 ms | about 20 times faster |
 
 The `--time` flag prints the time spent in the virtual machine, which is the number above. Use it when you want to measure a change to your program. The exact numbers depend on your machine, but the proportions are what matters.
 
@@ -68,6 +71,7 @@ native code report
   functions:
   loops:
     loop in main (line 2): native
+      vm_entries=3, skipped=2, compiled=1, rejected=0, native_runs=1, native_failed=0, typed_iterations=0, generic_iterations=29999999
 ```
 
 For a recursive function, it lists the function:

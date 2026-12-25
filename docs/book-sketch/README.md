@@ -18,4 +18,4 @@ A sketch of a beginner's path through Spaghetti: one chapter at a time, each end
 - [10 Under the hood](10-under-the-hood.md)
 - [11 Epilogue](11-epilogue.md)
 
-Read the chapters in order. The examples were checked against `spg` 1.0.0 and the corrections after it, and the messages are the ones the binary prints. Chapter 11 says which sections need the corrections.
+Read the chapters in order. The examples were checked against `spg` 1.1.0, and the messages are the ones the binary prints. Chapter 11 says which sections need the corrections.

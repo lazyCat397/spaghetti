@@ -104,6 +104,14 @@ pub enum TypeError {
 
     /// wrong number of args. count your fingers.
     ArityMismatch { function_name: String, expected: usize, found: usize, pos: Pos },
+    /// `x => x + 1` where the place gives no function type to take the parameter's type from
+    LambdaNeedsType { name: String, pos: Pos },
+    /// `let x = []` that nothing was pushed into: the element type is unknown
+    ArrayElemUnknown { name: String, pos: Pos },
+    /// `add<int>` written where no call follows it
+    TypeArgsNotCall { pos: Pos },
+    /// `name<int>(...)` where `name` is not a generic function
+    TypeArgsNotGeneric { name: String, pos: Pos },
 
     /// arg type doesn't match the parameter. read the signature, man.
     ArgTypeMismatch { function_name: String, param_index: usize, expected: Ty, found: Ty, pos: Pos },
@@ -122,7 +130,7 @@ pub enum TypeError {
     /// `fn f<T: Numerico>`: a bound names something that is not a type of the language or a struct or enum here
     UnknownBound { name: String, pos: Pos },
     /// a type annotation names something that is not a type of the language nor a struct or enum here
-    UnknownType { name: String, pos: Pos },
+    UnknownType { name: String, suggestion: Option<String>, pos: Pos },
 
     /// operator used on types it doesn't support (e.g. "a" - 1). strings don't subtract.
     InvalidOperandTypes { op: String, left: Ty, right: Ty, pos: Pos },
@@ -258,7 +266,7 @@ pub enum TypeError {
     MissingFields { struct_name: String, missing: Vec<String>, pos: Pos },
 
     /// a struct literal names a field the struct doesn't have. invented fields, no.
-    UnknownField { struct_name: String, field: String, pos: Pos },
+    UnknownField { struct_name: String, field: String, suggestion: Option<String>, pos: Pos },
 
     /// a struct literal field's value doesn't match that field's
     /// declared type. same song.
@@ -277,7 +285,7 @@ pub enum TypeError {
     EnumAsValue { name: String, pos: Pos },
 
     /// `expr.field` where `expr` IS a struct but doesn't have `field`
-    NoSuchField { struct_name: String, field: String, pos: Pos },
+    NoSuchField { struct_name: String, field: String, suggestion: Option<String>, pos: Pos },
 
     /// `p.f()` where struct `P` has no method `f`. `is_field` is true when
     /// `f` IS a field of `P` (so the hint can say fields aren't callable)
@@ -306,7 +314,7 @@ pub enum TypeError {
     CatchNotString { found: Ty, pos: Pos },
     /// `s.nope()` / `xs.nope()` / `m.nope()`: no builtin of `@string`/`@array`/`@map` with that
     /// name takes the value first. nope.
-    NoSuchNativeMethod { found: Ty, method: String, pos: Pos },
+    NoSuchNativeMethod { found: Ty, method: String, suggestion: Option<String>, pos: Pos },
     /// `"x".tag()` where `tag` is a method of this type declared in another file without `public`
     ValueMethodNotVisible { type_name: String, method: String, pos: Pos },
     /// `p.age` on a struct declared in another file, where `age` is not `public`
@@ -338,6 +346,10 @@ impl TypeError {
     pub fn pos(&self) -> &Pos {
         match self {
             TypeError::AnnotationMismatch { pos, .. }
+            | TypeError::LambdaNeedsType { pos, .. }
+            | TypeError::ArrayElemUnknown { pos, .. }
+            | TypeError::TypeArgsNotCall { pos, .. }
+            | TypeError::TypeArgsNotGeneric { pos, .. }
             | TypeError::ReturnTypeMismatch { pos, .. }
             | TypeError::MissingReturn { pos, .. }
             | TypeError::IfExprBranchMismatch { pos, .. }
@@ -585,11 +597,11 @@ impl TypeError {
             ),
             TypeError::GenericArity { name, expected, found, .. } => write!(
                 f, "{}'{}' takes {} type argument(s), got {}",
-                self.location(), name, expected, found
+                self.location(), display_name(name), expected, found
             ),
             TypeError::GenericNeedsArgs { name, .. } => write!(
-                f, "{}generic struct '{}' needs its type arguments, for example {}<int>",
-                self.location(), name, name
+                f, "{}generic '{}' needs its type arguments, for example {}<int>",
+                self.location(), display_name(name), display_name(name)
             ),
             TypeError::NestedCalledBeforeDeclaration { name, .. } => write!(
                 f, "{}function '{}' is called before it is declared",
@@ -653,6 +665,22 @@ impl TypeError {
             TypeError::ArityMismatch { function_name, expected, found, .. } => write!(
                 f, "{}'{}' expects {} argument(s), got {}",
                 self.location(), shown(function_name), expected, found
+            ),
+            TypeError::TypeArgsNotCall { .. } => write!(
+                f, "{}type arguments are only written before a call: add<int>(3)",
+                self.location()
+            ),
+            TypeError::TypeArgsNotGeneric { name, .. } => write!(
+                f, "{}'{}' is not a generic function, so it takes no type arguments",
+                self.location(), shown(name)
+            ),
+            TypeError::ArrayElemUnknown { name, .. } => write!(
+                f, "{}cannot tell what the elements of '{}' are: the array is empty and nothing was pushed into it",
+                self.location(), shown(name)
+            ),
+            TypeError::LambdaNeedsType { name, .. } => write!(
+                f, "{}the parameter '{}' of this lambda has no type: the lambda needs a function type from its place",
+                self.location(), shown(name)
             ),
             TypeError::GenericBound { function_name, param, bound_name, found, .. } => write!(
                 f, "{}type parameter {} of '{}' must be {}, got {}",
@@ -1123,19 +1151,26 @@ fn edit_distance(a: &str, b: &str) -> usize {
 /// the candidate closest to `name`, when it's close enough to be a plausible typo.
 /// the limit scales with the name: short names only accept one edit, long ones up to three.
 pub fn closest_name<'a>(name: &str, candidates: impl Iterator<Item = &'a String>) -> Option<String> {
+    closest_in(name, candidates)
+}
+
+/// the candidate closest to `name` for any list of strings (struct fields, native fields, type names...).
+/// same limit as `closest_name`
+pub fn closest_in<S: AsRef<str>>(name: &str, candidates: impl IntoIterator<Item = S>) -> Option<String> {
     let limit = (name.chars().count() / 3).clamp(1, 3);
-    let mut best: Option<(usize, &String)> = None;
+    let mut best: Option<(usize, String)> = None;
     for c in candidates {
+        let c = c.as_ref();
         // skip internal names (mangled '#', '::') and the name itself
         if c == name || c.contains('#') || c.contains("::") {
             continue;
         }
         let d = edit_distance(name, c);
-        if d <= limit && best.map_or(true, |(bd, bc)| d < bd || (d == bd && c < bc)) {
-            best = Some((d, c));
+        if d <= limit && best.as_ref().map_or(true, |(bd, bc)| d < *bd || (d == *bd && c < bc.as_str())) {
+            best = Some((d, c.to_string()));
         }
     }
-    best.map(|(_, c)| c.clone())
+    best.map(|(_, c)| c)
 }
 
 /// a sample value of a type, for the "for example" hints. unknown types get a placeholder.
@@ -1200,6 +1235,10 @@ impl TypeError {
             TypeError::GenericNeedsArgs { .. } => "E0093",
             TypeError::UndefinedFunction { .. } => "E0002",
             TypeError::ArityMismatch { .. } => "E0003",
+            TypeError::LambdaNeedsType { .. } => "E0241",
+            TypeError::ArrayElemUnknown { .. } => "E0242",
+            TypeError::TypeArgsNotCall { .. } => "E0243",
+            TypeError::TypeArgsNotGeneric { .. } => "E0244",
             TypeError::ArgTypeMismatch { .. } => "E0004",
             TypeError::GenericBound { .. } => "E0081",
             TypeError::GenericNotInferred { .. } => "E0082",
@@ -1346,6 +1385,7 @@ impl TypeError {
                 }
                 out
             }
+            TypeError::UndefinedFunction { name, suggestion: Some(s), .. } if name.contains('.') => vec![format!("did you mean '@{}'?", s)],
             TypeError::UndefinedFunction { name, suggestion, .. } if !name.contains('.') => {
                 let mut out = Vec::new();
                 if let Some(s) = suggestion {
@@ -1693,6 +1733,13 @@ impl TypeError {
                 format!("or declare it: struct {} {{ ... }}", display_name(name)),
             ],
             TypeError::MissingFields { missing, .. } => vec![format!("set the missing field(s): {}", missing.join(", "))],
+            TypeError::UnknownField { suggestion: Some(s), .. } => vec![format!("did you mean '{}'?", s)],
+            TypeError::UnknownType { suggestion: Some(s), .. } => vec![format!("did you mean '{}'?", s)],
+            TypeError::ArrayElemUnknown { name, .. } => vec![format!("push a value into '{}', or write its type: let {}: array<int> = []", name, name)],
+            TypeError::LambdaNeedsType { .. } => vec![
+                "give the lambda a function type from its place: a parameter of type fn(int) -> bool, or `let f: fn(int) -> int = x => x + 1`".to_string(),
+                "or write the types: fn(x: int) -> int { return x + 1 }".to_string(),
+            ],
             TypeError::UnknownField { field, .. } => vec![format!("check the spelling of '{}'", field)],
             TypeError::StructFieldTypeMismatch { expected, .. } => {
                 let ty = expected.to_string();
@@ -1702,8 +1749,16 @@ impl TypeError {
                 vec![format!("change '{}' through a method of '{}'", field, struct_name)]
             }
             TypeError::NotAStruct { found, .. } => vec![format!("check the value: it is {}, not a struct", found)],
-            TypeError::NoSuchVariant { variants, .. } => vec![format!("use one of its variants: {}", variants.join(", "))],
+            TypeError::NoSuchVariant { variant, variants, .. } => {
+                let mut out = Vec::new();
+                if let Some(s) = closest_in(variant, variants.iter()) {
+                    out.push(format!("did you mean '{}'?", s));
+                }
+                out.push(format!("use one of its variants: {}", variants.join(", ")));
+                out
+            }
             TypeError::EnumAsValue { name, .. } => vec![format!("use one of its variants, for example: {}.<Variant>", display_name(name))],
+            TypeError::NoSuchField { suggestion: Some(s), .. } => vec![format!("did you mean '{}'?", s)],
             TypeError::NoSuchField { field, .. } => vec![format!("check the spelling of '{}'", field)],
             TypeError::NoSuchMethod { method, is_field: true, .. } => vec![format!("drop the parentheses: use '{}' without ()", method)],
             TypeError::NoSuchMethod { .. } => vec!["check the spelling of the method".to_string()],
@@ -1726,6 +1781,7 @@ impl TypeError {
             TypeError::AssociatedNameIsVariant { .. } => vec!["rename the function".to_string()],
             TypeError::ThrowNotString { .. } => vec!["throw a string, for example: throw \"message\"".to_string()],
             TypeError::CatchNotString { .. } => vec!["catch the message into a string variable".to_string()],
+            TypeError::NoSuchNativeMethod { suggestion: Some(s), .. } => vec![format!("did you mean '{}'?", s)],
             TypeError::NoSuchNativeMethod { .. } => vec!["check the spelling of the method".to_string()],
             TypeError::ValueMethodNotVisible { method, .. } => vec![format!("call '{}' from the file that declares it", method)],
             TypeError::StructFieldPrivate { field, .. } => vec![format!("make '{}' public in its struct, or build the value with a public constructor", field)],

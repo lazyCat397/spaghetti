@@ -1,0 +1,35 @@
+// a generic enum: each use of its type arguments is a concrete enum (Opt<int>, Opt<string>, Either<string, int>)
+enum Opt<T> {
+    Some(T),
+    Nothing,
+}
+enum Either<L, R> {
+    Left(L),
+    Right(R),
+}
+fn orZero(o: Opt<int>) -> int {
+    when (o) {
+        Opt.Some(v) {
+            return v
+        }
+        Opt.Nothing {
+            return 0
+        }
+    }
+}
+fn describe(e: Either<string, int>) -> string {
+    when (e) {
+        Either.Left(s) {
+            return s
+        }
+        Either.Right(n) {
+            return @into.string(n)
+        }
+    }
+}
+let a = Opt.Some(3)
+let b: Opt<int> = Opt.Nothing
+let c = Opt.Some("hi")
+println(a, c, b)
+println(orZero(Opt.Some(7)), orZero(Opt.Nothing))
+println(describe(Either.Left("a")), describe(Either.Right(2)))

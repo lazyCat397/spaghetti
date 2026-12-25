@@ -1,0 +1,14 @@
+// type arguments written before a call: they fix the type parameters, even one the arguments do not show
+fn add<T>(a: T) -> T {
+    return a
+}
+fn describe<T>(n: int) -> int {
+    return n + 1
+}
+let x = 1
+let y = 2
+if (x < y) {
+    println(add<int>(3))
+}
+println(describe<string>(3))
+println(add<int>(add(2)))

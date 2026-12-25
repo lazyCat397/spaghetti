@@ -1,0 +1,3 @@
+// the plain name is not exported: only `m.wrap` is, under the alias
+use (wrap) from "../lib/reexport_alias_mid.spg"
+println(wrap(1))

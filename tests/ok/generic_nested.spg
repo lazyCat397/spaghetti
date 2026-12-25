@@ -1,0 +1,10 @@
+// a generic struct as the type argument of another generic struct (no alias involved)
+struct Local<T> {
+    v: T,
+}
+let x: Local<Local<int>> = Local { v: Local { v: 9 } }
+fn inner(y: Local<Local<int>>) -> int {
+    return y.v.v
+}
+println(x.v.v)
+println(inner(Local { v: Local { v: 4 } }))

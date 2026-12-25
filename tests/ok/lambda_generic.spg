@@ -1,0 +1,17 @@
+// short lambdas passed to generic functions and to a generic method with its own type parameter
+fn applyTwice<T>(f: fn(T) -> T, v: T) -> T {
+    return f(f(v))
+}
+fn pick<T>(f: fn(T) -> int, v: T) -> int {
+    return f(v)
+}
+struct Box<T> {
+    v: T,
+    fn mapTo<U>(f: fn(T) -> U) -> U {
+        return f(me.v)
+    }
+}
+println(applyTwice(x => x + 1, 2))
+println(pick(x => x * 2, 21))
+let b = Box { v: 5 }
+println(b.mapTo(y => y * 3))

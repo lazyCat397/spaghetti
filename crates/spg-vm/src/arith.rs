@@ -109,6 +109,7 @@ pub(crate) fn sized(op: SizedOp, a: i64, b: i64, lo: i64, hi: i64, wraps: bool, 
     let (name, wide, wrapped) = match op {
         SizedOp::Add => ("addition", a.checked_add(b), a.wrapping_add(b)),
         SizedOp::Sub => ("subtraction", a.checked_sub(b), a.wrapping_sub(b)),
+        SizedOp::Neg => ("negation", a.checked_sub(b), a.wrapping_sub(b)),
         SizedOp::Mul => ("multiplication", a.checked_mul(b), a.wrapping_mul(b)),
         SizedOp::Div => {
             if b == 0 {
@@ -153,6 +154,11 @@ pub(crate) fn u64_arith(op: SizedOp, a: i64, b: i64) -> Result<i64, RuntimeError
         SizedOp::Sub => {
             let (r, o) = x.overflowing_sub(y);
             (r, o, "subtraction")
+        }
+        // unreachable for u64 (the compiler emits Neg only for i8..i32); kept as the same arithmetic
+        SizedOp::Neg => {
+            let (r, o) = x.overflowing_sub(y);
+            (r, o, "negation")
         }
         SizedOp::Mul => {
             let (r, o) = x.overflowing_mul(y);

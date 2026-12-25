@@ -345,6 +345,28 @@ err namespace_import_private.spg "'tool.hidden' is private to its file"
 err namespace_import_static.spg "'tool.secret' is private to its file"
 ok namespace_reexport.spg '203\n3'
 err namespace_reexport_private.spg "'base.inner' is private to its file"
+err generic_arity_name.spg "'Box' takes 1 type argument(s), got 2"
+err reexport_alias_dup.spg "'m.wrap' is re-exported more than once"
+err reexport_alias_scope.spg "undefined function 'wrap'"
+err reexport_alias_plain_use.spg "has no declaration named 'wrap'"
+err lambda_needs_type.spg "the parameter 'x' of this lambda has no type"
+err lambda_arity.spg "'<lambda>' expects 1 argument(s), got 2"
+err array_infer_mixed.spg "'@array.push' argument #1 expects string, got int"
+err array_infer_none.spg "cannot tell what the elements of 'x' are"
+err negation_overflow.spg "negation overflow in i8"
+err did_you_mean_field.spg "did you mean 'idade'?"
+err did_you_mean_variant.spg "did you mean 'Verde'?"
+err did_you_mean_member.spg "did you mean '@string.len'?"
+err did_you_mean_method.spg "did you mean 'toUpper'?"
+err did_you_mean_namespace.spg "did you mean '@math'?"
+err did_you_mean_type.spg "did you mean 'string'?"
+err lambda_generic_unbound.spg "the parameter 'x' of this lambda has no type"
+err generic_infer_conflict.spg "'both' argument #2 expects int, got string"
+err generic_enum_bare.spg "needs its type arguments"
+err generic_enum_infer.spg "cannot infer type parameter T of 'Opt'"
+err explicit_type_args_conflict.spg "'add' argument #1 expects int, got string"
+err explicit_type_args_arity.spg "'add' takes 1 type argument(s), got 2"
+err explicit_type_args_plain.spg "'plain' is not a generic function"
 err namespace_write_imported.spg "'base.version' cannot be assigned"
 err namespace_write_compound.spg "'base.version' cannot be assigned"
 err namespace_value_private.spg "'base.inner' is private to its file"
@@ -515,6 +537,19 @@ ok type_alias.spg 'Julian\n21\n1.83\ntrue\n8\n2.5'
 err type_alias_dup.spg 'is declared twice'
 ok union_or_both.spg 'hi\n1\ntrue\n7'
 ok alias_public_type.spg '7\n9\nPoint'
+ok alias_generic_type.spg '4\n3 9'
+ok generic_nested.spg '9\n4'
+ok reexport_alias.spg '2'
+ok reexport_alias_use.spg '2'
+ok reexport_alias_chain.spg '6'
+ok lambda_short.spg '3 12 11\n[10, 20, 30, 40]\n[3, 4]\n10\n10 7'
+ok array_infer_push.spg '0\n[str] [3] [1, 2]'
+ok lambda_generic.spg '4\n42\n15'
+ok generic_infer_instance.spg '4 9\n7\n2\n5'
+ok generic_enum.spg 'Some(3) Some(hi) Nothing\n7 0\na 2'
+ok explicit_type_args.spg '3\n4\n2'
+ok comparison_args.spg 'true true'
+ok explicit_user_type.spg '5'
 ok alias_public_use.spg 'Point'
 err alias_not_public.spg 'Hidden'
 err type_alias_value.spg 'expected a type'
@@ -1182,7 +1217,7 @@ ok bitwise_literals.spg '250\n48\n5\n9223372036854775808\n8\n127'
 ok bitwise_native.spg '134358219\n144\n-128\n1\n65535\n-6\n-125\n1'
 ok sized_literals.spg '7\n8\ntrue\n6\n5\n8\n1\n8\nfalse\na\neight\n0\n1\n2\nu16\n3.0\n12\n42\n'
 ok script_info.spg 'script_info.spg\n3\n9\ntrue\nwhere\nnone\n'
-ok sys_time_info.spg 'true\ntrue\n1.0.0\ntrue\ntrue\n'
+ok sys_time_info.spg 'true\ntrue\n1.1.0\ntrue\ntrue\n'
 err friendly_parse_token.spg 'found '"'"'='"'"''
 err bit_mixed_types.spg "operator '&' not supported for u8 and i8"
 err bit_shift_float.spg "operator '<<' not supported for int and float"

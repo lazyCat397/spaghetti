@@ -159,6 +159,12 @@ impl std::error::Error for ParseError {}
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// (line, col) of every `or` or `||` the parser reads as a logical operator (see `logical_or_spots`)
+    or_spots: Vec<(usize, usize)>,
+    /// the names of the functions called with type arguments (`add` in `add<int>(3)`), for the formatter
+    type_app_callees: Vec<String>,
+    /// names that may be generic functions: declared as `fn name<` in this file, or listed in a `use (...)`
+    generic_candidates: std::collections::HashSet<String>,
     /// true while parsing an `if`/`while` condition or a `for .. in`
     /// iterable. in those positions, `Ident {` is the following
     /// block's brace, not the start of a struct literal. mirrors the
@@ -182,11 +188,65 @@ pub struct Parser {
     public_aliases: Vec<(String, TypeExpr)>,
 }
 
+/// the names that may be generic functions in a token list: `fn name<` declares one, and the names in a
+/// `use (a, b) from ...` are candidates too (their declaration is in another file)
+fn generic_candidates_of(tokens: &[Token]) -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    let ident = |i: usize| match tokens.get(i).map(|t| &t.kind) {
+        Some(TokenKind::Ident(n)) => Some(n.clone()),
+        _ => None,
+    };
+    for i in 0..tokens.len() {
+        match tokens[i].kind {
+            TokenKind::Function => {
+                if let (Some(name), Some(TokenKind::Lt)) = (ident(i + 1), tokens.get(i + 2).map(|t| &t.kind)) {
+                    names.insert(name);
+                }
+            }
+            TokenKind::Use if matches!(tokens.get(i + 1).map(|t| &t.kind), Some(TokenKind::LParen)) => {
+                let mut j = i + 2;
+                while let Some(name) = ident(j) {
+                    names.insert(name);
+                    j += 1;
+                    if matches!(tokens.get(j).map(|t| &t.kind), Some(TokenKind::Comma)) {
+                        j += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+/// the names of the functions a program calls with type arguments (`add` for `add<int>(3)`). None when the
+/// tokens do not parse
+pub fn type_app_callees(tokens: Vec<Token>) -> Option<Vec<String>> {
+    let mut parser = Parser::new(tokens);
+    parser.run_module().ok()?;
+    Some(parser.type_app_callees)
+}
+
+/// where the logical `or` operators of a program are: (line, col) of each `or` or `||` that the parser
+/// reads as an operator. a union in a type (`int or string`) is not one, so it is not listed. None when
+/// the tokens do not parse, so the caller can leave the text alone
+pub fn logical_or_spots(tokens: Vec<Token>) -> Option<Vec<(usize, usize)>> {
+    let mut parser = Parser::new(tokens);
+    parser.run_module().ok()?;
+    Some(parser.or_spots)
+}
+
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
+        let generic_candidates = generic_candidates_of(&tokens);
         Parser {
             tokens,
             pos: 0,
+            generic_candidates,
+            or_spots: Vec::new(),
+            type_app_callees: Vec::new(),
             no_struct_literal: false,
             pending: Vec::new(),
             type_aliases: std::collections::HashMap::new(),
@@ -207,6 +267,10 @@ impl Parser {
 
     /// the program, and the `public type` aliases it exports (for the modules that import this file)
     pub fn parse_module(mut self) -> Result<(Program, Vec<(String, TypeExpr)>), ParseError> {
+        self.run_module()
+    }
+
+    fn run_module(&mut self) -> Result<(Program, Vec<(String, TypeExpr)>), ParseError> {
         let mut stmts = Vec::new();
         loop {
             self.skip_semicolons();
@@ -235,7 +299,7 @@ impl Parser {
             stmts.append(&mut self.pending);
         }
         let stmts = crate::curly::expand_stmts(stmts)?;
-        Ok((Program { stmts, natives: Vec::new(), entry: None }, self.public_aliases))
+        Ok((Program { stmts, natives: Vec::new(), entry: None }, std::mem::take(&mut self.public_aliases)))
     }
 
     // navigation helpers (lost, but found)
@@ -1005,7 +1069,8 @@ impl Parser {
     /// consumed, the cursor sits on `{`.
     fn parse_re_export(&mut self, pos: Pos) -> Result<Stmt, ParseError> {
         let (names, from) = self.parse_names_from()?;
-        Ok(Stmt::ReExport { names, from, pos })
+        let alias = self.parse_file_alias()?;
+        Ok(Stmt::ReExport { names, from, alias, pos })
     }
 
     /// the names of a `use` or `public` line: always in parentheses, `(a, b)`. `()` is an
@@ -1455,6 +1520,7 @@ impl Parser {
         self.advance(); // enum
 
         let name = self.parse_binding_name()?;
+        let type_params = if self.check(&TokenKind::Lt) { self.parse_type_params()? } else { Vec::new() };
         self.expect(TokenKind::LBrace, "'{'")?;
 
         let mut variants: Vec<String> = Vec::new();
@@ -1538,7 +1604,7 @@ impl Parser {
         if variants.is_empty() {
             return Err(ParseError::EmptyEnum { name, line: pos.line, col: pos.col });
         }
-        Ok(Stmt::EnumDecl { name, variants, values, fields, exported, pos })
+        Ok(Stmt::EnumDecl { name, type_params, variants, values, fields, exported, pos })
     }
 
     /// the literal after `=` in an enum variant: int, float (both may start with
@@ -1914,6 +1980,16 @@ impl Parser {
                 if self.match_kind(&TokenKind::Dot) {
                     let member = self.parse_ident_name()?;
                     let dotted = format!("{name}.{member}");
+                    // `g.Box<int>`: a generic struct through the alias, with its type arguments
+                    if self.check(&TokenKind::Lt) {
+                        self.advance(); // '<'
+                        let mut args = vec![self.parse_type_expr()?];
+                        while self.match_kind(&TokenKind::Comma) {
+                            args.push(self.parse_type_expr()?);
+                        }
+                        self.expect_type_close("'>' (type arguments)")?;
+                        return Ok(TypeExpr::Generic(dotted, args));
+                    }
                     if let Some(target) = self.alias_for(&dotted) {
                         return Ok(target);
                     }
@@ -1937,6 +2013,81 @@ impl Parser {
 
     // expressions. precedence chain
     // (or -> and -> equality -> comparison -> term -> factor -> unary -> call -> primary)
+
+    /// `name<types>(`: type arguments of a call. it is read as one only when the types cannot be operands of a
+    /// comparison (a builtin type, or a nested generic), or when `name` may be a generic function. otherwise
+    /// `a < b, c > (d)` stays two comparisons, as it always was. the lookahead rewinds whatever it reads
+    fn explicit_type_args_ahead(&mut self, callee: &str) -> bool {
+        if !self.check(&TokenKind::Lt) {
+            return false;
+        }
+        let saved = self.pos;
+        let found = match self.parse_type_args() {
+            Ok(types) => {
+                self.check(&TokenKind::LParen)
+                    && (self.generic_candidates.contains(callee) || types.iter().any(|t| !matches!(t, TypeExpr::Named(_))))
+            }
+            Err(_) => false,
+        };
+        self.pos = saved;
+        found
+    }
+
+    /// `<T, U>`: the type arguments, up to and including the closing `>`
+    fn parse_type_args(&mut self) -> Result<Vec<TypeExpr>, ParseError> {
+        self.expect(TokenKind::Lt, "'<' (type arguments)")?;
+        let mut args = vec![self.parse_type_expr()?];
+        while self.match_kind(&TokenKind::Comma) {
+            args.push(self.parse_type_expr()?);
+        }
+        self.expect_type_close("'>' (type arguments)")?;
+        Ok(args)
+    }
+
+    /// `(a, b) => ...`: the tokens after the `(` are names, commas and a `)` followed by `=>`
+    fn paren_lambda_ahead(&self) -> bool {
+        let at = |k: usize| self.tokens.get(self.pos + k).map(|t| &t.kind);
+        if !matches!(at(0), Some(TokenKind::Ident(_))) {
+            return false;
+        }
+        let mut k = 1;
+        while matches!(at(k), Some(TokenKind::Comma)) {
+            if !matches!(at(k + 1), Some(TokenKind::Ident(_))) {
+                return false;
+            }
+            k += 2;
+        }
+        matches!(at(k), Some(TokenKind::RParen)) && matches!(at(k + 1), Some(TokenKind::FatArrow))
+    }
+
+    /// the names and the `=>` of `(a, b) => ...`, after the `(` is already consumed
+    fn parse_paren_lambda(&mut self, pos: Pos) -> Result<Expr, ParseError> {
+        let mut names = Vec::new();
+        loop {
+            match self.advance().kind {
+                TokenKind::Ident(name) => names.push(name),
+                _ => unreachable!("paren_lambda_ahead checked the names"),
+            }
+            if !self.match_kind(&TokenKind::Comma) {
+                break;
+            }
+        }
+        self.expect(TokenKind::RParen, "')' (lambda parameters)")?;
+        self.expect(TokenKind::FatArrow, "'=>' (lambda)")?;
+        self.parse_short_lambda(names, pos)
+    }
+
+    /// the body of `x => body` or `(a, b) => body`: one expression, which is the lambda's return.
+    /// the parameters have no type written: it comes from the place the lambda is in (see the checker)
+    fn parse_short_lambda(&mut self, names: Vec<String>, pos: Pos) -> Result<Expr, ParseError> {
+        let body = self.parse_expr()?;
+        let params = names
+            .into_iter()
+            .map(|name| Param { name, type_ann: TypeExpr::Infer, default: None, public: false })
+            .collect();
+        let stmts = vec![Stmt::Return { value: Some(body), pos: pos.clone() }];
+        Ok(Expr::Lambda { params, return_type: None, body: Block { stmts, pos: pos.clone() }, pos })
+    }
 
     fn parse_expr(&mut self) -> Result<Expr, ParseError> {
         // `if` in expression position is caught right here, at the top
@@ -2066,6 +2217,7 @@ impl Parser {
         let mut left = self.parse_and()?;
         while self.check(&TokenKind::OrOr) {
             let pos = self.peek_pos();
+            self.or_spots.push((pos.line, pos.col));
             self.advance();
             let right = self.parse_and()?;
             let span = self.expr_span(&left, pos);
@@ -2489,6 +2641,17 @@ impl Parser {
             TokenKind::TypeBool if self.check(&TokenKind::DoubleColon) => self.parse_type_prop("bool", pos),
             TokenKind::TypeString if self.check(&TokenKind::DoubleColon) => self.parse_type_prop("string", pos),
             TokenKind::TypeArray if self.check(&TokenKind::DoubleColon) => self.parse_type_prop("array", pos),
+            // `add<int>(3)`: type arguments before a call. only when a `(` follows the closing `>`, so `a < b`
+            // stays a comparison
+            TokenKind::Ident(name) if self.explicit_type_args_ahead(&name) => {
+                let type_args = self.parse_type_args()?;
+                self.type_app_callees.push(name.clone());
+                Ok(Expr::TypeApp { callee: Box::new(Expr::Ident(name, pos.clone())), type_args, pos })
+            }
+            TokenKind::Ident(name) if self.check(&TokenKind::FatArrow) => {
+                self.advance(); // '=>'
+                self.parse_short_lambda(vec![name], pos)
+            }
             TokenKind::Ident(name) => {
                 // `Name {` starts a struct literal, unless we're inside
                 // an if/while condition or a for-in iterable. there,
@@ -2503,6 +2666,7 @@ impl Parser {
                     Ok(Expr::Ident(name, pos))
                 }
             }
+            TokenKind::LParen if self.paren_lambda_ahead() => self.parse_paren_lambda(pos),
             TokenKind::LParen => {
                 // `()`: the empty tuple
                 if self.match_kind(&TokenKind::RParen) {
@@ -2657,6 +2821,7 @@ fn symbol_text(k: &TokenKind) -> &'static str {
         TokenKind::QuestionQuestion => "??",
         TokenKind::Not => "!",
         TokenKind::Arrow => "->",
+        TokenKind::FatArrow => "=>",
         TokenKind::Colon => ":",
         TokenKind::Comma => ",",
         TokenKind::Dot => ".",

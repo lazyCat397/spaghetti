@@ -191,6 +191,52 @@ fn native_call_around(text: &str, pos: (usize, usize)) -> Option<(String, String
 }
 
 /// the function's documentation in markdown: its signature as code, then its `///` text
+/// a function of an attached library (`attach #ps`, then `ps.run(`), from the library's own registry.
+/// None unless the document attaches that library by name
+fn attached_function(text: &str, alias: &str, name: &str) -> Option<&'static spg_libs::NativeFn> {
+    let needle = format!("attach #{}", alias);
+    let attached = text.match_indices(&needle).any(|(i, _)| {
+        text[i + needle.len()..]
+            .chars()
+            .next()
+            .map_or(true, |c| !(c.is_ascii_alphanumeric() || c == '_'))
+    });
+    if !attached {
+        return None;
+    }
+    spg_libs::module(alias)?.functions.iter().find(|f| f.name == name)
+}
+
+/// the parameter types of a registry signature: `(string, map<string, int>) -> bool` gives
+/// `string` and `map<string, int>`. commas inside `<>` or `()` do not split
+fn attached_params(sig: &str) -> Vec<String> {
+    let inner = match sig.strip_prefix('(').and_then(|s| s.split(") ->").next()) {
+        Some(inner) => inner,
+        None => return Vec::new(),
+    };
+    if inner.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut cur = String::new();
+    for c in inner.chars() {
+        match c {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth -= 1,
+            _ => {}
+        }
+        if c == ',' && depth == 0 {
+            out.push(cur.trim().to_string());
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+    }
+    out.push(cur.trim().to_string());
+    out
+}
+
 fn native_function_markdown(function: &spg_modules::native::NativeFunction) -> String {
     let mut md = format!("```spg\n{}\n```", spg_modules::native::display(function));
     if let Some(doc) = &function.doc {
@@ -1716,6 +1762,18 @@ impl<W: Write> Server<W> {
                         Json::obj(vec![("kind", Json::str("markdown")), ("value", Json::Str(native_function_markdown(&function)))]),
                     )]));
                 }
+                // `ps.run` of an attached library: its signature and doc from the library's registry
+                if let Some(function) = attached_function(&text, &alias, &name) {
+                    let mut md = format!("```spg\n{}.{}{}\n```", alias, function.name, function.sig);
+                    if !function.doc.is_empty() {
+                        md.push_str("\n\n");
+                        md.push_str(function.doc);
+                    }
+                    return Some(Json::obj(vec![(
+                        "contents",
+                        Json::obj(vec![("kind", Json::str("markdown")), ("value", Json::Str(md))]),
+                    )]));
+                }
             }
         }
         // a file name (attach, from, font, image) explains the file it names, through its `//!` doc
@@ -1837,6 +1895,20 @@ impl<W: Write> Server<W> {
         if let Some(pos) = pos {
             let text = self.docs.get(uri).map(|d| d.text.clone()).unwrap_or_default();
             if let Some((alias, name, active)) = native_call_around(&text, pos) {
+                if let Some(function) = attached_function(&text, &alias, &name) {
+                    let parameters: Vec<Json> = attached_params(function.sig)
+                        .into_iter()
+                        .map(|t| Json::obj(vec![("label", Json::Str(t))]))
+                        .collect();
+                    return Some(Json::obj(vec![
+                        ("signatures", Json::Arr(vec![Json::obj(vec![
+                            ("label", Json::Str(format!("{}.{}{}", alias, function.name, function.sig))),
+                            ("parameters", Json::Arr(parameters)),
+                        ])])),
+                        ("activeSignature", Json::int(0)),
+                        ("activeParameter", Json::int(active as i64)),
+                    ]));
+                }
                 if let Some(function) = self.native_function_of(uri, &alias, &name) {
                     let parameters: Vec<Json> = function
                         .params
