@@ -377,7 +377,7 @@ fn parse_ty(text: &str) -> Ty {
                 let params_text = &rest[open + 1..close];
                 let ret = rest[close + 1..].trim_start().strip_prefix("->").expect("a function type has `->`");
                 let params = if params_text.trim().is_empty() { Vec::new() } else { split_top_level(params_text).into_iter().map(parse_ty).collect() };
-                Ty::Function { params, ret: Box::new(parse_ty(ret)) }
+                Ty::Function { params, ret: Box::new(parse_ty(ret)), sig: None }
             } else if let Some(inner) = t.strip_prefix("array<").and_then(|r| r.strip_suffix('>')) {
                 Ty::Array(Box::new(parse_ty(inner)))
             } else if let Some(inner) = t.strip_prefix("map<").and_then(|r| r.strip_suffix('>')) {

@@ -220,7 +220,7 @@ impl<'a> Renamer<'a> {
                     self.rename_type(m);
                 }
             }
-            TypeExpr::Function { params, ret } => {
+            TypeExpr::Function { params, ret, .. } => {
                 for p in params {
                     self.rename_type(p);
                 }

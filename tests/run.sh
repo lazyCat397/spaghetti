@@ -361,7 +361,11 @@ err did_you_mean_method.spg "did you mean 'toUpper'?"
 err did_you_mean_namespace.spg "did you mean '@math'?"
 err did_you_mean_type.spg "did you mean 'string'?"
 err lambda_generic_unbound.spg "the parameter 'x' of this lambda has no type"
-err generic_infer_conflict.spg "'both' argument #2 expects int, got string"
+err generic_infer_conflict.spg "type parameter T is int in one value and string in another"
+err fn_value_unknown_name.spg "has no parameter named 'nome'"
+err fn_value_missing_arg.spg "needs argument 'name'"
+err fn_value_dup_name.spg "more than once in this call"
+err fn_value_mixed_names.spg "a name on every parameter"
 err generic_enum_bare.spg "needs its type arguments"
 err generic_enum_infer.spg "cannot infer type parameter T of 'Opt'"
 err explicit_type_args_conflict.spg "'add' argument #1 expects int, got string"
@@ -752,6 +756,8 @@ ok generic_unbounded.spg          '3 ab 4.0'
 ok generic_closure.spg            '8'
 ok generic_f32.spg                '0.55'
 ok generic_scope.spg              '6 3'
+ok generic_nested_capture.spg       '10 10\n10\n16\n15'
+ok fn_value_defaults.spg              'Hi, Ana!\nHello, Ana!\nHello, Bruno!\nOi, Caio!\nHello, Bia!\nHello Bia\n11 3 15 3'
 ok generic_union.spg              '2 3.0 ok'
 err generic_too_deep.spg          "nest too deep"
 err generic_as_value.spg          "is generic: call it with arguments"

@@ -1,0 +1,18 @@
+// function values with named parameters and defaults: the type writes them, a call uses them
+fn greet(name: string, greeting: string = "Hello") -> string {
+    return "${greeting}, ${name}!"
+}
+let f: fn(name: string, greeting: string = "Hello") -> string = greet
+println(f("Ana", "Hi"))
+println(f("Ana"))
+println(f(name: "Bruno"))
+println(f(greeting: "Oi", name: "Caio"))
+fn run(h: fn(name: string, greeting: string = "Hello") -> string) -> string {
+    return h("Bia")
+}
+println(run(greet))
+println(run(fn(name: string, greeting: string = "Yo") -> string { return "${greeting} ${name}" }))
+let lam = fn(x: int, y: int = 10) -> int {
+    return x + y
+}
+println(lam(1), lam(1, 2), lam(x: 5), lam(y: 1, x: 2))

@@ -1,0 +1,26 @@
+// a generic function declared inside a function reads the enclosing locals, like a nested function
+fn outerTwo() -> int {
+    let base = 10
+    fn pick<T>(v: T) -> int {
+        return base
+    }
+    println(pick(1), pick("x"))
+    return pick(2.5)
+}
+fn outerParam(m: int) -> int {
+    let base = 10
+    fn mix<T>(v: T, w: int) -> int {
+        return base + w * m
+    }
+    return mix("a", 2)
+}
+fn outerGeneric<U>(seed: U) -> int {
+    let k = 10
+    fn add<T: Numeric>(n: T) -> T {
+        return n + T.from(k)
+    }
+    return add(5)
+}
+println(outerTwo())
+println(outerParam(3))
+println(outerGeneric("x"))

@@ -40,7 +40,7 @@ attach #http
 let r = http.get(url: "https://example.com", timeout: 5)
 ```
 
-Builtins from `@` and lambdas or function values do not accept names, so call them by position. A library function that does not name its parameters is called by position too.
+Builtins from `@` and library functions that do not name their parameters are called by position. A lambda, or a function value whose type names its parameters, takes names and defaults the same way (see below).
 
 ## Function types
 
@@ -68,6 +68,21 @@ let handlers: array<fn() -> string> = [
     fn() -> string { return "b" }
 ]
 ```
+
+### Named parameters and defaults in function types
+
+A function type can name its parameters and give them defaults, written like a named function's parameters. The type is what a call goes by, so it must write the names and defaults the callers may use:
+
+```typescript
+let greet2: fn(name: string, greeting: string = "Hello") -> string = greet
+
+println(greet2("Ana"))                  // Hello, Ana!
+println(greet2(greeting: "Hi", name: "Bruno"))
+```
+
+When a function type names one parameter, it must name them all. A function value keeps its own names and defaults for the rest of its life, but a call through a type uses the defaults written in that type, so keep them the same as the function's.
+
+A lambda can have defaults too, written with `fn`: `let add = fn(x: int, y: int = 10) -> int { return x + y }`.
 
 ## Named functions as values
 

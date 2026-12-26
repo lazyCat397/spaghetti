@@ -1659,6 +1659,22 @@ impl Parser {
         }
     }
 
+    /// one parameter of a function type: `T`, or `name: T` with an optional `= literal` default.
+    /// the flag says whether it is named (or has a default); a plain `T` gets a name nobody can write
+    fn parse_fn_type_param(&mut self, index: usize) -> Result<(TypeExpr, FnTypeParam, bool), ParseError> {
+        let named = matches!(self.peek().kind, TokenKind::Ident(_))
+            && self.tokens.get(self.pos + 1).is_some_and(|t| matches!(t.kind, TokenKind::Colon));
+        if !named {
+            let ty = self.parse_type_expr()?;
+            return Ok((ty, FnTypeParam { name: format!("#{}", index), default: None }, false));
+        }
+        let name = self.parse_binding_name()?;
+        self.expect(TokenKind::Colon, "':' (type required in a named function type parameter)")?;
+        let ty = self.parse_type_expr()?;
+        let default = if self.match_kind(&TokenKind::Eq) { Some(self.parse_default_literal()?) } else { None };
+        Ok((ty, FnTypeParam { name, default }, true))
+    }
+
     /// param or struct field. since namespaces now carry an `@`, both
     /// are plain identifiers (`math`, `time`, ... are ordinary names again).
     fn parse_param(&mut self, allow_default: bool) -> Result<Param, ParseError> {
@@ -1889,16 +1905,33 @@ impl Parser {
             TokenKind::Function => {
                 self.expect(TokenKind::LParen, "'(' (fn(T, ...) -> R)")?;
                 let mut params = Vec::new();
+                let mut sig = Vec::new();
+                let mut named_flags = Vec::new();
                 if !self.check(&TokenKind::RParen) {
-                    params.push(self.parse_type_expr()?);
-                    while self.match_kind(&TokenKind::Comma) {
-                        params.push(self.parse_type_expr()?);
+                    loop {
+                        let (ty, entry, is_named) = self.parse_fn_type_param(sig.len())?;
+                        named_flags.push(is_named);
+                        params.push(ty);
+                        sig.push(entry);
+                        if !self.match_kind(&TokenKind::Comma) {
+                            break;
+                        }
                     }
+                }
+                let named = named_flags.iter().any(|&n| n);
+                if named && !named_flags.iter().all(|&n| n) {
+                    let close = self.peek_pos();
+                    return Err(ParseError::Unexpected {
+                        expected: "a name on every parameter of this function type (`fn(name: T, other: U)`), or on none".to_string(),
+                        found: TokenKind::RParen,
+                        line: close.line,
+                        col: close.col,
+                    });
                 }
                 self.expect(TokenKind::RParen, "')' (fn(T, ...) -> R)")?;
                 self.expect(TokenKind::Arrow, "'->' (fn(T, ...) -> R)")?;
                 let ret = self.parse_type_expr()?;
-                Ok(TypeExpr::Function { params, ret: Box::new(ret) })
+                Ok(TypeExpr::Function { params, ret: Box::new(ret), sig: named.then_some(sig) })
             }
             TokenKind::TypeArray => {
                 self.expect(TokenKind::Lt, "'<' (array<T>)")?;
@@ -2618,9 +2651,9 @@ impl Parser {
                 self.expect(TokenKind::LParen, "'(' (anonymous function)")?;
                 let mut params = Vec::new();
                 if !self.check(&TokenKind::RParen) {
-                    params.push(self.parse_param(false)?);
+                    params.push(self.parse_param(true)?);
                     while self.match_kind(&TokenKind::Comma) {
-                        params.push(self.parse_param(false)?);
+                        params.push(self.parse_param(true)?);
                     }
                 }
                 self.expect(TokenKind::RParen, "')'")?;

@@ -1,0 +1,4 @@
+let h: fn(int, x: int) -> int = fn(a: int, x: int) -> int { return a + x }
+println(h(1, 2))
+let h2: fn(string, greeting: string = "x") -> string = fn(a: string, greeting: string = "x") -> string { return a }
+println(h2(greeting: "z"))

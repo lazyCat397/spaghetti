@@ -76,6 +76,13 @@ pub struct Pos {
 
 // type annotations: `int`, `array<int>`, a custom struct name, etc.
 
+/// one parameter of a function type that names it: `name: T = default`
+#[derive(Debug, Clone, PartialEq)]
+pub struct FnTypeParam {
+    pub name: String,
+    pub default: Option<Expr>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeExpr {
     /// the type of a lambda parameter written without one (`x => x + 1`). the checker gives it the
@@ -109,8 +116,9 @@ pub enum TypeExpr {
     Named(String), // a user-defined struct
     /// `Box<int>`: a generic struct with its type arguments (phase 1a: parsed, not checked yet)
     Generic(String, Vec<TypeExpr>),
-    /// `function(int, string) -> bool`: the type of a function value
-    Function { params: Vec<TypeExpr>, ret: Box<TypeExpr> },
+    /// `function(int, string) -> bool`: the type of a function value. `sig` holds the names and the
+    /// literal defaults when the type writes them (`fn(name: string, hi: string = "Hi") -> string`)
+    Function { params: Vec<TypeExpr>, ret: Box<TypeExpr>, sig: Option<Vec<FnTypeParam>> },
     /// `T?`: a value of type T, or `none`. the question mark again.
     Optional(Box<TypeExpr>),
     /// `task<T>`: the result of a `-> task<T>` function. a `task` only means

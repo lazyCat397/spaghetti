@@ -298,9 +298,10 @@ fn map_type_names(ty: &TypeExpr, f: &dyn Fn(&str) -> String) -> TypeExpr {
         TypeExpr::Generic(n, args) => TypeExpr::Generic(f(n), args.iter().map(go).collect()),
         TypeExpr::Array(t) => TypeExpr::Array(Box::new(go(t))),
         TypeExpr::Map(k, v) => TypeExpr::Map(Box::new(go(k)), Box::new(go(v))),
-        TypeExpr::Function { params, ret } => TypeExpr::Function {
+        TypeExpr::Function { params, ret, sig } => TypeExpr::Function {
             params: params.iter().map(go).collect(),
             ret: Box::new(go(ret)),
+            sig: sig.clone(),
         },
         TypeExpr::Optional(t) => TypeExpr::Optional(Box::new(go(t))),
         TypeExpr::Task(t) => TypeExpr::Task(Box::new(go(t))),

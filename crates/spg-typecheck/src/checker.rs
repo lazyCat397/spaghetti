@@ -255,6 +255,8 @@ pub struct Checker {
     nested_stack: Vec<String>,
     /// outer locals each nested function captures, once known
     nested_captures: HashMap<String, Vec<String>>,
+    /// generic functions declared inside a block: their instances see the block's locals
+    nested_generics: std::collections::HashSet<String>,
     /// the locals visible where each nested function is declared
     nested_visible: HashMap<String, std::collections::HashSet<String>>,
     /// the nested functions that a nested body calls (their captures are settled per block)
@@ -419,6 +421,7 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
         nested_declared: std::collections::HashSet::new(),
         nested_stack: Vec::new(),
         nested_captures: HashMap::new(),
+        nested_generics: std::collections::HashSet::new(),
         nested_visible: HashMap::new(),
         pending_calls: HashMap::new(),
         lifted: Vec::new(),
@@ -478,7 +481,10 @@ pub fn type_check_with(program: p::Program, strict: bool) -> Result<TypedProgram
         if batch.is_empty() && checker.pending_methods.is_empty() {
             break;
         }
-        for (typed, loc) in batch {
+        for (mut typed, loc) in batch {
+            if let TypedStmt::FunctionDecl { name, captures, .. } = &mut typed {
+                *captures = checker.nested_captures.get(name.as_str()).cloned().unwrap_or_default();
+            }
             typed_stmts.push(typed);
             locs.push(loc);
         }
@@ -2441,6 +2447,7 @@ impl Checker {
                         Some(Ty::Function {
                             params: params.iter().map(|p| resolve_type_expr(&p.type_ann)).collect(),
                             ret: Box::new(resolve_type_expr(rt)),
+                            sig: Some(params.clone()),
                         })
                     }
                     _ => None,
@@ -3607,6 +3614,7 @@ impl Checker {
             if let p::Stmt::FunctionDecl { name, type_params, .. } = s {
                 if !type_params.is_empty() {
                     self.generic_fns.insert(name.clone(), s.clone());
+                    self.nested_generics.insert(name.clone());
                 }
             }
         }
@@ -4391,12 +4399,32 @@ impl Checker {
     /// `callee(args)` where `callee` is a function value: its arity and arg
     /// types get checked against the function type it has
     fn check_value_call(&mut self, callee: TypedExpr, args: &[Expr], pos: &p::Pos) -> Option<TypedExpr> {
-        let (params, ret) = match callee.ty() {
-            Ty::Function { params, ret } => (params.clone(), (**ret).clone()),
+        let (params, ret, sig) = match callee.ty() {
+            Ty::Function { params, ret, sig } => (params.clone(), (**ret).clone(), sig.clone()),
             _ => {
                 self.errors.push(TypeError::NotCallable { pos: pos.clone() });
                 return None;
             }
+        };
+        // a function value with names or defaults in its signature takes named arguments and leaves
+        // out the defaulted ones, exactly like a named function: the arguments are put in order here,
+        // and the defaults are checked at this call, so the value itself needs nothing at run time
+        let has_defaults = sig.as_ref().is_some_and(|s| s.iter().any(|p| p.default.is_some()));
+        let has_names = args.iter().any(|a| matches!(a, Expr::NamedArg { .. }));
+        let ordered: Vec<Expr>;
+        let args: &[Expr] = match &sig {
+            Some(sig) if has_names || has_defaults => {
+                ordered = self.order_named_args("this function value", sig, args, pos)?;
+                &ordered
+            }
+            None if has_names => {
+                let Expr::NamedArg { name, pos: arg_pos, .. } = args.iter().find(|a| matches!(a, Expr::NamedArg { .. }))?.clone() else {
+                    return None;
+                };
+                self.errors.push(TypeError::NamedArgNotAllowed { name, pos: arg_pos });
+                return None;
+            }
+            _ => args,
         };
         let mut typed_args = Vec::new();
         for (i, arg) in args.iter().enumerate() {
@@ -4923,10 +4951,10 @@ impl Checker {
             }
         };
         let (params, ret) = match func.ty() {
-            Ty::Function { params, ret } => (params.clone(), (**ret).clone()),
+            Ty::Function { params, ret, .. } => (params.clone(), (**ret).clone()),
             other => {
                 let found = other.clone();
-                let expected = Ty::Function { params: vec![key_ty.clone(), val_ty.clone()], ret: Box::new(Ty::Any) };
+                let expected = Ty::Function { params: vec![key_ty.clone(), val_ty.clone()], ret: Box::new(Ty::Any), sig: None };
                 self.arg_mismatch(name, 1, expected, found, pos);
                 return None;
             }
@@ -4935,7 +4963,7 @@ impl Checker {
         let out_ty = match kind {
             MapFnKind::Map => {
                 if params != entry_params {
-                    let expected = Ty::Function { params: entry_params, ret: Box::new(ret.clone()) };
+                    let expected = Ty::Function { params: entry_params, ret: Box::new(ret.clone()), sig: None };
                     self.arg_mismatch(name, 1, expected, func.ty().clone(), pos);
                     return None;
                 }
@@ -4943,7 +4971,7 @@ impl Checker {
             }
             MapFnKind::Filter => {
                 if params != entry_params || ret != Ty::Bool {
-                    let expected = Ty::Function { params: entry_params, ret: Box::new(Ty::Bool) };
+                    let expected = Ty::Function { params: entry_params, ret: Box::new(Ty::Bool), sig: None };
                     self.arg_mismatch(name, 1, expected, func.ty().clone(), pos);
                     return None;
                 }
@@ -4985,10 +5013,10 @@ impl Checker {
             }
         };
         let (params, ret) = match func.ty() {
-            Ty::Function { params, ret } => (params.clone(), (**ret).clone()),
+            Ty::Function { params, ret, .. } => (params.clone(), (**ret).clone()),
             other => {
                 let found = other.clone();
-                let expected = Ty::Function { params: vec![elem.clone()], ret: Box::new(Ty::Any) };
+                let expected = Ty::Function { params: vec![elem.clone()], ret: Box::new(Ty::Any), sig: None };
                 self.arg_mismatch(name, 1, expected, found, pos);
                 return None;
             }
@@ -4997,7 +5025,7 @@ impl Checker {
         let (ty, init) = match kind {
             ArrayFnKind::Map => {
                 if params != vec![elem.clone()] {
-                    let expected = Ty::Function { params: vec![elem.clone()], ret: Box::new(ret.clone()) };
+                    let expected = Ty::Function { params: vec![elem.clone()], ret: Box::new(ret.clone()), sig: None };
                     self.arg_mismatch(name, 1, expected, func.ty().clone(), pos);
                     return None;
                 }
@@ -5005,7 +5033,7 @@ impl Checker {
             }
             ArrayFnKind::Filter => {
                 if params != vec![elem.clone()] || ret != Ty::Bool {
-                    let expected = Ty::Function { params: vec![elem.clone()], ret: Box::new(Ty::Bool) };
+                    let expected = Ty::Function { params: vec![elem.clone()], ret: Box::new(Ty::Bool), sig: None };
                     self.arg_mismatch(name, 1, expected, func.ty().clone(), pos);
                     return None;
                 }
@@ -5015,7 +5043,7 @@ impl Checker {
                 let init = init?;
                 let acc = init.ty().clone();
                 if params != vec![acc.clone(), elem.clone()] || ret != acc {
-                    let expected = Ty::Function { params: vec![acc.clone(), elem.clone()], ret: Box::new(acc.clone()) };
+                    let expected = Ty::Function { params: vec![acc.clone(), elem.clone()], ret: Box::new(acc.clone()), sig: None };
                     self.arg_mismatch(name, 1, expected, func.ty().clone(), pos);
                     return None;
                 }
@@ -5446,7 +5474,7 @@ impl Checker {
                 } else if let Some(sig) = self.functions.get(name) {
                     // a named function used as a value (`let f = dobro`). functions are people too.
                     let params: Vec<Ty> = sig.params.iter().map(|p| resolve_type_expr(&p.type_ann)).collect();
-                    let ty = Ty::Function { params, ret: Box::new(sig.return_type.clone()) };
+                    let ty = Ty::Function { params, ret: Box::new(sig.return_type.clone()), sig: Some(sig.params.clone()) };
                     Some(TypedExpr::Ident { name: name.clone(), ty })
                 } else if self.enum_defs.contains_key(name) {
                     self.errors.push(TypeError::EnumAsValue { name: name.clone(), pos: pos.clone() });
@@ -5750,7 +5778,7 @@ impl Checker {
                         _ => Ty::Any,
                     };
                     let acc = init.ty().clone();
-                    let hint = Ty::Function { params: vec![acc.clone(), elem], ret: Box::new(acc) };
+                    let hint = Ty::Function { params: vec![acc.clone(), elem], ret: Box::new(acc), sig: None };
                     let func = self.check_expr_expecting(&args[1], Some(&hint))?;
                     typed_args = vec![array, func, init];
                 } else if let Some(Stmt::FunctionDecl { type_params, params, .. }) =
@@ -6117,6 +6145,7 @@ impl Checker {
                 let ty = Ty::Function {
                     params: params.iter().map(|p| resolve_type_expr(&p.type_ann)).collect(),
                     ret: Box::new(ret.clone()),
+                    sig: Some(params.clone()),
                 };
                 Some(TypedExpr::Lambda {
                     params: params.clone(),
@@ -6648,9 +6677,15 @@ pub fn resolve_type_expr(t: &TypeExpr) -> Ty {
                 Ty::Named(name.clone())
             }
         },
-        TypeExpr::Function { params, ret } => Ty::Function {
+        TypeExpr::Function { params, ret, sig } => Ty::Function {
             params: params.iter().map(resolve_type_expr).collect(),
             ret: Box::new(resolve_type_expr(ret)),
+            sig: sig.as_ref().map(|names| {
+                names
+                    .iter()
+                    .map(|f| spg_parser::ast::Param { name: f.name.clone(), type_ann: TypeExpr::Infer, default: f.default.clone(), public: false })
+                    .collect()
+            }),
         },
         TypeExpr::Optional(inner) => Ty::Optional(Box::new(resolve_type_expr(inner))),
         TypeExpr::Union(members) => {
@@ -6682,7 +6717,7 @@ impl Checker {
         let mut names: Vec<String> = self.generic_fns.keys().cloned().collect();
         names.sort();
         for name in names {
-            if self.generic_fn_fixed.contains_key(&name) {
+            if self.generic_fn_fixed.contains_key(&name) || self.nested_generics.contains(&name) {
                 continue;
             }
             let Some(Stmt::FunctionDecl { type_params, params, return_type, body, pos, .. }) =
@@ -6780,8 +6815,17 @@ impl Checker {
                 bindings.push((tp.name.clone(), ty));
             }
         }
+        // a parameter the call wrote out (`add<int>`) that an argument then disagrees with is an argument
+        // error, as before: the conflict is with the written type, not between two values
+        let written_count = bindings.len();
         for (param, arg) in params.iter().zip(typed_args.iter()) {
-            infer_type_param(&param.type_ann, arg.ty(), &names, &mut bindings);
+            if let Err((param_name, first, second)) = infer_type_param(&param.type_ann, arg.ty(), &names, &mut bindings) {
+                if bindings[..written_count].iter().any(|(n, _)| n == &param_name) {
+                    continue;
+                }
+                self.errors.push(TypeError::GenericConflict { name: name.to_string(), param: param_name, first, second, pos: pos.clone() });
+                return None;
+            }
         }
 
         // 2. every parameter needs a type, and each argument must be in its bound
@@ -6828,7 +6872,14 @@ impl Checker {
             ordered.push((tp.name.clone(), bound_ty.clone()));
         }
 
-        self.make_instance(name, params, return_type, body, decl_pos, ordered, pos, true)
+        let instance = self.make_instance(name, params, return_type, body, decl_pos, ordered, pos, true)?;
+        // a nested instance reads the block's locals: the caller holds those captures too
+        if let Some(caps) = self.nested_captures.get(&instance).cloned() {
+            for c in caps {
+                self.register_capture(&c);
+            }
+        }
+        Some(instance)
     }
 
     /// the instance `name<T1,...>` of a generic function for these types. `emit` puts it in the
@@ -6905,11 +6956,22 @@ impl Checker {
         }
         self.instantiating.push(instance.clone());
         let saved_bindings = TYPE_BINDINGS.with(|b| std::mem::replace(&mut *b.borrow_mut(), ordered));
-        let saved_scopes = self.scopes.split_off(1);
-        let saved_lambdas = std::mem::take(&mut self.lambdas);
+        let nested = self.nested_generics.contains(name);
+        let (saved_scopes, saved_lambdas) = if nested {
+            // a generic declared in a block: its body sees the block's locals, like a nested function
+            self.lambdas.push(LambdaFrame { base: self.scopes.len(), captures: Vec::new() });
+            (Vec::new(), Vec::new())
+        } else {
+            (self.scopes.split_off(1), std::mem::take(&mut self.lambdas))
+        };
         let typed = self.check_stmt(&decl);
-        self.lambdas = saved_lambdas;
-        self.scopes.extend(saved_scopes);
+        if nested {
+            let frame = self.lambdas.pop().expect("the frame pushed above");
+            self.nested_captures.insert(instance.clone(), frame.captures.into_iter().map(|(n, _)| n).collect());
+        } else {
+            self.lambdas = saved_lambdas;
+            self.scopes.extend(saved_scopes);
+        }
         TYPE_BINDINGS.with(|b| *b.borrow_mut() = saved_bindings);
         self.instantiating.pop();
 
@@ -6923,36 +6985,44 @@ impl Checker {
 
 /// records what `found` says about the type parameters inside a declared type:
 /// `T` takes the whole type, `T[]` the element type, `map<K, V>` both sides
-fn infer_type_param(t: &TypeExpr, found: &Ty, names: &[String], out: &mut Vec<(String, Ty)>) {
+fn infer_type_param(t: &TypeExpr, found: &Ty, names: &[String], out: &mut Vec<(String, Ty)>) -> Result<(), (String, Ty, Ty)> {
     match (t, found) {
         (TypeExpr::Named(n), _) if names.contains(n) => {
-            if !out.iter().any(|(k, _)| k == n) {
-                out.push((n.clone(), found.clone()));
+            match out.iter().find(|(k, _)| k == n) {
+                Some((_, prev)) if prev.to_string() != found.to_string() && !matches!(found, Ty::NoneLit | Ty::Any) && !matches!(prev, Ty::NoneLit | Ty::Any) => {
+                    Err((n.clone(), prev.clone(), found.clone()))
+                }
+                Some(_) => Ok(()),
+                None => {
+                    out.push((n.clone(), found.clone()));
+                    Ok(())
+                }
             }
         }
         (TypeExpr::Array(i), Ty::Array(a))
         | (TypeExpr::Optional(i), Ty::Optional(a))
         | (TypeExpr::Task(i), Ty::Task(a)) => infer_type_param(i, a, names, out),
         (TypeExpr::Map(k, v), Ty::Map(ak, av)) => {
-            infer_type_param(k, ak, names, out);
-            infer_type_param(v, av, names, out);
+            infer_type_param(k, ak, names, out)?;
+            infer_type_param(v, av, names, out)
         }
         // `Box<T>` against the instance `Box<int>`: the instance's own arguments are what it was made with
         (TypeExpr::Generic(base, targs), Ty::Named(instance)) => {
             let made = INSTANCE_ARGS.with(|m| m.borrow().get(instance).cloned());
             if let Some((_, made_args)) = made.filter(|(b, _)| b == base) {
                 for (t, a) in targs.iter().zip(made_args.iter()) {
-                    infer_type_param(t, a, names, out);
+                    infer_type_param(t, a, names, out)?;
                 }
             }
+            Ok(())
         }
-        (TypeExpr::Function { params: tp, ret: tr }, Ty::Function { params: ap, ret: ar }) => {
+        (TypeExpr::Function { params: tp, ret: tr, .. }, Ty::Function { params: ap, ret: ar, .. }) => {
             for (t, a) in tp.iter().zip(ap.iter()) {
-                infer_type_param(t, a, names, out);
+                infer_type_param(t, a, names, out)?;
             }
-            infer_type_param(tr, ar, names, out);
+            infer_type_param(tr, ar, names, out)
         }
-        _ => {}
+        _ => Ok(()),
     }
 }
 
@@ -6979,9 +7049,12 @@ fn ty_to_type_expr(t: &Ty) -> Option<TypeExpr> {
         Ty::Optional(i) => TypeExpr::Optional(Box::new(ty_to_type_expr(i)?)),
         Ty::Task(i) => TypeExpr::Task(Box::new(ty_to_type_expr(i)?)),
         Ty::Union(ms) => TypeExpr::Union(ms.iter().map(ty_to_type_expr).collect::<Option<Vec<_>>>()?),
-        Ty::Function { params, ret } => TypeExpr::Function {
+        Ty::Function { params, ret, sig } => TypeExpr::Function {
             params: params.iter().map(ty_to_type_expr).collect::<Option<Vec<_>>>()?,
             ret: Box::new(ty_to_type_expr(ret)?),
+            sig: sig.as_ref().map(|ps| {
+                ps.iter().map(|p| spg_parser::ast::FnTypeParam { name: p.name.clone(), default: p.default.clone() }).collect()
+            }),
         },
         _ => return None,
     })
@@ -7002,9 +7075,10 @@ fn subst_type_expr(t: &TypeExpr, subst: &[(String, TypeExpr)]) -> TypeExpr {
         TypeExpr::Optional(i) => TypeExpr::Optional(Box::new(go(i))),
         TypeExpr::Task(i) => TypeExpr::Task(Box::new(go(i))),
         TypeExpr::Union(ms) => TypeExpr::Union(ms.iter().map(go).collect()),
-        TypeExpr::Function { params, ret } => TypeExpr::Function {
+        TypeExpr::Function { params, ret, sig } => TypeExpr::Function {
             params: params.iter().map(go).collect(),
             ret: Box::new(go(ret)),
+            sig: sig.clone(),
         },
         _ => t.clone(),
     }
@@ -7024,7 +7098,7 @@ fn type_nesting(t: &Ty) -> usize {
     match t {
         Ty::Array(i) | Ty::Optional(i) | Ty::Task(i) => 1 + type_nesting(i),
         Ty::Map(k, v) => 1 + type_nesting(k).max(type_nesting(v)),
-        Ty::Function { params, ret } => 1 + params.iter().map(type_nesting).max().unwrap_or(0).max(type_nesting(ret)),
+        Ty::Function { params, ret, .. } => 1 + params.iter().map(type_nesting).max().unwrap_or(0).max(type_nesting(ret)),
         Ty::Union(ms) => ms.iter().map(type_nesting).max().unwrap_or(0),
         // a struct instance's name carries its arguments: `Box<Box<int>>`
         Ty::Named(n) => {
@@ -7470,7 +7544,7 @@ fn builtin_arg_hint(name: &str, index: usize, earlier: &[TypedExpr]) -> Option<T
         },
         ("@array.map" | "@array.filter", 1) => match earlier.first()?.ty() {
             // the result type of map is not known yet: `Any` lets the lambda's body decide it
-            Ty::Array(elem) => Some(Ty::Function { params: vec![(**elem).clone()], ret: Box::new(Ty::Any) }),
+            Ty::Array(elem) => Some(Ty::Function { params: vec![(**elem).clone()], ret: Box::new(Ty::Any), sig: None }),
             _ => None,
         },
         ("@array.reduce", 2) => match earlier.get(1)?.ty() {
@@ -7536,7 +7610,7 @@ fn generic_lambda_hint(te: &TypeExpr, names: &[String], bindings: &[(String, Ty)
     for param in params {
         out.push(bound_type(param, names, bindings)?);
     }
-    Some(Ty::Function { params: out, ret: Box::new(Ty::Any) })
+    Some(Ty::Function { params: out, ret: Box::new(Ty::Any), sig: None })
 }
 
 /// the result of an expression checked ahead of its place, if there is one. it is used up by that check

@@ -50,7 +50,10 @@ pub enum Ty {
     AnyMap,
     /// `function(P1, P2) -> R`: the type of a function value (a named function,
     /// a lambda, or a variable holding one of those)
-    Function { params: Vec<Ty>, ret: Box<Ty> },
+    /// `sig`: the parameter names and defaults, when the function has them (a named function, a lambda,
+    /// or a function type that writes them). it is not part of the type: two functions with the same
+    /// parameter and return types are the same type, whatever their names and defaults
+    Function { params: Vec<Ty>, ret: Box<Ty>, sig: Option<Vec<Param>> },
     /// `T?`: a value of type T, or `none`. the question mark is doing a lot of work.
     Optional(Box<Ty>),
     /// the type of the literal `none` on its own. fits every optional type. easygoing.
@@ -153,7 +156,7 @@ impl PartialEq for Ty {
             | (Ty::AnyMap, Ty::AnyMap) => true,
             (Ty::Array(a), Ty::Array(b)) => self.is_empty_array() || other.is_empty_array() || a == b,
             (Ty::Named(a), Ty::Named(b)) => a == b,
-            (Ty::Function { params: p1, ret: r1 }, Ty::Function { params: p2, ret: r2 }) => p1 == p2 && r1 == r2,
+            (Ty::Function { params: p1, ret: r1, .. }, Ty::Function { params: p2, ret: r2, .. }) => p1 == p2 && r1 == r2,
             (Ty::Optional(a), Ty::Optional(b)) => a == b,
             (Ty::Union(a), Ty::Union(b)) => a.len() == b.len() && a.iter().all(|x| b.contains(x)),
             (Ty::Task(a), Ty::Task(b)) => a == b,
@@ -228,7 +231,7 @@ impl std::fmt::Display for Ty {
                     .collect();
                 write!(f, "tuple<{}>", parts.join(", "))
             }
-            Ty::Function { params, ret } => {
+            Ty::Function { params, ret, .. } => {
                 let list: Vec<String> = params.iter().map(|p| p.to_string()).collect();
                 write!(f, "fn({}) -> {}", list.join(", "), ret)
             }

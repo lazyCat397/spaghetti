@@ -1,0 +1,2 @@
+let f: fn(name: string, greeting: string = "Hello") -> string = fn(name: string, greeting: string = "Hello") -> string { return name }
+println(f())
