@@ -6,7 +6,8 @@
 attach #gl
 ```
 
-![A 512 texture, drawn at the window's own resolution, with no look](images/gl-hero.png)
+<p align="center">
+  <img src="images/gl-hero.png" alt="A 512 texture, drawn at the window's own resolution, with no look" width="600" /></p>
 
 ## Opening a window
 
@@ -47,9 +48,11 @@ w.scaling(mode: "fit")
 
 `w.resolution(width: 0, height: 0)` goes back to drawing at the size of the window.
 
-![The same sphere at 320x240, 160x120 and 80x60: the smaller the scene, the bigger the pixels](images/gl-resolution.png)
+<p align="center">
+  <img src="images/gl-resolution.png" alt="The same sphere at 320x240, 160x120 and 80x60: the smaller the scene, the bigger the pixels" width="800" /></p>
 
-![The same 160x120 scene scaled with fit, nearest and linear](images/gl-scaling-modes.png)
+<p align="center">
+  <img src="images/gl-scaling-modes.png" alt="The same 160x120 scene scaled with fit, nearest and linear" width="800" /></p>
 
 ## Shaders
 
@@ -100,7 +103,8 @@ let plain = w.programLook(vs, fs, gl.lookClean())
 let chunky = w.programLook(vs, fs, Look { grid: 40 })
 ```
 
-![Four looks: clean, the default look, 3 bits per channel, and a snap grid of 24 pixels](images/gl-looks.png)
+<p align="center">
+  <img src="images/gl-looks.png" alt="Four looks: clean, the default look, 3 bits per channel, and a snap grid of 24 pixels" width="800" /></p>
 
 ## Meshes and textures
 
@@ -119,7 +123,8 @@ let tex = w.texture("textures/horror_stone_128.png")
 
 A texture is a value in the uniforms, like any other. In the shader it is a `sampler2D`.
 
-![The same sphere with a 512, a 128 and a 64 texture](images/gl-texture-size.png)
+<p align="center">
+  <img src="images/gl-texture-size.png" alt="The same sphere with a 512, a 128 and a 64 texture" width="800" /></p>
 
 ## Input and time
 

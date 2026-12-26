@@ -1,12 +1,19 @@
-# Spaghetti 🍝
+<div align="center">
+
+<img src="editors/vscode/images/icon.png" alt="Spaghetti icon" width="128" />
+
+# Spaghetti
+
+<img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 | 11" />
+<img src="https://img.shields.io/badge/Linux-supported-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux" />
+
+</div>
 
 **A small, statically typed programming language with a little bit of everything.**
 
 Spaghetti is designed to be expressive and approachable. It comes with its own bytecode VM, a JIT compiler, a standard library, a formatter, a language server, and a VS Code extension.
 
 Spaghetti source files use the `.spg` extension.
-
-> **Development status:** Spaghetti is usable, but still under active development. The language changes often, so expect things to evolve.
 
 ## A taste of Spaghetti
 
@@ -56,6 +63,8 @@ Your first program can be as simple as:
 println("Hello, Spaghetti!")
 ```
 
+
+
 ## Examples
 
 The [`examples/`](examples/) directory contains small programs, numbered so you can explore them in order. Some good starting points:
@@ -70,6 +79,9 @@ The [`examples/`](examples/) directory contains small programs, numbered so you 
 ## Editor support
 
 Spaghetti includes a formatter, a language server, and a VS Code extension. The extension's source is in [`editors/vscode/`](editors/vscode/), and it is also included in the installer. See the releases page for downloads.
+
+<p align="center">
+  <img src="editors/vscode/images/screenshot-editor.png" alt="Spaghetti in VS Code with completion and hover types" width="800" /></p>
 
 ## Contributing
 

@@ -16,7 +16,8 @@ while (true) {
 }
 ```
 
-<!-- screenshot: the hello window -->
+<p align="center">
+  <img src="images/hello-ui.png" alt="The #ui example above" width="600" /></p>
 
 `win.nextFrame()` draws the frame and returns the time since the last frame, in seconds. It returns a negative number when the window closes, so the loop checks for that and stops.
 
