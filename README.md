@@ -8,12 +8,11 @@
 <img src="https://img.shields.io/badge/Linux-supported-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux" />
 
 **A small, statically typed programming language designed to be expressive and approachable.**
+Spaghetti comes with its own bytecode VM, a JIT compiler, a standard library, a formatter, and a VS Code extension.
 
 </div>
 
-Spaghetti comes with its own bytecode VM, a JIT compiler, a standard library, a formatter, and a VS Code extension.
-
-> Spaghetti source files use the `.spg` extension.
+> Source files use the extension: `.spg`
 
 ## A taste of Spaghetti
 
