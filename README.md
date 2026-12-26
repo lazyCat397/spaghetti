@@ -7,11 +7,13 @@
 <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 | 11" />
 <img src="https://img.shields.io/badge/Linux-supported-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux" />
 
-**A small, statically typed programming language with a little bit of everything.**
-</div>
-Spaghetti is designed to be expressive and approachable. It comes with its own bytecode VM, a JIT compiler, a standard library, a formatter, a language server, and a VS Code extension.
+**A small, statically typed programming language designed to be expressive and approachable.**
 
-Spaghetti source files use the `.spg` extension.
+</div>
+
+Spaghetti comes with its own bytecode VM, a JIT compiler, a standard library, a formatter, and a VS Code extension.
+
+> Spaghetti source files use the `.spg` extension.
 
 ## A taste of Spaghetti
 
@@ -60,8 +62,6 @@ Your first program can be as simple as:
 ```typescript
 println("Hello, Spaghetti!")
 ```
-
-
 
 ## Examples
 
