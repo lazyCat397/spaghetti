@@ -81,6 +81,7 @@ ok basic.spg            '42\n6.28\n0\n7\n42'
 ok type_test_names.spg     'enum ok\nint ok\nnone ok'
 ok named_args.spg             '1,2 branco\n1,2 azul\n3,5 branco\n7,8 verde'
 ok named_args_methods.spg     '24\n6\n54\nababab\nabab\nabab'
+ok generic_vs_comparison.spg   'true\nfalse\n7'
 ok cmp_lib.spg 'true\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse'
 ok union_conversion.spg       '2\n5\n3.0\n1.5\n4\n2.5\ns\n7\n9\n2.0'
 ok jit_rollback_array.spg  'caught\n2000\n2000'
@@ -366,6 +367,11 @@ err fn_value_unknown_name.spg "has no parameter named 'nome'"
 err fn_value_missing_arg.spg "needs argument 'name'"
 err fn_value_dup_name.spg "more than once in this call"
 err fn_value_mixed_names.spg "a name on every parameter"
+err c_type_test_when_unknown.spg "unknown type name 'strnig' in a type() test"
+err c_param_unknown_once.spg "unknown type 'strng'"
+err c_module_unknown_return.spg "unknown type 'Button'"
+err c_when_bad_case_no_cascade.spg "this case is int, but the matched value is Cor"
+err c_operator_convert_hint.spg "@into.string(left) or @into.int(right)"
 err generic_enum_bare.spg "needs its type arguments"
 err generic_enum_infer.spg "cannot infer type parameter T of 'Opt'"
 err explicit_type_args_conflict.spg "'add' argument #1 expects int, got string"
@@ -376,6 +382,9 @@ err namespace_write_compound.spg "'base.version' cannot be assigned"
 err namespace_value_private.spg "'base.inner' is private to its file"
 ok namespace_func_value.spg '103\n8\n1001'
 err value_method_clash.spg 'clashes with the built-in method'
+err value_method_namespace_clash.spg 'clashes with the built-in method'
+err value_method_namespace_private.spg 'declared in another file, and it is not exported'
+err value_method_namespace_bad_name.spg 'has no member'
 err value_method_nested.spg 'only at the top level'
 err nested_fn_later_local.spg "undefined variable 'later'"
 err nested_fn_forward_call.spg "called before it is declared"
@@ -623,7 +632,7 @@ err ns_membro_inexistente.spg "namespace '@math' has no member 'foo'"
 err ns_desconhecido.spg     "unknown namespace '@mth'" 'available: @string, @array, @map, @into, @math, @sys, @task, @script, @file, @json, @time, @char' ':1:9'
 err ns_arroba_solto.spg     "'@' must be followed by a namespace name" ':1:14'
 err ns_sintaxe_antiga.spg   "undefined variable 'math'"
-err ns_string_antigo.spg    "expected an expression"
+err ns_string_antigo.spg "written with '@'"
 err ns_transform_antigo.spg "undefined variable 'transform'"
 err ns_time_run_antigo.spg  "undefined variable 'time'"
 err ns_time_run_removido.spg "namespace '@time' has no member 'run'"
@@ -758,6 +767,7 @@ ok generic_f32.spg                '0.55'
 ok generic_scope.spg              '6 3'
 ok generic_nested_capture.spg       '10 10\n10\n16\n15'
 ok fn_value_defaults.spg              'Hi, Ana!\nHello, Ana!\nHello, Bruno!\nOi, Caio!\nHello, Bia!\nHello Bia\n11 3 15 3'
+ok type_test_sized.spg                 'true\ntrue\nfalse'
 ok generic_union.spg              '2 3.0 ok'
 err generic_too_deep.spg          "nest too deep"
 err generic_as_value.spg          "is generic: call it with arguments"
@@ -1135,6 +1145,8 @@ err i32_strict_add.spg 'addition overflow in i32'
 ok sized_u16_u32.spg           '4464\n4294967295\n205032704\ntrue\ntrue'
 ok sized_u16_loop.spg          '34464'
 ok sized_value_methods.spg     '5\n200\n15\n1.5\n-7\n5\ni8'
+ok namespace_methods.spg  'Hello, George!\nHello, George!\nHey George, come here!\nHey George, come here!\n8\n3.0\n6\nfalse'
+ok namespace_methods_attach.spg  'hi!'
 ok into_f32_f64.spg              '5.0\n5.0\n5.0\n5\n-3.0\n200.0 200.0\n2.5 2.5\n7.0'
 err u16_overflow.spg 'the value 65536 does not fit u16'
 err u32_overflow.spg 'the value 4294967296 does not fit u32'
@@ -1223,7 +1235,7 @@ ok bitwise_literals.spg '250\n48\n5\n9223372036854775808\n8\n127'
 ok bitwise_native.spg '134358219\n144\n-128\n1\n65535\n-6\n-125\n1'
 ok sized_literals.spg '7\n8\ntrue\n6\n5\n8\n1\n8\nfalse\na\neight\n0\n1\n2\nu16\n3.0\n12\n42\n'
 ok script_info.spg 'script_info.spg\n3\n9\ntrue\nwhere\nnone\n'
-ok sys_time_info.spg 'true\ntrue\n1.1.0\ntrue\ntrue\n'
+ok sys_time_info.spg 'true\ntrue\n1.2.0\ntrue\ntrue\n'
 err friendly_parse_token.spg 'found '"'"'='"'"''
 err bit_mixed_types.spg "operator '&' not supported for u8 and i8"
 err bit_shift_float.spg "operator '<<' not supported for int and float"

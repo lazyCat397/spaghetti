@@ -124,3 +124,14 @@ The messages are these:
 | an array read as an integer | `json5.getInt: the value at 'servers' is an array, not an integer` |
 | an object read as text | `json5.getString: the value at 'servers.0' is an object, not a string` |
 | `null` read as text | `json5.getString: the value at 'nothing' is null, not a string` |
+
+## Named arguments
+
+Every function takes its arguments by name, in any order. The JSON5 text is `text`, the location of the value is `path`, and the value to use when the path is missing is `fallback`:
+
+```typescript
+attach #json5
+
+let config = "{ user: { name: \"Ana\" } }"
+let name = json5.getString(fallback: "anon", path: "user.name", text: config)
+```

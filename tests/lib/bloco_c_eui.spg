@@ -1,0 +1,3 @@
+public fn makeButton(label: string) -> Button {
+    return 1
+}

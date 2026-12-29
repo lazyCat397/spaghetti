@@ -370,6 +370,7 @@ fn mapped_shape(shape: &str, map: &BTreeMap<String, String>) -> String {
 /// text and the notes (public names that keep their spelling). checked: same program, new names
 pub fn rename_case(src: &str) -> Result<(String, Vec<String>), FmtError> {
     remember_generic_structs(src);
+    let src = &crate::spelled_as_symbols(src);
     let before = program_shape(src).ok_or(FmtError::NotParsed)?;
     let mut pieces = scan(src);
     let (map, notes) = {

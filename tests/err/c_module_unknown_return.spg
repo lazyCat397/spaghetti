@@ -1,0 +1,2 @@
+attach "../lib/bloco_c_eui.spg" as eui
+println("ok")

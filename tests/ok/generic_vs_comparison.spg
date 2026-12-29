@@ -1,0 +1,19 @@
+// `a < b or g > (h)` is two comparisons joined by a logical `or`, not a call with type arguments
+// (`b or g` is a union of plain names, so it is not read as a type list). `id<int>(7)` is a generic call.
+fn id<T: int or float>(n: T) -> T {
+    return n
+}
+
+let a = 1
+let b = 2
+let g = 5
+let h = 3
+println(a < b or g > (h))
+
+let c = 3
+let d = 2
+let e = 1
+let f = 3
+println(c < d or e > (f))
+
+println(id<int>(7))

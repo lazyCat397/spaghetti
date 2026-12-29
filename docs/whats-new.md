@@ -3,6 +3,74 @@
 The latest changes to the language, newest first. Each section has a short
 example. For a full walkthrough of every feature, see `examples/`.
 
+## Generic functions declared inside a function see its locals
+
+A generic function written inside another function can read the outer function's variables, as a plain nested function already could. Before, it stopped with `undefined variable`.
+
+```typescript
+fn outer() -> int {
+    let base = 10
+    fn add<T>(n: int) -> int {
+        return n + base
+    }
+    return add<int>(5)
+}
+println(outer())   // 15
+```
+
+## A type parameter that two arguments disagree on
+
+When two arguments give one type parameter two different types, the error now says so, and names the parameter:
+
+```typescript
+struct Box<T> {
+    v: T,
+}
+fn both<T>(b: Box<T>, x: T) -> T {
+    return x
+}
+println(both(Box { v: 1 }, "s"))
+// error: type parameter T is int in one value and string in another
+```
+
+A type argument you write yourself, as in `both<int>(...)`, still gives the argument error, because the clash is with what you wrote.
+
+## Function types can name their parameters and defaults
+
+A function type can write the names and the defaults of its parameters, the same way a named function does. A call through the value takes names and leaves out the defaulted arguments:
+
+```typescript
+fn greet(name: string, greeting: string = "Hello") -> string {
+    return "${greeting}, ${name}!"
+}
+let f: fn(name: string, greeting: string = "Hello") -> string = greet
+
+println(f(name: "Ana"))     // Hello, Ana!
+println(f("Bia", "Oi"))     // Oi, Bia!
+```
+
+A lambda written with `fn` can have defaults too. A type that names one parameter must name them all. See [Named parameters and defaults in function types](about/functions-and-lambdas.md#named-parameters-and-defaults-in-function-types).
+
+## Clearer errors
+
+- A type name nothing declares is reported once, where it is written. The uses of that type in the same function do not add more errors.
+- `when (type(x))` checks its arms: a name that is not a type is an error, as it already was for `type(x) == "name"`.
+- `type()` gives the sized numbers' names too, so `type(x) == "u8"` is a real test.
+- `string.len(s)` says that the string functions are written with `@`, as in `@string.len(s)`.
+- An operator error between two convertible types names the conversion to use, for example `@into.string(left) or @into.int(right)`.
+
+```typescript
+let s = "abc"
+println(string.len(s))
+// error: expected a value; the string functions are written with '@', as in @string.len(s)
+```
+
+## Editor: library members and declared types
+
+The completion after a library name, such as `gl.`, lists the library's functions and no longer lists the methods of its objects. `gl.` offers `window`, `cubeData`, `sphereData`, `lookClean` and `lookPsx`; the window's `clear` and `draw` are written as methods, `w.clear(...)`. The calls still compile wherever they are written.
+
+A mismatched `let` underlines the value that does not fit, not the `let`.
+
 ## An empty array takes its type from its first value
 
 **Breaking: an empty array that is never filled is now an error.** Before, `let x = []` with nothing pushed into it compiled. Now it does not: write its type, `let x: array<int> = []`.
@@ -101,7 +169,7 @@ fn unwrap(b: g.Box<int>) -> int {
 
 ## `or` is `||` in expressions
 
-`spg fmt` writes the logical `or` as `||`, the same way it writes `and` as `&&`. A union in a type keeps its `or`.
+`spg fmt` writes the logical `or` as `||`, the same way it writes `and` as `&&`. A union in a type is written with `|`: `string or int` becomes `string | int`, the symbol the language prefers.
 
 ```typescript
 // before
@@ -509,6 +577,10 @@ shows `1.7976931348623157e308` instead of 309 digits, and `println(1e20)` shows
 string keeps the old form, also inside an array or a map: `"${x}"`,
 `@into.string(x)` and `@into.string([x])` all give `100000000000000000000.0`.
 Completion after `int::` and `float::` lists the properties, with their values.
+
+## Value methods are also in their namespace
+
+A method declared with `string::methods.add` is also called as `@string.name(target, ...)`, and numeric methods are in `@math`. The target is the first argument. The editor offers these methods after `@string.` and `@math.`, shows the signature with the target as `me`, and goes to the declaration from a namespace call.
 
 ## Methods on value types
 

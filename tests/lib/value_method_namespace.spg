@@ -1,0 +1,7 @@
+// a public method of this module is reachable through @string in the file that attaches it
+public string::methods.add(fn shout() -> string {
+    return "${me}!"
+})
+string::methods.add(fn whisper() -> string {
+    return "${me}..."
+})

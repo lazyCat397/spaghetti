@@ -1,0 +1,9 @@
+let x = 5
+when (type(x)) {
+    "int" {
+        println("i")
+    }
+    "strnig" {
+        println("s")
+    }
+}

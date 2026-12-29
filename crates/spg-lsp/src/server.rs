@@ -875,7 +875,7 @@ impl<W: Write> Server<W> {
     fn std_namespace_members(&self, uri: &str, ns: &str) -> Vec<Json> {
         let mut items = Vec::new();
         for n in self.std_namespaces(uri).into_iter().filter(|n| n.name == ns) {
-            for (d, doc) in n.functions {
+            for (d, doc, generic) in n.functions {
                 let mut it = Json::obj(vec![
                     ("label", Json::Str(d.name.clone())),
                     ("kind", Json::int(3)),
@@ -884,7 +884,7 @@ impl<W: Write> Server<W> {
                 if let Some(md) = doc {
                     it = with_markdown_doc(it, md);
                 }
-                items.push(with_sort(it, SORT_OWN));
+                items.push(with_sort(with_call_snippet(it, &d.name, generic), SORT_OWN));
             }
         }
         items
@@ -903,7 +903,7 @@ impl<W: Write> Server<W> {
             }
             // `let t: g.`: the types the aliased file makes public, nothing else
             return Some(
-                self.alias_members(uri, &ns)
+                self.alias_members(uri, &ns, true)
                     .into_iter()
                     .filter(|m| matches!(m.get("kind").and_then(Json::as_f64), Some(k) if k == 7.0 || k == 13.0))
                     .collect(),
@@ -916,8 +916,23 @@ impl<W: Write> Server<W> {
             .iter()
             .map(|t| with_sort(Json::obj(vec![("label", Json::str(t)), ("kind", Json::int(25))]), SORT_TYPE))
             .collect();
-        if let Some((tokens, _)) = self.lex_doc(uri) {
-            items.extend(declared_type_items(&tokens).into_iter().map(|j| with_sort(j, SORT_OWN)));
+        if let Some((tokens, text)) = self.lex_doc(uri) {
+            items.extend(declared_type_items(&tokens, &text).into_iter().map(|j| with_sort(j, SORT_OWN)));
+            // the types of the files this document imports, the same way the names are offered
+            let dir = self.docs.get(uri).and_then(|d| d.path.as_ref()).and_then(|p| p.parent()).map(|p| p.to_path_buf());
+            let mut seen: std::collections::HashSet<String> = items.iter().filter_map(|i| i.get("label").and_then(Json::as_str).map(String::from)).collect();
+            for path in import_paths(dir, &tokens) {
+                for (n, kind, generic) in self.exports_of(&path) {
+                    if !matches!(kind, 13 | 22 | 25) || !seen.insert(n.clone()) {
+                        continue;
+                    }
+                    let it = Json::obj(vec![("label", Json::Str(n.clone())), ("kind", Json::int(kind)), ("detail", Json::Str(format!("from {}", path.file_name().and_then(|f| f.to_str()).unwrap_or("")))),
+                    ]);
+                    // the file does not say which parameters a generic type has here: one placeholder
+                    let it = if generic { with_type_snippet(it, &n, "T") } else { it };
+                    items.push(with_sort(it, SORT_IMPORTED));
+                }
+            }
         }
         Some(items)
     }
@@ -944,7 +959,7 @@ impl<W: Write> Server<W> {
 
     /// `g.`: the public names of the file `g` is an alias of (only the listed ones, for
     /// `use (a, b) from "x" as g`), each with its `///` doc
-    fn alias_members(&self, uri: &str, alias: &str) -> Vec<Json> {
+    fn alias_members(&self, uri: &str, alias: &str, for_type: bool) -> Vec<Json> {
         use crate::navigate::{declarations, describe, Kind};
         use spg_lexer::TokenKind as T;
         let Some(clause) = self.alias_clause(uri, alias) else {
@@ -990,7 +1005,12 @@ impl<W: Write> Server<W> {
             if let Some(md) = crate::docs::item_doc(&text, d.line) {
                 it = with_markdown_doc(it, md);
             }
-            items.push(with_sort(it, SORT_OWN));
+            // in a type position a generic struct or enum takes its `<>`
+            if for_type && matches!(d.kind, Kind::Struct | Kind::Enum) {
+                it = with_type_snippet(it, &d.name, &d.ty);
+            }
+            let generic = d.kind == Kind::Function && tokens.get(d.index + 1).map(|t| &t.kind) == Some(&T::Lt);
+            items.push(with_sort(export_insert(it, &d.name, kind, generic), SORT_OWN));
         }
         items
     }
@@ -1179,12 +1199,17 @@ impl<W: Write> Server<W> {
             if let Some(d) = m.doc {
                 f.push(("documentation", Json::str(d)));
             }
-            Json::obj(f)
+            let it = Json::obj(f);
+            if m.kind == crate::members::KIND_METHOD {
+                with_call_snippet(it, &m.name, false)
+            } else {
+                it
+            }
         };
 
         let mut items: Vec<Json> = Vec::new();
         for k in KEYWORDS {
-            items.push(with_sort(item(k, 14, None, None), SORT_KEYWORD));
+            items.push(with_sort(item(k, 14, Some("keyword".to_string()), keyword_doc(k)), SORT_KEYWORD));
         }
         for t in TYPES {
             items.push(with_sort(item(t, 25, None, None), SORT_TYPE));
@@ -1249,29 +1274,43 @@ impl<W: Write> Server<W> {
             }
             DotContext::Namespace(ns) => {
                 let prefix = format!("@{}.", ns);
-                return builtins
+                let mut items: Vec<Json> = builtins
                     .into_iter()
                     .filter_map(|(name, detail)| {
                         let member = name.strip_prefix(&prefix)?.to_string();
                         let doc = spg_typecheck::docs::builtin_doc(&name);
-                        Some(item(&member, 3, Some(detail), doc))
+                        Some(with_call_snippet(item(&member, 3, Some(detail), doc), &member, false))
                     })
                     .collect();
+                // the user's methods that join this namespace (`@string.greet`), visible in this file
+                if let Some((_, _, decls)) = self.member_context(uri, pos) {
+                    items.extend(
+                        crate::members::namespace_methods(&decls, &ns)
+                            .into_iter()
+                            .map(|(name, sig)| with_call_snippet(item(&name, 3, Some(sig), None), &name, false)),
+                    );
+                }
+                return items;
             }
             DotContext::StdNamespace(ns) => return self.std_namespace_members(uri, &ns),
-            DotContext::Alias(alias) => return self.alias_members(uri, &alias),
+            DotContext::Alias(alias) => return self.alias_members(uri, &alias, false),
             DotContext::Native(ns) => {
                 let prefix = format!("@{}.", ns);
+                // a function that is a method of one of the library's objects (`w.clear(...)`, `mesh.kill()`) is
+                // not offered as `gl.clear`: the docs write those as methods. it still compiles where it is used
+                let method_targets: Vec<&str> = spg_libs::module(&ns)
+                    .map(|m| m.objects.iter().flat_map(|o| o.methods.iter().map(|(_, f)| *f)).collect())
+                    .unwrap_or_default();
                 return builtins
                     .into_iter()
                     .filter_map(|(name, detail)| {
                         let member = name.strip_prefix(&prefix)?.to_string();
                         // `_name` functions are the internals of native objects (`win.width`): not for the program
-                        if member.starts_with('_') {
+                        if member.starts_with('_') || method_targets.contains(&member.as_str()) {
                             return None;
                         }
                         let doc = spg_typecheck::docs::builtin_doc(&name);
-                        Some(item(&member, 3, Some(detail), doc))
+                        Some(with_call_snippet(item(&member, 3, Some(detail), doc), &member, false))
                     })
                     .collect();
             }
@@ -1340,7 +1379,8 @@ impl<W: Write> Server<W> {
             // namespaced members only show up after `ns.`. globally we
             // offer just the un-namespaced builtins (print, len, ...)
             if !name.contains('.') {
-                items.push(with_sort(item(&name, 3, Some(detail), spg_typecheck::docs::builtin_doc(&name)), SORT_BUILTIN));
+                let it = item(&name, 3, Some(detail), spg_typecheck::docs::builtin_doc(&name));
+                items.push(with_sort(with_call_snippet(it, &name, false), SORT_BUILTIN));
             }
         }
         // the namespaces themselves
@@ -1380,6 +1420,32 @@ impl<W: Write> Server<W> {
                 let mut seen = std::collections::HashSet::new();
                 // the signature of each callable, shown as the completion detail
                 let labels: HashMap<String, String> = crate::signature::label_by_name(&tokens).into_iter().collect();
+                // the inferred type of each `let` (the same one the inlay hint shows), for its detail
+                let mut let_types: HashMap<String, String> = crate::navigate::declarations(&tokens)
+                    .into_iter()
+                    .filter(|d| d.kind == crate::navigate::Kind::Let && !d.ty.is_empty())
+                    .map(|d| (d.name, d.ty))
+                    .collect();
+                // `let r = dobro(2)` with `dobro` from an imported file: that file's return type
+                let local_fns: std::collections::HashSet<String> = crate::signature::declared(&tokens).into_iter().map(|s| s.name).collect();
+                let folder = doc.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                let imports = import_paths(folder, &tokens);
+                for w in tokens.windows(5) {
+                    if let [a, b, c, d, e] = w {
+                        if let (T::Let, T::Ident(n), T::Eq, T::Ident(f), T::LParen) = (&a.kind, &b.kind, &c.kind, &d.kind, &e.kind) {
+                            if !let_types.contains_key(n) && !local_fns.contains(f) {
+                                let ret = imports.iter().find_map(|p| {
+                                    let text = self.source_of(p)?;
+                                    let ft = spg_lexer::Lexer::new(&text).tokenize().ok()?;
+                                    Some(crate::navigate::call_return_type(&ft, f)).filter(|r| !r.is_empty())
+                                });
+                                if let Some(ret) = ret {
+                                    let_types.insert(n.clone(), ret);
+                                }
+                            }
+                        }
+                    }
+                }
                 // a `function` inside a `struct { .. }` body is a METHOD. it is
                 // only callable as `value.name()`, so it must not be offered
                 // as a free name. track brace depth to know when we're in one.
@@ -1389,9 +1455,10 @@ impl<W: Write> Server<W> {
                     match w[0].kind {
                         T::LBrace => {
                             depth += 1;
+                            // the body of a struct, or of a `namespace`: its members are not free names
                             let opens_struct = i >= 2
                                 && matches!(tokens[i - 1].kind, T::Ident(_))
-                                && tokens[i - 2].kind == T::Struct;
+                                && (tokens[i - 2].kind == T::Struct || tokens[i - 2].kind == T::NamespaceKw);
                             if opens_struct && struct_body.is_none() {
                                 struct_body = Some(depth);
                             }
@@ -1405,7 +1472,7 @@ impl<W: Write> Server<W> {
                         _ => {}
                     }
                     let kind = match w[0].kind {
-                        T::Function if struct_body == Some(depth) => continue,
+                        _ if struct_body == Some(depth) => continue,
                         T::Function => 3,
                         T::Struct => 22,
                         T::Enum => 13,
@@ -1417,10 +1484,13 @@ impl<W: Write> Server<W> {
                     };
                     if let T::Ident(name) = &w[1].kind {
                         if seen.insert(name.clone()) {
-                            let mut it = item(name, kind, labels.get(name).cloned(), None);
-                            if kind == 9 {
-                                it = with_namespace_insert(it, name);
-                            }
+                            // `fn name<T>`: the cursor goes into the `<>` first
+                            let generic = kind == 3 && tokens.get(i + 2).map(|t| &t.kind) == Some(&T::Lt);
+                            // a let bound to a function (`let f = fn(..)`) is called like one; its detail is the signature
+                            let callable = kind != 3 && kind != 9 && labels.contains_key(name);
+                            let detail = labels.get(name).or_else(|| let_types.get(name)).cloned();
+                            let base = item(name, kind, detail, None);
+                            let mut it = if callable { with_call_snippet(base, name, false) } else { export_insert(base, name, kind, generic) };
                             if let Some(md) = crate::docs::item_doc(&doc.text, w[1].line) {
                                 it = with_markdown_doc(it, md);
                             }
@@ -1443,8 +1513,9 @@ impl<W: Write> Server<W> {
                     };
                     for n in names {
                         if seen.insert(n.clone()) {
-                            let kind = known.iter().find(|(k, _)| *k == n).map(|(_, k)| *k).unwrap_or(3);
-                            items.push(with_sort(item(&n, kind, from.as_ref().map(|f| format!("from {}", f)), None), SORT_IMPORTED));
+                            let (kind, generic) = known.iter().find(|(k, _, _)| *k == n).map(|(_, k, g)| (*k, *g)).unwrap_or((3, false));
+                            let it = item(&n, kind, from.as_ref().map(|f| format!("from {}", f)), None);
+                            items.push(with_sort(export_insert(it, &n, kind, generic), SORT_IMPORTED));
                         }
                     }
                 }
@@ -1457,7 +1528,8 @@ impl<W: Write> Server<W> {
                             if let Some(T::StdLib(lib)) = tokens.get(i + 1).map(|t| &t.kind) {
                                 if spg_lexer::is_install_namespace(lib) {
                                     if seen.insert(lib.clone()) {
-                                        items.push(item(lib, 9, Some("installed library".to_string()), None));
+                                        // `ps.` / `ui.`: the library's namespace, like the others
+                                        items.push(with_namespace_insert(item(lib, 9, Some("installed library".to_string()), None), lib));
                                     }
                                     // its types and enums (`Align`, `Key`, `Window`) are names of the program too
                                     for (n, kind) in native_type_names(lib) {
@@ -1466,17 +1538,19 @@ impl<W: Write> Server<W> {
                                         }
                                     }
                                 } else if let Ok(file) = spg_modules::standard_module(lib) {
-                                    for (n, kind) in self.exports_of(&file) {
+                                    for (n, kind, generic) in self.exports_of(&file) {
                                         if seen.insert(n.clone()) {
-                                            items.push(with_sort(item(&n, kind, Some(format!("installed from {}", lib)), None), SORT_IMPORTED));
+                                            let it = item(&n, kind, Some(format!("installed from {}", lib)), None);
+                                            items.push(with_sort(export_insert(it, &n, kind, generic), SORT_IMPORTED));
                                         }
                                     }
                                 }
                             }
                             if let (Some(d), Some(T::Str(f))) = (&dir, tokens.get(i + 1).map(|t| &t.kind)) {
-                                for (n, kind) in self.exports_of(&d.join(f)) {
+                                for (n, kind, generic) in self.exports_of(&d.join(f)) {
                                     if seen.insert(n.clone()) {
-                                        items.push(with_sort(item(&n, kind, Some(format!("installed from {}", f)), None), SORT_IMPORTED));
+                                        let it = item(&n, kind, Some(format!("installed from {}", f)), None);
+                                        items.push(with_sort(export_insert(it, &n, kind, generic), SORT_IMPORTED));
                                     }
                                 }
                             }
@@ -1504,7 +1578,10 @@ impl<W: Write> Server<W> {
                 // everywhere in the file (like the other names here), typed
                 for (name, ty) in crate::signature::all_params(&tokens) {
                     if seen.insert(name.clone()) {
-                        items.push(item(&name, 6, Some(format!("parameter: {}", ty)), None));
+                        let it = item(&name, 6, Some(format!("parameter: {}", ty)), None);
+                        // a parameter of function type (`g: fn(int) -> int`) is called: `g($1)`
+                        let it = if ty.starts_with("fn(") { with_call_snippet(it, &name, false) } else { it };
+                        items.push(it);
                     }
                 }
             }
@@ -2035,7 +2112,9 @@ impl<W: Write> Server<W> {
     /// every name `path` exports, with its completion kind: `export function/
     /// struct/enum/let/const NAME` and `public (a, b) from ".."` (kind
     /// unknown there, so function). an open buffer wins over the disk.
-    fn exports_of(&self, path: &std::path::Path) -> Vec<(String, i64)> {
+    /// the public names of a file: (name, completion kind, generic). a generic function is
+    /// `public fn name<T>(...)`, and a namespace is kind 9
+    fn exports_of(&self, path: &std::path::Path) -> Vec<(String, i64, bool)> {
         use spg_lexer::TokenKind as T;
         let Some(text) = self.source_of(path) else { return Vec::new() };
         let Ok(tokens) = spg_lexer::Lexer::new(&text).tokenize() else { return Vec::new() };
@@ -2050,11 +2129,14 @@ impl<W: Write> Server<W> {
                 Some(T::Enum) => 13,
                 Some(T::Let) => 6,
                 Some(T::Const) => 21,
+                Some(T::NamespaceKw) => 9,
+                // `public type Name = T`: an alias is a type name (kind 25)
+                Some(T::Ident(k)) if k == "type" => 25,
                 // `public (a, b) from "x"` or `public a, b from "x"`: a re-export list
                 Some(T::LParen) | Some(T::Ident(_)) => {
                     if let Some((names, end)) = crate::navigate::name_list(&tokens, i + 1) {
                         if tokens.get(end).map(|t| &t.kind) == Some(&T::From) {
-                            out.extend(names.into_iter().map(|n| (n, 3)));
+                            out.extend(names.into_iter().map(|n| (n, 3, false)));
                         }
                     }
                     continue;
@@ -2062,7 +2144,9 @@ impl<W: Write> Server<W> {
                 _ => continue,
             };
             if let Some(T::Ident(n)) = tokens.get(i + 2).map(|t| &t.kind) {
-                out.push((n.clone(), kind));
+                // a generic function, struct or enum: its name is followed by `<`
+                let generic = matches!(kind, 3 | 13 | 22) && tokens.get(i + 3).map(|t| &t.kind) == Some(&T::Lt);
+                out.push((n.clone(), kind, generic));
             }
         }
         out
@@ -2202,6 +2286,26 @@ fn with_markdown_doc(item: Json, md: String) -> Json {
     }
 }
 
+/// a generic type in a type position: `Box<${1:T}>`, with the cursor in the `<>` on its first
+/// parameter. `params` is the parameter list as declared (`A,B` for `struct Pair<A, B>`); nothing
+/// is changed for a type without parameters
+fn with_type_snippet(item: Json, name: &str, params: &str) -> Json {
+    let names: Vec<&str> = params.split(',').map(str::trim).filter(|p| !p.is_empty()).collect();
+    if names.is_empty() {
+        return item;
+    }
+    let args: Vec<String> = names.iter().enumerate().map(|(i, p)| format!("${{{}:{}}}", i + 1, p)).collect();
+    match item {
+        Json::Obj(mut pairs) => {
+            pairs.retain(|(k, _)| k != "insertText" && k != "insertTextFormat");
+            pairs.push(("insertText".to_string(), Json::Str(format!("{}<{}>", name, args.join(", ")))));
+            pairs.push(("insertTextFormat".to_string(), Json::int(2)));
+            Json::Obj(pairs)
+        }
+        other => other,
+    }
+}
+
 /// a namespace name in a list: picking it inserts `name.` and reopens the list on its members
 fn with_namespace_insert(item: Json, name: &str) -> Json {
     match item {
@@ -2217,6 +2321,39 @@ fn with_namespace_insert(item: Json, name: &str) -> Json {
             Json::Obj(pairs)
         }
         other => other,
+    }
+}
+
+/// a function is inserted with its call parentheses and the cursor inside them: `print($1)`.
+/// a generic one also gets its `<>`, with the cursor first in it: `add<$1>($2)`. the parameter
+/// hints open right after, so the signature shows as soon as the call is started
+fn with_call_snippet(item: Json, name: &str, generic: bool) -> Json {
+    match item {
+        Json::Obj(mut pairs) => {
+            pairs.retain(|(k, _)| k != "insertText" && k != "insertTextFormat" && k != "command");
+            let snippet = if generic { format!("{}<$1>($2)", name) } else { format!("{}($1)", name) };
+            pairs.push(("insertText".to_string(), Json::Str(snippet)));
+            pairs.push(("insertTextFormat".to_string(), Json::int(2)));
+            pairs.push((
+                "command".to_string(),
+                Json::obj(vec![
+                    ("title", Json::str("Show signature")),
+                    ("command", Json::str("editor.action.triggerParameterHints")),
+                ]),
+            ));
+            Json::Obj(pairs)
+        }
+        other => other,
+    }
+}
+
+/// the insert text of a name that comes from a file or a library: a function gets its call,
+/// a namespace its dot, anything else is inserted as written
+fn export_insert(item: Json, name: &str, kind: i64, generic: bool) -> Json {
+    match kind {
+        3 => with_call_snippet(item, name, generic),
+        9 => with_namespace_insert(item, name),
+        _ => item,
     }
 }
 
@@ -2250,7 +2387,7 @@ fn is_type_slot(before: &str) -> bool {
 }
 
 /// the type names a document declares: its structs, enums and `type Name = ...` aliases
-fn declared_type_items(tokens: &[spg_lexer::Token]) -> Vec<Json> {
+fn declared_type_items(tokens: &[spg_lexer::Token], text: &str) -> Vec<Json> {
     use spg_lexer::TokenKind as T;
     use crate::navigate::{declarations, Kind};
     let mut out = Vec::new();
@@ -2263,14 +2400,45 @@ fn declared_type_items(tokens: &[spg_lexer::Token]) -> Vec<Json> {
             Kind::Enum => 13,
             _ => continue,
         };
-        out.push(Json::obj(vec![("label", Json::Str(d.name.clone())), ("kind", Json::int(kind)), ("detail", Json::Str(format!("type {}", d.name)))]));
+        let mut it = Json::obj(vec![("label", Json::Str(d.name.clone())), ("kind", Json::int(kind)), ("detail", Json::Str(format!("type {}", d.name)))]);
+        if let Some(md) = crate::docs::item_doc(text, d.line) {
+            it = with_markdown_doc(it, md);
+        }
+        // a generic struct or enum: `Box<T>`, the cursor in its `<>`
+        out.push(with_type_snippet(it, &d.name, &d.ty));
     }
-    for w in tokens.windows(3) {
+    for (i, w) in tokens.windows(3).enumerate() {
         if let [a, b, c] = w {
             if let (T::Ident(kw), T::Ident(name), T::Eq) = (&a.kind, &b.kind, &c.kind) {
                 if kw == "type" {
-                    out.push(Json::obj(vec![("label", Json::Str(name.clone())), ("kind", Json::int(25)), ("detail", Json::Str(format!("type {} = ...", name)))]));
+                    // the alias shows what it stands for: `type Id = int`
+                    let target = crate::signature::read_type(tokens, i + 3).0;
+                    let mut it = Json::obj(vec![
+                        ("label", Json::Str(name.clone())),
+                        ("kind", Json::int(25)),
+                        ("detail", Json::Str(format!("type {} = {}", name, target))),
+                    ]);
+                    if let Some(md) = crate::docs::item_doc(text, b.line) {
+                        it = with_markdown_doc(it, md);
+                    }
+                    out.push(it);
                 }
+            }
+        }
+    }
+    out
+}
+
+/// the files a document imports from: `use (...) from "x"` and `attach "x"` (a native library has no
+/// source here, so it reads as nothing), resolved from the document's folder
+fn import_paths(dir: Option<PathBuf>, tokens: &[spg_lexer::Token]) -> Vec<PathBuf> {
+    use spg_lexer::TokenKind as T;
+    let Some(dir) = dir else { return Vec::new() };
+    let mut out: Vec<PathBuf> = crate::navigate::use_clauses(tokens).into_iter().map(|(_, path)| dir.join(path)).collect();
+    for w in tokens.windows(2) {
+        if let [a, b] = w {
+            if let (T::Attach, T::Str(f)) = (&a.kind, &b.kind) {
+                out.push(dir.join(f));
             }
         }
     }
@@ -2873,6 +3041,227 @@ mod tests {
         assert!(!labels.contains(&"matchFrom".to_string()), "a private function is not: {:?}", labels);
     }
 
+    /// the completion items at a position of a document with this text, sent over the wire
+    #[test]
+    fn keywords_carry_their_one_line_doc() {
+        let items = completion_of("snip-kw", "let a = 1\n\n", 1, 0);
+        let w = item_labeled(&items, "while").expect("while is offered");
+        assert_eq!(w.get("detail").and_then(Json::as_str), Some("keyword"));
+        assert!(w.get("documentation").and_then(Json::as_str).unwrap_or("").contains("repeats"));
+    }
+
+    #[test]
+    fn a_let_shows_its_inferred_type_as_detail() {
+        let items = completion_of("snip-let-ty", "fn add(a: int, b: int) -> int { return a + b }\nlet n = 5\nlet r = add(1, 2)\nlet s = \"a\"\n\n", 4, 0);
+        assert_eq!(item_labeled(&items, "n").and_then(|i| i.get("detail")).and_then(Json::as_str), Some("int"));
+        assert_eq!(item_labeled(&items, "r").and_then(|i| i.get("detail")).and_then(Json::as_str), Some("int"));
+        assert_eq!(item_labeled(&items, "s").and_then(|i| i.get("detail")).and_then(Json::as_str), Some("string"));
+        let n = item_labeled(&items, "n").unwrap();
+        assert!(insert_of(n).is_none(), "a plain variable is inserted as its name");
+    }
+
+    #[test]
+    fn a_let_bound_to_a_lambda_is_called_with_its_signature_as_detail() {
+        let items = completion_of("snip-let-fn", "let f = fn(x: int) -> int { return x }\n\n", 1, 0);
+        let f = item_labeled(&items, "f").expect("f is offered");
+        assert_eq!(insert_of(f).as_deref(), Some("f($1)"));
+        assert_eq!(f.get("detail").and_then(Json::as_str), Some("f(x: int) -> int"));
+    }
+
+    #[test]
+    fn a_parameter_of_function_type_is_called_and_a_plain_one_is_not() {
+        let items = completion_of("snip-param-fn", "fn apply(g: fn(int) -> int, n: int) -> int { return n }\n\n", 1, 0);
+        let g = item_labeled(&items, "g").expect("g is offered");
+        assert_eq!(insert_of(g).as_deref(), Some("g($1)"));
+        let n = item_labeled(&items, "n").expect("n is offered");
+        assert!(insert_of(n).is_none());
+    }
+
+    /// the completion items of a document that imports `lib.spg` (written next to it)
+    fn completion_with_lib(name: &str, main: &str, lib: &str, line: i64, character: i64) -> Vec<Json> {
+        let (f, uri) = tmp_file(name, main);
+        std::fs::write(f.parent().unwrap().join("lib.spg"), lib).unwrap();
+        let at = Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+            ("position", Json::obj(vec![("line", Json::int(line)), ("character", Json::int(character))])),
+        ]);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(main)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/completion", at),
+            note("exit", Json::Null),
+        ]);
+        out.iter()
+            .find(|m| m.get("id").and_then(Json::as_f64) == Some(2.0))
+            .unwrap()
+            .get("result")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn a_generic_struct_or_enum_in_a_type_slot_gets_its_angle_brackets_with_the_cursor_in_them() {
+        let text = "struct Box<T> {\n    value: T\n}\nstruct Pair<A, B> {\n    a: A\n}\nstruct Plain {\n    x: int\n}\nlet p: \n";
+        let items = completion_of("snip-type-generic", text, 9, 7);
+        assert_eq!(insert_of(item_labeled(&items, "Box").unwrap()).as_deref(), Some("Box<${1:T}>"));
+        assert_eq!(insert_of(item_labeled(&items, "Pair").unwrap()).as_deref(), Some("Pair<${1:A}, ${2:B}>"));
+        assert!(insert_of(item_labeled(&items, "Plain").unwrap()).is_none(), "no parameters, no brackets");
+    }
+
+    #[test]
+    fn a_type_alias_shows_what_it_stands_for_and_its_doc() {
+        let text = "/// an identifier\ntype Id = int\n\nlet p: \n";
+        let items = completion_of("snip-alias", text, 3, 7);
+        let id = item_labeled(&items, "Id").expect("the alias is offered in a type slot");
+        assert_eq!(id.get("detail").and_then(Json::as_str), Some("type Id = int"));
+        assert!(id.get("documentation").and_then(|d| d.get("value")).and_then(Json::as_str).unwrap_or("").contains("identifier"));
+    }
+
+    #[test]
+    fn an_imported_generic_struct_and_alias_are_offered_in_a_type_slot() {
+        let lib = "public struct Box<T> {\n    value: T\n}\npublic type Num = int\n";
+        let items = completion_with_lib("snip-type-import", "attach \"lib.spg\"\nlet p: \n", lib, 1, 7);
+        assert_eq!(insert_of(item_labeled(&items, "Box").expect("Box is offered")).as_deref(), Some("Box<${1:T}>"));
+        let num = item_labeled(&items, "Num").expect("the alias is offered");
+        assert_eq!(num.get("kind").and_then(Json::as_f64), Some(25.0));
+    }
+
+    #[test]
+    fn a_block_doc_shows_in_completion_like_a_line_doc() {
+        let text = "/**\n * Adds two numbers.\n */\nfn add(a: int, b: int) -> int { return a + b }\n\n";
+        let items = completion_of("snip-block-doc", text, 4, 0);
+        let add = item_labeled(&items, "add").expect("add is offered");
+        let doc = add.get("documentation").and_then(|d| d.get("value")).and_then(Json::as_str).unwrap_or("");
+        assert_eq!(doc, "Adds two numbers.");
+    }
+
+    #[test]
+    fn a_generic_type_of_an_alias_in_a_type_slot_gets_its_brackets() {
+        let lib = "public struct Box<T> {\n    value: T\n}\n";
+        let items = completion_with_lib("snip-alias-type", "attach \"lib.spg\" as g\nlet p: g.\n", lib, 1, 9);
+        let b = item_labeled(&items, "Box").expect("g.Box is offered after g.");
+        assert_eq!(insert_of(b).as_deref(), Some("Box<${1:T}>"));
+    }
+
+    #[test]
+    fn a_let_takes_the_return_type_of_a_function_of_an_imported_file() {
+        let lib = "public fn dobro(x: int) -> int { return x }\n";
+        let items = completion_with_lib("snip-import-ret", "attach \"lib.spg\"\nlet r = dobro(2)\n\n", lib, 2, 0);
+        let r = item_labeled(&items, "r").expect("r is offered");
+        assert_eq!(r.get("detail").and_then(Json::as_str), Some("int"));
+    }
+
+    fn completion_of(name: &str, text: &str, line: i64, character: i64) -> Vec<Json> {
+        let (_f, uri) = tmp_file(name, text);
+        let at = Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+            ("position", Json::obj(vec![("line", Json::int(line)), ("character", Json::int(character))])),
+        ]);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/completion", at),
+            note("exit", Json::Null),
+        ]);
+        out.iter()
+            .find(|m| m.get("id").and_then(Json::as_f64) == Some(2.0))
+            .unwrap()
+            .get("result")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn item_labeled<'a>(items: &'a [Json], label: &str) -> Option<&'a Json> {
+        items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some(label))
+    }
+
+    fn insert_of(item: &Json) -> Option<String> {
+        item.get("insertText").and_then(Json::as_str).map(|s| s.to_string())
+    }
+
+    #[test]
+    fn a_function_is_inserted_with_its_parentheses_and_the_cursor_inside() {
+        let text = "fn add(a: int, b: int) -> int { return a + b }\n\n";
+        let items = completion_of("snip-fn", text, 1, 0);
+        let add = item_labeled(&items, "add").expect("add is offered");
+        assert_eq!(insert_of(add).as_deref(), Some("add($1)"));
+        assert_eq!(add.get("insertTextFormat").and_then(Json::as_f64), Some(2.0), "a snippet");
+        let cmd = add.get("command").and_then(|c| c.get("command")).and_then(Json::as_str);
+        assert_eq!(cmd, Some("editor.action.triggerParameterHints"), "the signature opens right after");
+        let print = item_labeled(&items, "print").expect("print is offered");
+        assert_eq!(insert_of(print).as_deref(), Some("print($1)"), "a builtin gets its call too");
+    }
+
+    #[test]
+    fn a_generic_function_is_inserted_with_its_angle_brackets_then_the_call() {
+        let text = "fn twice<T: Numeric>(n: T) -> T { return n }\n\n";
+        let items = completion_of("snip-generic", text, 1, 0);
+        let twice = item_labeled(&items, "twice").expect("twice is offered");
+        assert_eq!(insert_of(twice).as_deref(), Some("twice<$1>($2)"));
+    }
+
+    #[test]
+    fn a_namespace_of_this_file_is_offered_with_its_dot_and_its_members_are_not_free_names() {
+        let text = "public namespace util {\n    public fn inside() -> int { return 1 }\n}\n\n";
+        let items = completion_of("snip-ns-own", text, 3, 0);
+        let util = item_labeled(&items, "util").expect("the public namespace is offered");
+        assert_eq!(util.get("kind").and_then(Json::as_f64), Some(9.0));
+        assert_eq!(insert_of(util).as_deref(), Some("util."));
+        assert!(item_labeled(&items, "inside").is_none(), "a namespace member is only after `util.`");
+    }
+
+    #[test]
+    fn a_namespace_and_a_generic_function_of_an_attached_file_are_offered() {
+        let (f, uri) = tmp_file("snip-ns-file", "attach \"lib.spg\"\n\n");
+        let dir = f.parent().unwrap().to_path_buf();
+        std::fs::write(
+            dir.join("lib.spg"),
+            "public namespace mathx {\n    public fn sq(n: int) -> int { return n * n }\n}\npublic fn dobro<T>(x: T) -> T { return x }\n",
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(&f).unwrap();
+        let at = Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+            ("position", Json::obj(vec![("line", Json::int(1)), ("character", Json::int(0))])),
+        ]);
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(&text)), ("version", Json::int(1))]))])),
+            req(2, "textDocument/completion", at),
+            note("exit", Json::Null),
+        ]);
+        let items = out.iter()
+            .find(|m| m.get("id").and_then(Json::as_f64) == Some(2.0))
+            .unwrap()
+            .get("result")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        let ns = item_labeled(&items, "mathx").expect("the namespace of the file is offered");
+        assert_eq!(ns.get("kind").and_then(Json::as_f64), Some(9.0));
+        assert_eq!(insert_of(ns).as_deref(), Some("mathx."), "it takes its dot");
+        let dobro = item_labeled(&items, "dobro").expect("the generic function is offered");
+        assert_eq!(insert_of(dobro).as_deref(), Some("dobro<$1>($2)"));
+    }
+
+    #[test]
+    fn a_method_after_the_dot_is_inserted_with_its_call() {
+        let text = "struct Point {\n    x: int\n\n    fn len() -> int { return me.x }\n}\nlet p: Point = Point { x: 1 }\np.\n";
+        let items = completion_of("snip-method", text, 6, 2);
+        let len = item_labeled(&items, "len").expect("the method is offered");
+        assert_eq!(insert_of(len).as_deref(), Some("len($1)"));
+        let x = item_labeled(&items, "x").expect("the field is offered");
+        assert!(insert_of(x).is_none(), "a field is inserted as its name");
+    }
+
     fn tmp_file(name: &str, body: &str) -> (PathBuf, String) {
         let dir = std::env::temp_dir().join(format!("spg-lsp-test-{}-{}", std::process::id(), name));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2910,6 +3299,35 @@ mod tests {
         assert!(d.get("message").unwrap().as_str().unwrap().contains("declared type is int but value is string"));
         let start = d.get("range").unwrap().get("start").unwrap();
         assert_eq!(start.get("line").unwrap().as_f64(), Some(1.0)); // second line, 0-based
+    }
+
+    #[test]
+    fn a_mismatched_annotation_is_underlined_at_its_value() {
+        // the squiggle lands on `"texto"` (column 13, 0-based), not on the `let` in front of it
+        let (_f, uri) = tmp_file("annrange", "let x = 1\n");
+        let buffer = "let y: int = \"texto\"\n";
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(buffer)), ("version", Json::int(1))]))])),
+            note("exit", Json::Null),
+        ]);
+        let ds = diagnostics_of(&out, &uri);
+        assert_eq!(ds.len(), 1, "one diagnostic: {:?}", ds.iter().map(|d| d.to_string()).collect::<Vec<_>>());
+        let start = ds[0].get("range").unwrap().get("start").unwrap();
+        assert_eq!(start.get("character").unwrap().as_f64(), Some(13.0), "starts at the value");
+    }
+
+    #[test]
+    fn a_library_namespace_does_not_offer_its_window_methods() {
+        // `gl.window` and the presets are functions of the namespace; `clear`, `draw` and `pixel` are
+        // methods of the window (`w.clear(...)`), so `gl.` does not offer them
+        let labels = labels_of(&complete_at("compl_gl_namespace", "attach #gl\ngl.\n", 1, 3));
+        assert!(labels.iter().any(|l| l == "window"), "missing window in {:?}", labels);
+        assert!(labels.iter().any(|l| l == "lookPsx"), "missing lookPsx in {:?}", labels);
+        for method in ["clear", "draw", "pixel", "nextFrame"] {
+            assert!(!labels.iter().any(|l| l == method), "{} is a method, offered as a namespace function: {:?}", method, labels);
+        }
     }
 
     /// a document that is not saved: its path is in a folder that exists, but the file itself is never written
@@ -3235,6 +3653,46 @@ mod tests {
             sum.get("documentation").and_then(Json::as_str),
             Some("adds two integers, wrapping on overflow"),
         );
+    }
+
+    /// `@string.` lists the user's methods that join the namespace, with `me` as the target,
+    /// next to the builtins of the namespace
+    #[test]
+    fn namespace_completion_offers_the_user_methods_of_that_namespace() {
+        let text = "string::methods.add(fn greet() -> string {\n    return \"hi ${me}\"\n})\nprint(@string.)\n";
+        let labels = complete_at("ns_user_methods", text, 3, 14);
+        let greet = labels
+            .iter()
+            .find(|i| i.get("label").and_then(Json::as_str) == Some("greet"))
+            .unwrap_or_else(|| panic!("missing greet: {:?}", labels_of(&labels)));
+        assert_eq!(greet.get("detail").and_then(Json::as_str), Some("(me: string) -> string"));
+        assert!(labels.iter().any(|i| i.get("label").and_then(Json::as_str) == Some("trim")), "the builtins stay");
+    }
+
+    /// `@string.greet(...)` resolves like the method it is: hover shows its signature, and
+    /// go-to-definition lands on the `fn greet` inside `string::methods.add`
+    #[test]
+    fn namespace_call_hover_and_definition_reach_the_user_method() {
+        let text = "string::methods.add(fn greet() -> string {\n    return \"hi ${me}\"\n})\nprint(@string.greet(\"x\"))\n";
+        let (_f, uri) = tmp_file("ns_hover_def", text);
+        let at = |id: i64, method: &str| req(id, method, Json::obj(vec![
+            ("textDocument", Json::obj(vec![("uri", Json::str(&uri))])),
+            // `greet` on line 4 (0-based 3), character 15
+            ("position", Json::obj(vec![("line", Json::int(3)), ("character", Json::int(15))])),
+        ]));
+        let (_, out) = session(vec![
+            req(1, "initialize", Json::obj(vec![])),
+            note("textDocument/didOpen", Json::obj(vec![(
+                "textDocument", Json::obj(vec![("uri", Json::str(&uri)), ("text", Json::str(text)), ("version", Json::int(1))]))])),
+            at(2, "textDocument/hover"),
+            at(3, "textDocument/definition"),
+            note("exit", Json::Null),
+        ]);
+        let md = hover_of(&out, 2.0);
+        assert!(md.contains("greet("), "hover shows the method: {}", md);
+        let def = out.iter().find(|m| m.get("id").and_then(Json::as_f64) == Some(3.0)).unwrap();
+        let line = def.get("result").and_then(|r| r.get("range")).and_then(|r| r.get("start")).and_then(|s| s.get("line")).and_then(Json::as_f64);
+        assert_eq!(line, Some(0.0), "definition is the fn greet on line 1: {:?}", def);
     }
 
     /// the functions of a standard library written in Spaghetti (`attach #cmp`) carry their `///` docs
@@ -3702,7 +4160,8 @@ mod tests {
         // `ui.` offers the functions, but not the `_get`/`_set` ones that serve the object fields
         let labels = labels_of(&complete_at("compl_ui_members", "attach #ui\nui.\n", 1, 3));
         assert!(labels.iter().any(|l| l == "window"), "missing window in {:?}", labels);
-        assert!(labels.iter().any(|l| l == "rect"), "missing rect in {:?}", labels);
+        // `rect` is a method of the objects (`win.rect(...)`), so `ui.` does not offer it: the docs write it that way
+        assert!(!labels.iter().any(|l| l == "rect"), "a method offered as a namespace function: {:?}", labels);
         assert!(!labels.iter().any(|l| l.starts_with('_')), "internals offered: {:?}", labels);
     }
 
@@ -3807,12 +4266,12 @@ mod tests {
             let cmd = it.get("command").expect("namespace entry must carry a command");
             assert_eq!(cmd.get("command").and_then(Json::as_str), Some("editor.action.triggerSuggest"));
         }
-        // a plain word still gets the ordinary list. ordinary entries must NOT
-        // gain a dot or a command, and the namespaces are still offered
+        // a plain word still gets the ordinary list. a function is inserted with its call,
+        // never with a namespace dot, and the namespaces are still offered
         let items = complete_at("compl_pick_plain", "let a = pr\n", 0, 10);
         assert!(labels_of(&items).iter().any(|l| l == "@math"));
         let print = items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some("print")).unwrap();
-        assert!(print.get("insertText").is_none() && print.get("command").is_none());
+        assert_eq!(print.get("insertText").and_then(Json::as_str), Some("print($1)"));
         let kw = items.iter().find(|i| i.get("label").and_then(Json::as_str) == Some("while")).unwrap();
         assert!(kw.get("insertText").is_none() && kw.get("command").is_none());
     }
@@ -3833,7 +4292,8 @@ mod tests {
             let items = complete_at(&format!("compl_dot_{}", n), text, 0, col);
             let labels = labels_of(&items);
             assert!(!labels.is_empty(), "no members for {:?}", text);
-            assert!(items.iter().all(|i| i.get("insertText").is_none()), "members must insert their own label");
+            // a member inserts its own label, and a function member its call
+            assert!(items.iter().all(|i| i.get("insertText").and_then(Json::as_str).map_or(true, |t| t.ends_with("($1)"))), "members must insert their label or their call");
             if text.contains("@time.") {
                 for want in ["now", "unix", "elapsed", "sleep"] { assert!(labels.iter().any(|l| l == want), "missing {} in {:?}", want, text); }
                 assert!(!labels.iter().any(|l| l == "run" || l == "sqrt" || l == "print"), "leak or stale member in {:?}", text);

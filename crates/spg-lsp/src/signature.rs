@@ -369,12 +369,47 @@ pub fn call_site(tokens: &[Token], at: usize) -> Option<(usize, usize)> {
 /// the signature of the call around the cursor, and the active arg.
 /// named functions win over values of the same name
 pub fn signature_help(tokens: &[Token], at: usize) -> Option<(Signature, usize)> {
-    let (name, active) = call_at(tokens, at)?;
+    let (callee, active) = call_site(tokens, at)?;
+    let name = match kind(tokens, callee)? {
+        T::Ident(name) => name.clone(),
+        _ => return None,
+    };
+    // `@string.greet(s, ...)`: a user method called through its namespace. the target is the first
+    // argument, so the index of the active parameter is the same as in the call's text
+    if let Some(sig) = namespace_method_signature(tokens, callee, &name) {
+        return Some((sig, active));
+    }
     let sig = declared(tokens)
         .into_iter()
         .chain(bound_values(tokens))
         .find(|s| s.name == name)?;
     Some((sig, active))
+}
+
+/// the signature of a user value method called as `@ns.name(...)`, with its target first as `me`.
+/// `None` unless the callee is preceded by `@ns.` and this file declares `type::methods.add(fn name`
+/// for a type of that namespace
+fn namespace_method_signature(tokens: &[Token], callee: usize, name: &str) -> Option<Signature> {
+    if kind(tokens, callee.checked_sub(1)?) != Some(&T::Dot) {
+        return None;
+    }
+    let T::Namespace(ns) = kind(tokens, callee.checked_sub(2)?)? else { return None };
+    // the declaration: `<type> :: methods . add ( fn <name>`
+    let ty = (0..tokens.len()).find_map(|i| {
+        let fn_at = i.checked_add(2)?;
+        if kind(tokens, fn_at)? != &T::Function || kind(tokens, fn_at + 1)? != &T::Ident(name.to_string()) {
+            return None;
+        }
+        // tokens before `fn`: `(`, `add`, `.`, `methods`, `::`, type
+        let ty = crate::members::value_type_of_token(kind(tokens, fn_at.checked_sub(6)?)?)?;
+        (kind(tokens, fn_at.checked_sub(5)?)? == &T::DoubleColon
+            && kind(tokens, fn_at.checked_sub(4)?)? == &T::Ident("methods".to_string())
+            && spg_typecheck::checker::value_method_namespace(ty) == Some(ns.as_str()))
+        .then_some(ty)
+    })?;
+    let mut sig = declared(tokens).into_iter().find(|s| s.name == name)?;
+    sig.params.insert(0, ("me".to_string(), ty.to_string()));
+    Some(sig)
 }
 
 /// the label of every callable the document declares, by name, for completion details
@@ -488,5 +523,15 @@ mod curly_tests {
         let t = spg_lexer::Lexer::new("f() { x, ").tokenize().unwrap();
         let at = t.len();
         assert_eq!(call_at(&t, at), None);
+    }
+
+    /// `@math.dobro(1, ` is a user method on int: the target is the first parameter, `me`, and the
+    /// comma after `1` moves the active parameter to `k`
+    #[test]
+    fn signature_of_a_namespace_call_shows_the_target_first() {
+        let t = spg_lexer::Lexer::new("int::methods.add(fn dobro(k: int) -> int { return me })\nprint(@math.dobro(1, ").tokenize().unwrap();
+        let (sig, active) = signature_help(&t, t.len()).expect("a signature");
+        assert_eq!(sig.label(), "dobro(me: int, k: int) -> int");
+        assert_eq!(active, 1);
     }
 }

@@ -1347,7 +1347,7 @@ impl TypeError {
                 };
                 vec![first, convert_hint(expected)]
             }
-            TypeError::InvalidOperandTypes { op, .. } => {
+            TypeError::InvalidOperandTypes { op, left, right, .. } => {
                 let first = match op.as_str() {
                     "Add" => "'+' adds two numbers or joins two strings: make both sides the same kind".to_string(),
                     "Sub" | "Mul" | "Div" | "Mod" => format!("'{}' works with int or float on both sides", op_symbol(op)),
@@ -1355,7 +1355,14 @@ impl TypeError {
                     "BitNot" => format!("'{}' works with an int or a sized int", op_symbol(op)),
                     _ => format!("make both sides of '{}' the same type", op_symbol(op)),
                 };
-                vec![first, "or convert one side explicitly with @into.<type>(value)".to_string()]
+                // the conversion names the real types: the left side as the right one, or the other way round
+                let convertible = |t: &Ty| matches!(t, Ty::Int | Ty::Float | Ty::String | Ty::Bool);
+                let conversion = if convertible(left) && convertible(right) {
+                    format!("or convert one side explicitly: @into.{}(left) or @into.{}(right)", right, left)
+                } else {
+                    "or convert one side explicitly with @into.<type>(value)".to_string()
+                };
+                vec![first, conversion]
             }
             TypeError::NotIterable { .. } => vec![
                 "use an array, for example: for x in [1, 2, 3]".to_string(),

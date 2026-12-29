@@ -216,9 +216,8 @@ fn scan(src: &str) -> Vec<Piece> {
             }
             let text: String = c[start..i].iter().collect();
             // verbose spellings of the operators are canonicalized to their
-            // symbols: `and`->`&&`, `not`->`!`, `then`->`|>`. `or` is kept as written:
-            // it is both the logical operator and the union in a type, and the
-            // formatter has no types to tell them apart by
+            // symbols: `and`->`&&`, `not`->`!`, `then`->`|>`. `or` is handled by the
+            // parser's spots (`logical_or_as_symbols`, `union_or_as_pipe`), not here
             let symbol = match text.as_str() {
                 "and" => Some("&&"),
                 "not" => Some("!"),
@@ -384,12 +383,50 @@ fn opens_generic(name: &str) -> bool {
 
 pub fn format_source(src: &str) -> String {
     remember_generic_structs(src);
-    let src = &logical_or_as_symbols(src);
+    let src = &spelled_as_symbols(src);
     format_pieces(scan(src), src)
 }
 
+/// every `or` written as the language prefers: `||` in an expression, `|` in a union. each formatting
+/// entry point starts with this, so a second run changes nothing
+pub fn spelled_as_symbols(src: &str) -> String {
+    logical_or_as_symbols(&union_or_as_pipe(src))
+}
+
+/// a union in a type is written `|`, the symbol the language prefers: `string or int` and `string || int`
+/// become `string | int`. the parser says which `or` are unions, so an `or` in an expression is never touched.
+/// a file that does not parse keeps its text
+fn union_or_as_pipe(src: &str) -> String {
+    let Ok(tokens) = spg_lexer::Lexer::new(src).tokenize() else { return src.to_string() };
+    let Some(mut spots) = spg_parser::union_or_spots(tokens) else { return src.to_string() };
+    if spots.is_empty() {
+        return src.to_string();
+    }
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    // right to left inside a line: a spot shortened here does not move the columns of the spots before it
+    spots.sort_unstable_by(|a, b| b.cmp(a));
+    let mut out: Vec<String> = Vec::new();
+    for (n, line) in src.split('\n').enumerate() {
+        let mut chars: Vec<char> = line.chars().collect();
+        for &(_, c) in spots.iter().filter(|s| s.0 == n + 1) {
+            // columns are 1-based, in characters, as the lexer counts them
+            if c == 0 || c + 1 > chars.len() {
+                continue;
+            }
+            let at = c - 1;
+            let is_or = chars[at] == 'o' && chars[at + 1] == 'r' && chars.get(at + 2).map_or(true, |x| !is_word(*x));
+            let is_oror = chars[at] == '|' && chars[at + 1] == '|';
+            if is_or || is_oror {
+                chars.remove(at + 1);
+                chars[at] = '|';
+            }
+        }
+        out.push(chars.into_iter().collect());
+    }
+    out.join("\n")
+}
+
 /// the `or` that the parser reads as the logical operator is written `||`, the way `and` is written `&&`.
-/// a union in a type (`int or string`) keeps its `or`: the parser reads it as a type, so it is not a spot.
 /// a file that does not parse keeps its text
 fn logical_or_as_symbols(src: &str) -> String {
     let Ok(tokens) = spg_lexer::Lexer::new(src).tokenize() else { return src.to_string() };
@@ -429,6 +466,10 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
     // the paren depth at each open `{`: a block inside `f(fn() { ... })` is indented by its braces,
     // not by the call's parens that were already open when the block began
     let mut open_paren: Vec<i64> = Vec::new();
+    // one entry per open `(` or `[`: the continuation level of the line where it opened (see `line_levels`)
+    let mut paren_cont: Vec<i64> = Vec::new();
+    // the continuation level of the current line, read when a bracket opens on it
+    let mut line_cont: i64 = 0;
     // one entry per open `{`: true when it opens a curly (see `is_curly_open`)
     let mut curly_stack: Vec<bool> = Vec::new();
     let mut generic: usize = 0;
@@ -462,8 +503,8 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
                     started = true;
                 }
                 if at_line_start {
-                    let inner = paren - open_paren.last().copied().unwrap_or(0);
-                    let cont = i64::from(continued && inner == 0);
+                    let (inner, cont) = line_levels(paren, open_paren.last().copied().unwrap_or(0), &paren_cont, continued);
+                    line_cont = cont;
                     emit_indent(&mut out, brace, inner + cont, None, pending_blank, &mut started);
                     pending_blank = false;
                     at_line_start = false;
@@ -479,9 +520,9 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
                 // a line break ends a statement, so an operator that opens a line has nothing before it
                 let starts_line = at_line_start;
                 if at_line_start {
-                    let inner = paren - open_paren.last().copied().unwrap_or(0);
                     // inside a `(` or `[` the bracket already indents the line: the continuation adds nothing there
-                    let cont = i64::from(continued && inner == 0);
+                    let (inner, cont) = line_levels(paren, open_paren.last().copied().unwrap_or(0), &paren_cont, continued);
+                    line_cont = cont;
                     emit_indent(&mut out, brace, inner + cont, Some(&atom.text), pending_blank, &mut started);
                     pending_blank = false;
                     at_line_start = false;
@@ -509,8 +550,14 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
                         open_paren.pop();
                         curly_stack.pop();
                     }
-                    "(" | "[" => paren += 1,
-                    ")" | "]" => paren -= 1,
+                    "(" | "[" => {
+                        paren += 1;
+                        paren_cont.push(line_cont);
+                    }
+                    ")" | "]" => {
+                        paren -= 1;
+                        paren_cont.pop();
+                    }
                     _ => {}
                 }
                 let mut closed_now = false;
@@ -539,6 +586,21 @@ fn format_pieces(pieces: Vec<Piece>, src: &str) -> String {
         out = out.replace('\n', "\r\n");
     }
     out
+}
+
+/// the levels of a line that starts while `paren` brackets are open, the last `{` having `block_paren` of them open
+/// before it. returns (levels inside the brackets, continuation): a line inside a `(` or `[` gets one level per
+/// bracket, and the level of the line where the outermost of them opened (`2 * (3 +` on a continued line is one
+/// level deeper), so its inner lines stay under it. outside brackets the line gets the continuation when the line
+/// before ended in an operator
+fn line_levels(paren: i64, block_paren: i64, paren_cont: &[i64], continued: bool) -> (i64, i64) {
+    let inner = paren - block_paren;
+    if inner > 0 {
+        let base = usize::try_from(block_paren).ok().and_then(|i| paren_cont.get(i)).copied().unwrap_or(0);
+        (inner + base, 0)
+    } else {
+        (inner, i64::from(continued && inner == 0))
+    }
 }
 
 /// an operator that, at the end of a line, means the expression goes on in the next line. `<` and `>` are not
@@ -637,7 +699,9 @@ impl std::fmt::Display for FmtError {
 /// comments, same directives, and a fixed point. returns the formatted text
 pub fn check(src: &str) -> Result<String, FmtError> {
     remember_generic_structs(src);
-    let before = token_kinds(src).map_err(FmtError::Lex)?;
+    // the union `or` the formatter writes as `|` is the one token change it makes on purpose: the input is
+    // compared after that rewrite, so every other token is still checked
+    let before = token_kinds(&union_or_as_pipe(src)).map_err(FmtError::Lex)?;
     let out = format_source(src);
     if token_kinds(&out).map_err(FmtError::Lex)? != before {
         return Err(FmtError::TokensChanged);
@@ -760,6 +824,7 @@ fn next_atom(pieces: &[Piece], from: usize) -> Option<&Atom> {
 /// isn't needed. statement ends become `;`. with `keep_comments` false, comments go
 pub fn format_compact(src: &str, keep_comments: bool) -> String {
     remember_generic_structs(src);
+    let src = &spelled_as_symbols(src);
     format_compact_pieces(scan(src), keep_comments)
 }
 
@@ -967,7 +1032,8 @@ fn compact_walk(pieces: &[Piece], keep_comments: bool, sites: &mut Vec<usize>, e
 }
 
 fn check_compact(src: &str, keep_comments: bool) -> Result<String, FmtError> {
-    let before = token_kinds(src).map_err(FmtError::Lex)?;
+    // same rule as `check`: the union `or` rewrite is the one token change on purpose
+    let before = token_kinds(&union_or_as_pipe(src)).map_err(FmtError::Lex)?;
     let out = format_compact(src, keep_comments);
     let after = token_kinds(&out).map_err(FmtError::Lex)?;
     // the only token the compact layout adds is the `;` that replaces a line break
@@ -1125,7 +1191,7 @@ mod tests {
     #[test]
     fn function_type_parameters_hug_the_name() {
         assert_eq!(fmt("fn add<T: Numeric>(n: T) -> T {\n    return n\n}\n"), "fn add<T: Numeric>(n: T) -> T {\n    return n\n}\n");
-        assert_eq!(fmt("fn f<A: int or float, B>(a: A, b: B) -> A {\n    return a\n}\n"), "fn f<A: int or float, B>(a: A, b: B) -> A {\n    return a\n}\n");
+        assert_eq!(fmt("fn f<A: int or float, B>(a: A, b: B) -> A {\n    return a\n}\n"), "fn f<A: int | float, B>(a: A, b: B) -> A {\n    return a\n}\n");
     }
 
     #[test]
@@ -1137,8 +1203,9 @@ mod tests {
 
     #[test]
     fn or_is_the_operator_in_expressions_and_a_union_in_types() {
-        // a union in a type keeps its `or`, and so does a `|` union
-        assert_eq!(fmt("fn show(v: int or float) {\n    print(v)\n}\n"), "fn show(v: int or float) {\n    print(v)\n}\n");
+        // a union in a type is written `|`, whether it was written `or`, `||` or `|`
+        assert_eq!(fmt("fn show(v: int or float) {\n    print(v)\n}\n"), "fn show(v: int | float) {\n    print(v)\n}\n");
+        assert_eq!(fmt("let a: string || int = 6\n"), "let a: string | int = 6\n");
         assert_eq!(fmt("fn show(v: int | float) {\n    print(v)\n}\n"), "fn show(v: int | float) {\n    print(v)\n}\n");
         // an `or` operator is written `||`, however deep it is (`and` is `&&` the same way)
         assert_eq!(fmt("let a = x or y\n"), "let a = x || y\n");
@@ -1274,6 +1341,12 @@ mod compact_tests {
     fn a_line_break_before_a_paren_or_minus_stays_a_statement_break() {
         assert_eq!(min("f\n(0)\n"), "f;(0)\n");
         assert_eq!(min("let a = b\n-3\n"), "let a=b;-3\n");
+    }
+
+    #[test]
+    fn a_bracket_opened_on_a_continued_line_indents_its_own_lines_from_it() {
+        assert_eq!(format_source("let n = 1 +\n2 * (3 +\n4)\n"), "let n = 1 +\n    2 * (3 +\n        4)\n");
+        assert_eq!(format_source("let n = [1 +\n2]\n"), "let n = [1 +\n    2]\n");
     }
 
     #[test]

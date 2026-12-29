@@ -1,0 +1,2 @@
+// no user method by this name: the namespace gives the usual error
+println(@string.nothere("x"))

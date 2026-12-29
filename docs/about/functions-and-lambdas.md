@@ -285,6 +285,32 @@ println(counter)   // 2
 
 Summary of the rule: **locals are copied, globals are shared.** If you want a value to stay fixed, make sure it lives in a local. If you want to change it from a lambda, make it a global.
 
+### `const` does not copy a capture
+
+A `const` that holds a function does not copy the variables the function reads. The function still reads the variable, so a later change is seen:
+
+```typescript
+let n = 1
+let f = fn() -> int {
+    return n
+}
+const g = f
+n = 5
+println(g())   // 5: g reads the same n as f
+```
+
+To keep a value from the time of the capture, copy it into a `const` of its own before the function is made:
+
+```typescript
+let n = 1
+const m = n
+let f = fn() -> int {
+    return m
+}
+n = 5
+println(f())   // 1
+```
+
 ## Type errors you will see
 
 Calling something that is not a function:
@@ -369,6 +395,19 @@ string::methods.add(fn repeated(times: int) -> string {
 A method is visible to the files that attach its module only when it is declared with `public` in front of the statement: `public string::methods.add(fn ...)`. A method without `public` can be called only from its own file. Two modules may each keep a private method with the same name.
 
 Value types always return a new value: the method cannot change the original. A method's name cannot be the name of a built-in method of that type (`len` on `string`, for example), and declaring one is a compile error.
+
+A method is also reachable through the native namespace of its type, with the target as the first argument. `string` methods go to `@string` and numeric methods (`int`, `float`, `f32` and the sized integers) go to `@math`. `bool` has no namespace.
+
+```typescript
+string::methods.add(fn greet() -> string {
+    return "Hello, ${me}!"
+})
+
+println("George".greet())         // Hello, George!
+println(@string.greet("George")) // Hello, George!
+```
+
+The rule for visibility does not change: a method is visible through its namespace in the file that declares it, with or without `public`, and to other files only when it is `public`. A name that a builtin of the same namespace already has (`@math.max`, `@string.trim`) is an error at the declaration. When `int` and `float` both declare a method with the same name, the first argument picks which one runs.
 
 ## Higher-order helpers
 
@@ -492,6 +531,8 @@ Compare what a function returns, or keep a name or an id to tell functions apart
 Constructing and printing values that hold functions is still allowed. Only `==` and `!=` are refused.
 
 ## Limits
+
+- A `const` holding a function does not copy what the function captures. See [`const` does not copy a capture](#const-does-not-copy-a-capture).
 
 - Functions cannot be compared with `==` or `!=` yet.
 - JSON cannot hold a function. Trying to convert one with `@json.stringify` reports `@json.stringify: a function has no JSON form`.

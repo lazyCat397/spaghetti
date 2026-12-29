@@ -103,3 +103,14 @@ The messages are these:
 | a table read as text | `toml.getString: the value at 'server' is a table, not a string` |
 | a date read as text | `toml.getString: the value at 'when' is a datetime, not a string` |
 | text read as a boolean | `toml.getBool: the value at 'name' is a string, not a boolean` |
+
+## Named arguments
+
+Every function takes its arguments by name, in any order. The TOML text is `text`, the location of the value is `path`, and the value to use when the path is missing is `fallback`:
+
+```typescript
+attach #toml
+
+let config = "[server]\nport = 9000\n"
+let port = toml.getInt(fallback: 8080, path: "server.port", text: config)
+```

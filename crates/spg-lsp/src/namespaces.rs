@@ -11,8 +11,8 @@ pub struct StdNamespace {
     pub name: String,
     /// the `///` doc above the namespace (above its `public`, when there is one)
     pub doc: Option<String>,
-    /// the `public fn` members, each with its `///` doc
-    pub functions: Vec<(Decl, Option<String>)>,
+    /// the `public fn` members, each with its `///` doc and whether it is generic (`fn name<T>`)
+    pub functions: Vec<(Decl, Option<String>, bool)>,
 }
 
 /// the namespaces a module declares, with their public functions
@@ -46,7 +46,8 @@ pub fn namespaces_in(tokens: &[Token], text: &str) -> Vec<StdNamespace> {
             if !(d.index >= 2 && tokens[d.index - 2].kind == T::Public) {
                 continue;
             }
-            functions.push((d.clone(), item_doc(text, d.line)));
+            let generic = tokens.get(d.index + 1).map(|t| &t.kind) == Some(&T::Lt);
+            functions.push((d.clone(), item_doc(text, d.line), generic));
         }
         out.push(StdNamespace { name, doc: item_doc(text, head_line), functions });
     }

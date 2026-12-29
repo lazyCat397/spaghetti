@@ -13,6 +13,7 @@ use spg_lexer::TokenKind;
 /// `src` with a `;` at the end of each statement, in the canonical layout
 pub fn add_semicolons(src: &str) -> Result<String, FmtError> {
     remember_generic_structs(src);
+    let src = &crate::spelled_as_symbols(src);
     let before = token_kinds(src).map_err(FmtError::Lex)?;
     let pieces = scan(src);
     let sites = semicolon_sites(&pieces);

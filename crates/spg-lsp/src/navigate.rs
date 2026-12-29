@@ -75,6 +75,8 @@ fn inferred(tokens: &[Token], i: usize, mdecls: &crate::members::Decls) -> Strin
             format!("fn({}) -> {}", types.join(", "), signature::return_after(tokens, close))
         }
         Some(T::Function) => read_type(tokens, i).0,
+        // `let r = add(1, 2)`: the return type of a plain function declared in this file
+        Some(T::Ident(name)) if kind_at(tokens, i + 1) == Some(&T::LParen) => call_return_type(tokens, name),
         // `Box { value: 3 }`: the struct, with its type arguments when it is generic
         Some(T::Ident(name)) if kind_at(tokens, i + 1) == Some(&T::LBrace) => {
             match matching_close_brace(tokens, i + 1) {
@@ -84,6 +86,20 @@ fn inferred(tokens: &[Token], i: usize, mdecls: &crate::members::Decls) -> Strin
         }
         _ => String::new(),
     }
+}
+
+/// the return type of the function `name` declared in this file, for `let r = name(..)`. a generic
+/// function's return type depends on each call, so it is left out, as is a name not declared here
+pub fn call_return_type(tokens: &[Token], name: &str) -> String {
+    let Some(at) = (0..tokens.len().saturating_sub(1))
+        .find(|&j| tokens[j].kind == T::Function && matches!(&tokens[j + 1].kind, T::Ident(n) if n == name))
+    else {
+        return String::new();
+    };
+    if kind_at(tokens, at + 2) != Some(&T::LParen) {
+        return String::new();
+    }
+    signature::declared(tokens).into_iter().find(|s| s.name == name).map(|s| s.ret).unwrap_or_default()
 }
 
 /// every declaration in the file, in source order
@@ -422,6 +438,15 @@ pub fn target(tokens: &[Token], decls: &[Decl], at: usize) -> Option<Target> {
                 return Some(Target::Imported { name, file: clause.file });
             }
         }
+        // `@string.greet(s)`: a user method of that namespace, declared as `string::methods.add(fn greet`.
+        // it is a plain function without an owner here, the same declaration its `me` calls reach
+        if let Some(T::Namespace(_)) = kind_at(tokens, at - 2) {
+            return decls
+                .iter()
+                .find(|d| d.kind == Kind::Function && d.name == name && d.owner.is_none())
+                .cloned()
+                .map(Target::Local);
+        }
         // `Shape.Circle`: a variant of the enum `Shape`, declared in this file
         if let Some(T::Ident(receiver)) = kind_at(tokens, at - 2) {
             if let Some(variant) = decls.iter().find(|d| d.kind == Kind::Variant && d.name == name && d.owner.as_deref() == Some(receiver.as_str())) {
@@ -666,6 +691,15 @@ mod tests {
         let add = decls.iter().find(|d| d.name == "add").expect("add is declared");
         assert!(matches!(add.kind, Kind::Function));
         assert!(decls.iter().any(|d| d.name == "n"), "its param n is declared too");
+    }
+
+    #[test]
+    fn a_let_takes_the_return_type_of_a_plain_call_but_not_of_a_generic_one() {
+        let t = toks("fn add(a: int, b: int) -> int { return a + b }\nfn idt<T>(x: T) -> T { return x }\nlet r = add(1, 2)\nlet g = idt(1)\nlet u = nothere(1)\n");
+        let ty = |name: &str| declarations(&t).into_iter().find(|d| d.name == name).map(|d| d.ty).unwrap_or_default();
+        assert_eq!(ty("r"), "int");
+        assert_eq!(ty("g"), "", "T depends on the call: no type");
+        assert_eq!(ty("u"), "", "a name not declared here: no type");
     }
 
     #[test]

@@ -40,6 +40,8 @@ pub struct Decls {
     pub associated: Vec<(String, String, String)>,
     /// `string::methods.add(fn name(...) -> R)` declarations on value types, as (type, name, signature)
     pub value_methods: Vec<(String, String, String)>,
+    /// the (type, name) of the value methods declared without `public`: visible in their own file only
+    pub private_value_methods: HashSet<(String, String)>,
     /// `namespace som { let calls; ... }`: namespace name -> its statics as (name, type or "")
     pub namespaces: HashMap<String, Vec<(String, String)>>,
     /// `ns.member` of a namespace declared in THIS file that is not `public`: visible here only
@@ -96,6 +98,10 @@ impl Decls {
             ) {
                 if methods.as_str() == "methods" && add.as_str() == "add" {
                     if let Some((sig, _)) = signature_at(tokens, i + 8) {
+                        let public = matches!(i.checked_sub(1).and_then(|j| kind(tokens, j)), Some(T::Public));
+                        if !public {
+                            d.private_value_methods.insert((ty.to_string(), name.clone()));
+                        }
                         d.value_methods.push((ty.to_string(), name.clone(), sig));
                     }
                 }
@@ -260,7 +266,11 @@ impl Decls {
         self.hidden.extend(other.local_private);
         self.hidden.extend(other.hidden);
         self.associated.extend(other.associated);
-        self.value_methods.extend(other.value_methods);
+        // a value method of another file that is not `public` is not visible here
+        let private = other.private_value_methods;
+        self.value_methods.extend(
+            other.value_methods.into_iter().filter(|(t, n, _)| !private.contains(&(t.clone(), n.clone()))),
+        );
         for (k, v) in other.functions {
             self.functions.entry(k).or_insert(v);
         }
@@ -1031,6 +1041,24 @@ fn members_of(ty: &str, decls: &Decls) -> Vec<Member> {
     out
 }
 
+/// the user methods that join a native namespace (`@string.greet`, `@math.dobro`) and are visible
+/// here, as (name, signature). the target is the first argument, so it is shown as `me`
+pub fn namespace_methods(decls: &Decls, ns: &str) -> Vec<(String, String)> {
+    decls
+        .value_methods
+        .iter()
+        .filter(|(ty, _, _)| spg_typecheck::checker::value_method_namespace(ty) == Some(ns))
+        .map(|(ty, name, sig)| {
+            let shown = match sig.strip_prefix('(') {
+                Some(rest) if rest.starts_with(')') => format!("(me: {}{}", ty, rest),
+                Some(rest) => format!("(me: {}, {}", ty, rest),
+                None => sig.clone(),
+            };
+            (name.clone(), shown)
+        })
+        .collect()
+}
+
 fn members_of_plain(ty: &str, decls: &Decls) -> Vec<Member> {
     // the user's methods on this value type come first, then the built-in ones
     let mut out: Vec<Member> = decls
@@ -1347,7 +1375,9 @@ fn expr_type(tokens: &[Token], depth: &[i32], at: usize, end: usize, decls: &Dec
                     let recv_end = dot.checked_sub(1)?;
                     // `@string.trim(s)`: a builtin of a namespace
                     if let Some(T::Namespace(ns)) = kind(tokens, recv_end) {
-                        return builtin_return(ns, &callee);
+                        return builtin_return(ns, &callee).or_else(|| {
+                            namespace_methods(decls, ns).into_iter().find(|(n, _)| *n == callee).and_then(|(_, sig)| sig_return(&sig))
+                        });
                     }
                     // `Point.origin()`: an associated function, called on the type name
                     if let Some(T::Ident(t)) = kind(tokens, recv_end) {
@@ -2112,5 +2142,30 @@ mod tuple_member_tests {
         let ms = after_dot(&t, at, &["a".into()], &d);
         assert!(ms.iter().any(|m| m.name == "copy"), "arrays keep copy()");
         assert!(positions(&ms).is_empty(), "an array has no positions");
+    }
+
+    /// a value method that is not `public` in an attached file is not a namespace member here,
+    /// and a public one is; the file's own methods are always visible
+    #[test]
+    fn namespace_methods_skip_private_methods_of_other_files() {
+        let lib = "public string::methods.add(fn shout() -> string { return me })\nstring::methods.add(fn whisper() -> string { return me })\n";
+        let main = "string::methods.add(fn mine() -> string { return me })\n";
+        let mut decls = Decls::from_tokens(&spg_lexer::Lexer::new(main).tokenize().unwrap());
+        decls.merge(Decls::from_tokens(&spg_lexer::Lexer::new(lib).tokenize().unwrap()));
+        let names: Vec<String> = namespace_methods(&decls, "string").into_iter().map(|(n, _)| n).collect();
+        assert!(names.contains(&"shout".to_string()), "public: {:?}", names);
+        assert!(names.contains(&"mine".to_string()), "own file: {:?}", names);
+        assert!(!names.contains(&"whisper".to_string()), "private leaked: {:?}", names);
+    }
+
+    /// `@math` joins int, float and the sized numbers; its methods show the target as `me`
+    #[test]
+    fn math_namespace_methods_show_the_target_first() {
+        let src = "int::methods.add(fn dobro() -> int { return me * 2 })\nfloat::methods.add(fn meio(k: int) -> float { return me / 2.0 })\n";
+        let decls = Decls::from_tokens(&spg_lexer::Lexer::new(src).tokenize().unwrap());
+        let got = namespace_methods(&decls, "math");
+        assert!(got.contains(&("dobro".to_string(), "(me: int) -> int".to_string())), "{:?}", got);
+        assert!(got.contains(&("meio".to_string(), "(me: float, k: int) -> float".to_string())), "{:?}", got);
+        assert!(namespace_methods(&decls, "string").is_empty());
     }
 }

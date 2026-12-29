@@ -68,3 +68,12 @@ println(allLetters("spg 1.0"))     // false
 
 - `@char` reads characters, not bytes. To work with the bytes of a string, use `@file` or the `crypto` library.
 - The tests follow Unicode, so a character can count as a letter in one alphabet and not in another. They are not a grammar check.
+
+## Named arguments
+
+Every function takes its argument by name. The text is `text` and a code point is `codePoint`:
+
+```typescript
+println(@char.code(text: "A"))         // 65
+println(@char.fromCode(codePoint: 66)) // B
+```

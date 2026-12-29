@@ -1,0 +1,6 @@
+// type() returns the sized numbers' names too, so a test against them is a real test
+let x: u8 = 3
+let y: i16 = -2
+println(type(x) == "u8")
+println(type(y) == "i16")
+println(type(x) == "int")

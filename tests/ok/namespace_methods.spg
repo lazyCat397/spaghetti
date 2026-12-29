@@ -1,0 +1,29 @@
+// user methods also live in their native namespace: @string for string, @math for numbers.
+// the target is the first argument, and the file sees its own methods with or without `public`
+string::methods.add(fn greet() -> string {
+    return "Hello, ${me}!"
+})
+string::methods.add(fn call(place: string) -> string {
+    return "Hey ${me}, come ${place}!"
+})
+int::methods.add(fn dobro() -> int {
+    return me * 2
+})
+float::methods.add(fn dobro() -> float {
+    return me * 2.0
+})
+i8::methods.add(fn dobro() -> i8 {
+    return me + me
+})
+bool::methods.add(fn invert() -> bool {
+    return !me
+})
+
+println("George".greet())
+println(@string.greet("George"))
+println("George".call("here"))
+println(@string.call("George", "here"))
+println(@math.dobro(4))
+println(@math.dobro(1.5))
+println(@math.dobro(@into.i8(3)))
+println(true.invert())

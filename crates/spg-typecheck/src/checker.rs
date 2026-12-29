@@ -36,6 +36,11 @@ thread_local! {
     static UNKNOWN_NAMES: std::cell::RefCell<Vec<(String, p::Pos)>> = std::cell::RefCell::new(Vec::new());
 }
 
+/// true when nothing declares the name: not a struct or enum of the program, not `Numeric`, not a generic instance
+fn is_unknown_type_name(name: &str) -> bool {
+    name != "Numeric" && !name.contains('<') && !KNOWN_TYPES.with(|k| k.borrow().contains(name))
+}
+
 /// remembers a type name that is neither a builtin nor a declared struct or enum (nor a bound
 /// type parameter, which the caller has already resolved). `Numeric` is a bound, not a type
 fn note_unknown_type(name: &str) {
@@ -863,8 +868,13 @@ impl Checker {
                     // `string.name`, desugared from `string::methods.add(fn name(...))`: `me` is always its
                     // first parameter, so it is a plain function, not an associated one
                     if let Some(value_ty) = value_type_of(type_name) {
+                        // a name that a builtin of its namespace already has (`@math.max`, `@string.join`)
+                        // is a clash too: `@math.max(x)` must mean one thing for every type
+                        let ns_builtin = value_method_namespace(type_name).map_or(false, |ns| {
+                            builtin_signatures().contains_key(&format!("@{}.{}", ns, member))
+                        });
                         if member == "string" || member == "int" || member == "float" || member == "copy"
-                            || method_namespace(&value_ty, member).is_some()
+                            || method_namespace(&value_ty, member).is_some() || ns_builtin
                         {
                             self.errors.push(TypeError::ValueMethodClash {
                                 type_name: type_name.to_string(),
@@ -922,6 +932,9 @@ impl Checker {
         // earlier in the file. matches the "forward calls work" promise.
         // explicit signatures already had. consistency, friend.
         for stmt in stmts {
+            // the return type's unknown names are reported at this declaration, not at whatever
+            // statement was checked last
+            set_pos_for(stmt);
             if let Stmt::FunctionDecl { name, params, return_type: Some(rt), .. } = stmt {
                 self.functions.insert(
                     name.clone(),
@@ -1172,12 +1185,16 @@ impl Checker {
             return None;
         };
         let Expr::StringLit(name, _) = lit else { return None };
-        const TYPE_NAMES: [&str; 9] = ["int", "float", "bool", "string", "array", "map", "fn", "task", "none"];
-        if TYPE_NAMES.contains(&name.as_str()) || self.is_type_name(name) {
-            None
-        } else {
-            Some(name.clone())
-        }
+        if self.is_known_type_test_name(name) { None } else { Some(name.clone()) }
+    }
+
+    /// a name `type()` can return, or a struct or enum of this file: the names a `type()` test accepts
+    fn is_known_type_test_name(&self, name: &str) -> bool {
+        const TYPE_NAMES: [&str; 17] = [
+            "int", "float", "bool", "string", "array", "map", "fn", "task", "none",
+            "i8", "i16", "i32", "u8", "u16", "u32", "u64", "f32",
+        ];
+        TYPE_NAMES.contains(&name) || self.is_type_name(name)
     }
 
     /// inside a namespace function, a bare name that is not a local means the namespace's own
@@ -1740,6 +1757,48 @@ impl Checker {
             .iter()
             .find(|m| m.exported || m.file == pos.file)
             .map(|m| m.internal.clone())
+    }
+
+    /// the value type whose method of this `@namespace` name exists in another file, not exported
+    fn hidden_namespace_method(&self, name: &str, pos: &p::Pos) -> Option<(String, String)> {
+        let (ns, member) = name.strip_prefix('@')?.split_once('.')?;
+        spg_parser::ast::VALUE_TYPE_NAMES.iter().find_map(|ty| {
+            (value_method_namespace(ty) == Some(ns)
+                && self.value_methods.get(&format!("{}.{}", ty, member)).map_or(false, |ms| !ms.is_empty())
+                && self.visible_value_method(ty, member, pos).is_none())
+            .then(|| (ty.to_string(), member.to_string()))
+        })
+    }
+
+    /// `@string.greet(s)` / `@math.double(x)`: a user method declared with `type::methods.add`
+    /// and visible here, reached through the native namespace of its type. returns the compiled
+    /// name of the method, so the call is checked like a call to that function with the target
+    /// first. two value types can share one namespace (`int` and `float` both use `@math`): then
+    /// the first argument's type picks the method. `bool` has no namespace.
+    fn user_namespace_method(&mut self, name: &str, args: &[Expr], pos: &p::Pos) -> Option<String> {
+        let (ns, member) = name.strip_prefix('@')?.split_once('.')?;
+        let mut candidates: Vec<(String, String)> = Vec::new();
+        for ty in spg_parser::ast::VALUE_TYPE_NAMES {
+            if value_method_namespace(ty) != Some(ns) {
+                continue;
+            }
+            if let Some(internal) = self.visible_value_method(ty, member, pos) {
+                candidates.push((internal, ty.to_string()));
+            }
+        }
+        if candidates.len() <= 1 {
+            return candidates.pop().map(|(internal, _)| internal);
+        }
+        // several candidates: the first argument decides. checked speculatively (its errors are
+        // dropped here, and it is checked again for real by the call)
+        let mark = self.errors.len();
+        let first = self.check_expr(args.first()?);
+        self.errors.truncate(mark);
+        let found = first?.ty().clone();
+        candidates.into_iter().find_map(|(internal, _)| {
+            let me = self.functions.get(&internal)?.params.first()?;
+            ty_matches(&resolve_type_expr(&me.type_ann), &found).then_some(internal)
+        })
     }
 
     /// `x.int()` / `@into.int(x)` on a variable `x` of a union type, one branch per member:
@@ -2482,10 +2541,12 @@ impl Checker {
                         if crate::variadic::fit(&declared, &inferred) == crate::variadic::Fit::Runtime {
                             typed_value = self.runtime_check(&declared, typed_value, pos);
                         } else {
+                            // the span is the value's: the squiggle lands on what does not fit
+                            let at = value.pos().cloned().unwrap_or_else(|| pos.clone());
                             self.errors.push(TypeError::AnnotationMismatch {
                                 expected: declared.clone(),
                                 found: inferred,
-                                pos: pos.clone(),
+                                pos: at,
                             });
                         }
                     }
@@ -2567,6 +2628,19 @@ impl Checker {
                 let mut covered: Vec<usize> = Vec::new();
                 let mut bad_case = false;
                 let mut type_covered: Vec<Ty> = Vec::new();
+                // `when (type(x))` arms are type names: a string that names no type is reported, like in `==`
+                if type_test_subject(subject).is_some() {
+                    for arm in arms {
+                        for value in &arm.values {
+                            if let Expr::StringLit(name, vpos) = value {
+                                if !self.is_known_type_test_name(name) {
+                                    self.errors.push(TypeError::UnknownTypeName { name: name.clone(), pos: vpos.clone() });
+                                    bad_case = true;
+                                }
+                            }
+                        }
+                    }
+                }
                 let mut seen_literals: Vec<String> = Vec::new();
                 // an enum with fields: its arms test the variant (`VariantIs`) instead of comparing values
                 let payload_enum = matches!(&subject_ty, Ty::Named(n) if self.enum_has_payload(n));
@@ -2709,6 +2783,11 @@ impl Checker {
                 });
 
                 // `when (type(x))` without `else` is exhaustive when its arms name every member of x's union
+                if let (None, true) = (&typed_else, bad_case) {
+                    if type_test_subject(subject).is_some() {
+                        self.exhaustive_matches.insert((pos.file.clone(), pos.line, pos.col));
+                    }
+                }
                 if let (None, false) = (&typed_else, bad_case) {
                     if let Some(var) = type_test_subject(subject) {
                         if let Some(Ty::Union(members)) = self.resolve_name(&var) {
@@ -2720,6 +2799,11 @@ impl Checker {
                 }
 
                 // an enum match without `else` has to name every variant. no skipping.
+                if let (Some(_), None, true) = (&variants, &typed_else, bad_case) {
+                    // the bad case is already reported: the match still counts as exhaustive, so its
+                    // paths don't also report a missing return (a second, false, mistake)
+                    self.exhaustive_matches.insert((pos.file.clone(), pos.line, pos.col));
+                }
                 if let (Some(names), None, false) = (&variants, &typed_else, bad_case) {
                     let missing: Vec<String> = names
                         .iter()
@@ -5710,6 +5794,24 @@ impl Checker {
                 // a sibling function inside `namespace som`: `add(a, b)` means `som.add(a, b)`
                 let name = self.namespace_member(&name).unwrap_or(name);
 
+                // `@string.greet(s)`: a user method on a value type, through its native namespace.
+                // a builtin of the same name never reaches here (the clash is an error at the method)
+                let name = if name.starts_with('@') && !builtin_signatures().contains_key(&name) {
+                    match self.user_namespace_method(&name, args, pos) {
+                        Some(internal) => internal,
+                        None => {
+                            // a method of that namespace that lives in another file and is not exported
+                            if let Some((type_name, method)) = self.hidden_namespace_method(&name, pos) {
+                                self.errors.push(TypeError::ValueMethodNotVisible { type_name, method, pos: pos.clone() });
+                                return None;
+                            }
+                            name
+                        }
+                    }
+                } else {
+                    name
+                };
+
                 // a variable holding a function value (a local, a param, a
                 // global): called through its value. a local shadows a builtin or
                 // a function of the same name, like any other binding would
@@ -5944,7 +6046,11 @@ impl Checker {
                 let struct_fields = match self.struct_defs.get(name) {
                     Some(f) => f.clone(),
                     None => {
-                        self.errors.push(TypeError::UndefinedStruct { name: name.clone(), pos: pos.clone() });
+                        // a name already reported as an unknown type (in a signature, say) is one mistake:
+                        // its literal in the body is not reported a second time
+                        if !UNKNOWN_NAMES.with(|u| u.borrow().iter().any(|(n, _)| n == name)) {
+                            self.errors.push(TypeError::UndefinedStruct { name: name.clone(), pos: pos.clone() });
+                        }
                         return None;
                     }
                 };
@@ -6673,8 +6779,11 @@ pub fn resolve_type_expr(t: &TypeExpr) -> Ty {
         TypeExpr::Named(name) => match type_binding(name) {
             Some(t) => t,
             None => {
+                // reported once, where it is written; its value is then `any`, so the uses of it
+                // do not report the same mistake again
+                let unknown = is_unknown_type_name(name);
                 note_unknown_type(name);
-                Ty::Named(name.clone())
+                if unknown { Ty::Any } else { Ty::Named(name.clone()) }
             }
         },
         TypeExpr::Function { params, ret, sig } => Ty::Function {
@@ -7463,6 +7572,16 @@ fn value_type_of_ty(ty: &Ty) -> Option<&'static str> {
         Ty::U16 => Some("u16"),
         Ty::U32 => Some("u32"),
         Ty::U64 => Some("u64"),
+        _ => None,
+    }
+}
+
+/// the native namespace that a value type's user methods join (`@string.greet`, `@math.double`).
+/// `bool` has none: its methods are called only as `true.invert()`
+pub fn value_method_namespace(type_name: &str) -> Option<&'static str> {
+    match type_name {
+        "string" => Some("string"),
+        "int" | "float" | "f32" | "i8" | "i16" | "i32" | "u8" | "u16" | "u32" | "u64" => Some("math"),
         _ => None,
     }
 }

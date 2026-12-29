@@ -1,0 +1,3 @@
+// only the public method crosses into this file's @string; the private one is not visible here
+attach "../lib/value_method_namespace.spg"
+println(@string.shout("hi"))

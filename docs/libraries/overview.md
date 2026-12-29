@@ -26,7 +26,7 @@ attach "./mathlib.spg"
 | `http` | Making web requests. See [http.md](http.md). |
 | `terminal` | Asking questions in the terminal, drawing boxes and rules. See [terminal.md](terminal.md). |
 | `regex` | Regular expressions. See [regex.md](regex.md). |
-| `crypto` | Hashes, HMAC, encodings, random values and password encryption. See the section below. |
+| `crypto` | Hashes, HMAC, encodings, random values and password encryption. See [crypto.md](crypto.md). |
 | `csv` | Reading and writing CSV text. See [csv.md](csv.md). |
 | `toml` | Reading TOML files. Read only, for now. See [toml.md](toml.md). |
 | `json5` | Reading JSON5 files. Read only, for now. See [json5.md](json5.md). |

@@ -94,3 +94,13 @@ These calls fail with an error, which you can catch with `try`:
 
 - `net.listen` with port `0` does not help you find the port. The system picks one, and no function tells you which. Use a fixed port.
 - Text is UTF-8. When the other side sends bytes that are not valid UTF-8, `net.readLine` fails with `received bytes that are not UTF-8 text`, while `net.read` keeps the bytes and shows each invalid one as `�`.
+
+## Named arguments
+
+Every function takes its arguments by name, in any order. The host is `host`, the port is `port`, and a connection or listener number is `connection` or `listener`:
+
+```typescript
+attach #net
+
+let conn = net.connect(port: 8080, host: "127.0.0.1")
+```

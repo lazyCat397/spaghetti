@@ -109,3 +109,13 @@ A pattern that cannot be used is an error, which you can catch with `try`. The m
 | `(a)\1` | `regex.matches: invalid pattern: backreferences are not supported` |
 
 The message shows the function that was called, such as `regex.findAll` or `regex.replace`.
+
+## Named arguments
+
+Every function takes its arguments by name, in any order. The text is always `text`, and the pattern is always `pattern`:
+
+```typescript
+attach #regex
+
+println(regex.findAll(pattern: "[0-9]+", text: "a1b22"))   // [1, 22]
+```

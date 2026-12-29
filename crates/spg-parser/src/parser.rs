@@ -161,6 +161,8 @@ pub struct Parser {
     pos: usize,
     /// (line, col) of every `or` or `||` the parser reads as a logical operator (see `logical_or_spots`)
     or_spots: Vec<(usize, usize)>,
+    /// (line, col) of every `or` or `||` the parser reads as a union in a type (see `union_or_spots`)
+    union_or_spots: Vec<(usize, usize)>,
     /// the names of the functions called with type arguments (`add` in `add<int>(3)`), for the formatter
     type_app_callees: Vec<String>,
     /// names that may be generic functions: declared as `fn name<` in this file, or listed in a `use (...)`
@@ -186,6 +188,18 @@ pub struct Parser {
     imported_aliases: std::collections::HashMap<String, TypeExpr>,
     /// the `public type` aliases of this file, in source order, for the modules that import it
     public_aliases: Vec<(String, TypeExpr)>,
+}
+
+/// whether a type argument can never be an operand of a comparison. a builtin type, a nested generic or an
+/// optional cannot be a variable, so `<...>` holding one is a type list. a union of plain names is not:
+/// `b or g` is also a logical `or` between two variables, so it stays a comparison unless the callee is a
+/// known generic function
+fn cannot_be_operand(t: &TypeExpr) -> bool {
+    match t {
+        TypeExpr::Named(_) => false,
+        TypeExpr::Union(members) => members.iter().any(cannot_be_operand),
+        _ => true,
+    }
 }
 
 /// the names that may be generic functions in a token list: `fn name<` declares one, and the names in a
@@ -238,6 +252,14 @@ pub fn logical_or_spots(tokens: Vec<Token>) -> Option<Vec<(usize, usize)>> {
     Some(parser.or_spots)
 }
 
+/// where the `or` (and `||`) of unions in types are: (line, col) of each one the parser reads as a union member.
+/// the formatter writes them as `|`, the symbol the language prefers. None when the tokens do not parse
+pub fn union_or_spots(tokens: Vec<Token>) -> Option<Vec<(usize, usize)>> {
+    let mut parser = Parser::new(tokens);
+    parser.run_module().ok()?;
+    Some(parser.union_or_spots)
+}
+
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
         let generic_candidates = generic_candidates_of(&tokens);
@@ -246,6 +268,7 @@ impl Parser {
             pos: 0,
             generic_candidates,
             or_spots: Vec::new(),
+            union_or_spots: Vec::new(),
             type_app_callees: Vec::new(),
             no_struct_literal: false,
             pending: Vec::new(),
@@ -1834,6 +1857,10 @@ impl Parser {
     fn parse_type_expr(&mut self) -> Result<TypeExpr, ParseError> {
         let mut members = vec![self.parse_type_member()?];
         while self.check(&TokenKind::Pipe) || self.check(&TokenKind::OrOr) {
+            if self.check(&TokenKind::OrOr) {
+                let pos = self.peek_pos();
+                self.union_or_spots.push((pos.line, pos.col));
+            }
             self.advance();
             members.push(self.parse_type_member()?);
         }
@@ -2055,14 +2082,17 @@ impl Parser {
             return false;
         }
         let saved = self.pos;
+        let spots = self.union_or_spots.len();
         let found = match self.parse_type_args() {
             Ok(types) => {
                 self.check(&TokenKind::LParen)
-                    && (self.generic_candidates.contains(callee) || types.iter().any(|t| !matches!(t, TypeExpr::Named(_))))
+                    && (self.generic_candidates.contains(callee) || types.iter().any(cannot_be_operand))
             }
             Err(_) => false,
         };
         self.pos = saved;
+        // the lookahead may have read an `or` as a union; that reading is rewound with the tokens
+        self.union_or_spots.truncate(spots);
         found
     }
 
@@ -2751,6 +2781,13 @@ impl Parser {
                 Ok(Expr::ArrayLit(items, pos))
             }
             TokenKind::DotDot | TokenKind::DotDotDot => Err(ParseError::RangeOutsideFor { line: pos.line, col: pos.col }),
+            // `string.len(s)`: the string functions are the `@string` namespace, like `@math` and `@array`
+            TokenKind::TypeString if self.check(&TokenKind::Dot) => Err(ParseError::Unexpected {
+                expected: "a value; the string functions are written with '@', as in @string.len(s)".to_string(),
+                found: TokenKind::TypeString,
+                line: pos.line,
+                col: pos.col,
+            }),
             other => Err(ParseError::Unexpected {
                 expected: "an expression (literal, identifier, '(' or 'if')".to_string(),
                 found: other,

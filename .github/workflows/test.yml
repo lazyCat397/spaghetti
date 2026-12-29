@@ -38,7 +38,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # the tag is the version: a `v1.1.0` tag built from a Cargo.toml with another version would ship the wrong binary
+      # the tag is the version: a `v1.2.0` tag built from a Cargo.toml with another version would ship the wrong binary
       - name: Cargo.toml version matches the tag
         if: inputs.version != ''
         shell: bash

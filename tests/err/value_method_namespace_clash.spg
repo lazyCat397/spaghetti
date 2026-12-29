@@ -1,0 +1,5 @@
+// `@math.max` is a builtin of the namespace that int methods join
+int::methods.add(fn max() -> int {
+    return me
+})
+println(1)

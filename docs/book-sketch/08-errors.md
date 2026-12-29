@@ -2,7 +2,7 @@
 
 Errors in Spaghetti come from three places: the checker, which reads your program before it runs, the runtime, which hits a problem while the program is running, and your own code, which decides to stop with `throw`. This chapter shows what each kind looks like, how to read the message, and how to handle the ones you choose to catch.
 
-The messages in this chapter are the real output of the `spg` 1.1.0 binary, not paraphrases. When you run a program that fails, its message goes to the error output, and the command exits with code 1.
+The messages in this chapter are the real output of the `spg` 1.2.0 binary, not paraphrases. When you run a program that fails, its message goes to the error output, and the command exits with code 1.
 
 ## Reading a checker error
 
@@ -44,10 +44,10 @@ The output is:
 ```
 1 type error(s) found:
 error[E0005]: declared type is int but value is float
-  --> e1.spg:1:1
+  --> e1.spg:1:18
    |
  1 | let total: int = 3.5
-   | ^~~
+   |                  ^~~
    = why: a variable with a declared type only accepts values of that type
    = help: make it an int, for example: 0
    = help: or change the declared type to float

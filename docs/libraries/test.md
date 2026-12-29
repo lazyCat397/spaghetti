@@ -78,3 +78,13 @@ test.expect(actual: words.len(), expected: 3)
 test.expect(actual: words[0], expected: "spg")
 test.expect(actual: words.contains("fun"), expected: true)
 ```
+
+## Named arguments
+
+`test.expect` takes its two values by name, in any order. The actual value is the one the program computed; the expected value is the one you wrote:
+
+```typescript
+attach #test
+
+test.expect(expected: 2, actual: 1 + 1)
+```

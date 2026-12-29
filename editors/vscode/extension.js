@@ -304,6 +304,10 @@ function toCompletionItem(i) {
     item.range = new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
     item.insertText = i.textEdit.newText;
   }
+  // insertTextFormat 2 is a snippet: `name($1)` leaves the cursor inside the parentheses
+  if (i.insertTextFormat === 2 && typeof item.insertText === 'string') {
+    item.insertText = new vscode.SnippetString(item.insertText);
+  }
   if (i.sortText) item.sortText = i.sortText;
   if (i.filterText) item.filterText = i.filterText;
   if (i.command && i.command.command) {               // ...and reopens the list to show its members

@@ -179,6 +179,30 @@ println(c.width)   // 800
 
 A default must fit its field's type. In a generic struct, the literal must fit the type the struct is used with, and a default written as `T` cannot be a literal of one specific type: `value: T = 0` is an error for `Box<float>`, because `0` is an `int`.
 
+### What printing and comparing show
+
+Visibility decides who can read and set a field. It does not decide what printing or comparing shows: `print`, `@json.stringify` and `==` use every field, private ones included.
+
+```typescript
+// shape.spg
+public struct Token {
+    public kind: string,
+    secret: int = 7,
+}
+public fn Token.new(kind: string) -> Token {
+    return Token { kind: kind }
+}
+```
+
+```typescript
+attach "shape.spg"
+
+let t = Token.new("word")
+println(t)                      // Token { kind: word, secret: 7 }
+println(@json.stringify(t))     // {"kind":"word","secret":7}
+println(t == Token.new("word")) // true: the private field is equal too
+```
+
 ## Methods
 
 A method is a function written inside the struct body. Call it with a dot:

@@ -266,6 +266,7 @@ These parts are not supported yet:
   function, must be provable from its type alone: a value that could not fit is refused at compile time (`E0004`
   for an argument, `E0006` for a return). Store the value in a `let` with the variadic type first, and the check
   runs at run time there.
+- **`u64` in a variadic tuple taken from a call.** `let t: tuple<u64..> = mk()` is refused at compile time with `E0232` when `mk()` returns a tuple of another shape: the run-time check that would fit it has no `u64` support yet. A literal written in the `let` (`let t: tuple<u64..> = (a, b)`) is checked at run time and works.
 - **Variadic types of different shapes.** Whether `tuple<int.., string..>` fits `tuple<int+, string>` is checked when
   the program runs, at `let` and at assignment, not when it is compiled. A value that does not fit stops with `E0231`.
 

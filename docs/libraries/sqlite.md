@@ -130,3 +130,14 @@ try {
     println(e)   // sqlite.query: no such table: nada
 }
 ```
+
+## Named arguments
+
+Every function takes its arguments by name, in any order. The file is `path`, the statement is `sql`, and the `?` values are `params`:
+
+```typescript
+attach #sqlite
+
+sqlite.exec(sql: "create table if not exists people (name)", path: "app.db")
+sqlite.exec(path: "app.db", sql: "insert into people values (?)", params: ["Ana"])
+```

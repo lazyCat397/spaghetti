@@ -15,6 +15,72 @@ mod winio;
 use spg_vm::chunk::Program;
 use spg_vm::Vm;
 
+use std::io::IsTerminal;
+use std::sync::OnceLock;
+
+/// `eprintln!` with colors on a real terminal: red for errors, yellow for warnings, cyan for
+/// `= help:` lines, gray for `-->` locations and stack frames. pipes, files and `NO_COLOR`
+/// get the plain text, so the test suite and logs stay as they are.
+macro_rules! eprintln_styled {
+    ($($arg:tt)*) => {
+        eprintln!("{}", colorize(&format!($($arg)*)))
+    };
+}
+
+fn colorize(text: &str) -> String {
+    if !colors_on() {
+        return text.to_string();
+    }
+    text.split('\n')
+        .enumerate()
+        .map(|(i, line)| {
+            let t = line.trim_start();
+            let paint = |code: &str| format!("\x1b[{code}m{line}\x1b[0m");
+            if i == 0 && t.starts_with("warning") {
+                paint("33")
+            } else if i == 0 && (t.contains("error") || t.contains("internal error")) {
+                paint("1;31")
+            } else if t.starts_with("= help:") {
+                paint("36")
+            } else if t.starts_with("--> ") || t.starts_with("at ") {
+                paint("90")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// red only when stderr is a real terminal, decided once per run
+fn colors_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none() && enable_vt())
+}
+
+/// a Windows console shows escape codes only after this mode is set. Rust does not set it itself
+#[cfg(windows)]
+fn enable_vt() -> bool {
+    use std::ffi::c_void;
+    extern "system" {
+        fn GetStdHandle(id: u32) -> *mut c_void;
+        fn GetConsoleMode(handle: *mut c_void, mode: *mut u32) -> i32;
+        fn SetConsoleMode(handle: *mut c_void, mode: u32) -> i32;
+    }
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+    unsafe {
+        let handle = GetStdHandle(STD_ERROR_HANDLE);
+        let mut mode = 0u32;
+        GetConsoleMode(handle, &mut mode) != 0 && SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0
+    }
+}
+
+#[cfg(not(windows))]
+fn enable_vt() -> bool {
+    true
+}
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const BUILD_ID: &str = env!("SPG_BUILD_ID");
 
@@ -72,7 +138,7 @@ pub fn run_cli(gui: bool) {
             std::process::exit(1);
         }
         spg_vm::flush_stdout_in_panic(); // whatever the program printed before the bug still counts
-        eprintln!("spg: internal error: {}", info);
+        eprintln_styled!("spg: internal error: {}", info);
         eprintln!("this is a bug in spg, not in your program!");
     }));
 
@@ -102,7 +168,7 @@ pub fn run_cli(gui: bool) {
 }
 
 fn usage_error(msg: &str) -> i32 {
-    eprintln!("error: {}", msg);
+    eprintln_styled!("error: {}", msg);
     eprintln!("try 'spg --help'");
     2
 }
@@ -308,7 +374,7 @@ fn execute_program(bytecode: &Program, spec: &spg_lexer::FileSpec, program_args:
     }
     // a failed task nobody waited on: its error would vanish, so say so. the exit code doesn't change
     for (e, trace) in vm.take_unwaited_failures() {
-        eprintln!("warning: a task failed and nobody called .wait() on it: {}", e);
+        eprintln_styled!("warning: a task failed and nobody called .wait() on it: {}", e);
         print_trace(trace);
     }
     // the checks of `attach #test`: listed with their place, and any failure makes the run fail
@@ -322,8 +388,8 @@ fn execute_program(bytecode: &Program, spec: &spg_lexer::FileSpec, program_args:
         }
         let trace = vm.take_trace();
         match trace.0.first().and_then(|frame| runtime_diagnostic(&e, frame)) {
-            Some(diagnostic) => eprintln!("{}\n", diagnostic),
-            None => eprintln!("runtime error: {}", e),
+            Some(diagnostic) => eprintln_styled!("{}\n", diagnostic),
+            None => eprintln_styled!("runtime error: {}", e),
         }
         print_trace(trace);
         return 1;
@@ -443,13 +509,13 @@ fn runtime_bytes(window: bool, lean: bool) -> std::io::Result<Vec<u8>> {
         return std::fs::read(windowed);
     }
     if window {
-        eprintln!("warning: 'spgw' was not found next to 'spg': the program will open a console window");
+        eprintln_styled!("warning: 'spgw' was not found next to 'spg': the program will open a console window");
     }
     if !window && console.is_file() {
         return std::fs::read(console);
     }
     if !window && me.file_stem().map(|s| s == "spgw").unwrap_or(false) {
-        eprintln!("warning: 'spg' was not found next to 'spgw': the program will not print anything");
+        eprintln_styled!("warning: 'spg' was not found next to 'spgw': the program will not print anything");
     }
     std::fs::read(me)
 }
@@ -501,7 +567,7 @@ fn build_cmd(args: &[String]) -> i32 {
     let (_, sources) = match spg_modules::resolve_collect(path, &std::collections::HashMap::new()) {
         Ok(found) => found,
         Err(e) => {
-            eprintln!("error: {}", e);
+            eprintln_styled!("error: {}", e);
             return 1;
         }
     };
@@ -523,7 +589,7 @@ fn build_cmd(args: &[String]) -> i32 {
         match encode_build_sources(sources) {
             Ok(sources) => sources,
             Err(e) => {
-                eprintln!("error: {}", e);
+                eprintln_styled!("error: {}", e);
                 return 1;
             }
         }
@@ -544,25 +610,25 @@ fn build_cmd(args: &[String]) -> i32 {
         let have = match lean_runtime_libs(window) {
             Ok(have) => have,
             Err(e) => {
-                eprintln!("error: {}", e);
+                eprintln_styled!("error: {}", e);
                 return 1;
             }
         };
         let known = |name: &str| spg_libs::module(name).is_some();
         if let Some(missing) = native_libs_used(&sources).into_iter().find(|n| known(n) && !have.contains(n)) {
-            eprintln!("error: '--lean' cannot build this program: it uses '#{}', which the lean runtime does not have. build without --lean", missing);
+            eprintln_styled!("error: '--lean' cannot build this program: it uses '#{}', which the lean runtime does not have. build without --lean", missing);
             return 1;
         }
     }
     let exe = match runtime_bytes(window, lean) {
         Ok(bytes) => bytes,
         Err(e) => {
-            eprintln!("error: could not read the spg executable to copy it: {}", e);
+            eprintln_styled!("error: could not read the spg executable to copy it: {}", e);
             return 1;
         }
     };
     if let Err(e) = bundle::write(&out_path, &exe, &sources) {
-        eprintln!("error: could not write '{}': {}", out_path.display(), e);
+        eprintln_styled!("error: could not write '{}': {}", out_path.display(), e);
         return 1;
     }
     let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
@@ -612,7 +678,7 @@ fn run_bundle(bundle: bundle::Bundle, args: &[String]) -> i32 {
         let program = match spg_modules::resolve_with(&bundle.entry(), &bundle.overlay()) {
             Ok(program) => program,
             Err(e) => {
-                eprintln!("error: {}", e);
+                eprintln_styled!("error: {}", e);
                 return Err(1);
             }
         };
@@ -641,7 +707,7 @@ fn start_watchdog(ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
         // never blocks, even if the VM is holding the output lock
         spg_vm::flush_stdout_in_panic();
-        eprintln!("runtime error: timeout: the program ran for more than {} ms", ms);
+        eprintln_styled!("runtime error: timeout: the program ran for more than {} ms", ms);
         std::process::exit(124);
     });
 }
@@ -651,9 +717,9 @@ fn build(path: &std::path::Path, optimize: bool, strict: bool) -> Result<Program
     // merged program. lexing/parsing of every file happens in there
     let program = spg_modules::resolve(path).map_err(|e| {
         if let Some(diagnostic) = show_syntax_error(&e) {
-            eprintln!("{}", diagnostic);
+            eprintln_styled!("{}", diagnostic);
         } else {
-            eprintln!("error: {}", e);
+            eprintln_styled!("error: {}", e);
         }
         1
     })?;
@@ -753,9 +819,9 @@ fn print_trace((frames, omitted): (Vec<spg_vm::TraceFrame>, usize)) {
             j += 1;
         }
         match &frame.file {
-            Some(file) if frame.col > 0 => eprintln!("  at {} ({}:{}:{})", frame.function, file, frame.line, frame.col),
-            Some(file) => eprintln!("  at {} ({}:{})", frame.function, file, frame.line),
-            None => eprintln!("  at {} (line {})", frame.function, frame.line),
+            Some(file) if frame.col > 0 => eprintln_styled!("  at {} ({}:{}:{})", frame.function, file, frame.line, frame.col),
+            Some(file) => eprintln_styled!("  at {} ({}:{})", frame.function, file, frame.line),
+            None => eprintln_styled!("  at {} (line {})", frame.function, frame.line),
         }
         if j - i > 1 {
             eprintln!("  ... same line repeated {} more times", j - i - 1);
@@ -844,15 +910,15 @@ fn compile_resolved(program: spg_parser::ast::Program, optimize: bool, strict: b
         // text at the same spot is printed once
         let mut seen = std::collections::HashSet::new();
         let errors: Vec<String> = errors.iter().map(show_type_error).filter(|text| seen.insert(text.clone())).collect();
-        eprintln!("{} type error(s) found:", errors.len());
+        eprintln_styled!("{} type error(s) found:", errors.len());
         for text in &errors {
-            eprintln!("{}\n", text);
+            eprintln_styled!("{}\n", text);
         }
         1
     })?;
 
     spg_compiler::compile_with(typed, optimize).map_err(|e| {
-        eprintln!("compile error: {}", e);
+        eprintln_styled!("compile error: {}", e);
         1
     })
 }
@@ -904,12 +970,12 @@ fn fmt_cmd(args: &[String]) -> i32 {
     let mut files = Vec::new();
     for p in paths {
         if let Err(e) = collect_spg_files(std::path::Path::new(p), &mut files) {
-            eprintln!("error: could not read '{}': {}", p, e);
+            eprintln_styled!("error: could not read '{}': {}", p, e);
             return 1;
         }
     }
     if files.is_empty() {
-        eprintln!("error: no .spg files found");
+        eprintln_styled!("error: no .spg files found");
         return 1;
     }
 
@@ -918,7 +984,7 @@ fn fmt_cmd(args: &[String]) -> i32 {
         let src = match std::fs::read_to_string(file) {
             Ok(src) => src,
             Err(e) => {
-                eprintln!("error: could not read '{}': {}", file.display(), e);
+                eprintln_styled!("error: could not read '{}': {}", file.display(), e);
                 failed += 1;
                 continue;
             }
@@ -935,7 +1001,7 @@ fn fmt_cmd(args: &[String]) -> i32 {
         };
         match result {
             Err(e) => {
-                eprintln!("error: {}: {}", file.display(), e);
+                eprintln_styled!("error: {}: {}", file.display(), e);
                 failed += 1;
             }
             Ok(out) if out == src => {
@@ -952,7 +1018,7 @@ fn fmt_cmd(args: &[String]) -> i32 {
                 } else if check {
                     println!("would format: {}", file.display());
                 } else if let Err(e) = std::fs::write(file, &out) {
-                    eprintln!("error: could not write '{}': {}", file.display(), e);
+                    eprintln_styled!("error: could not write '{}': {}", file.display(), e);
                     failed += 1;
                 } else {
                     println!("formatted: {}", file.display());

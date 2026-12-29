@@ -159,6 +159,7 @@ fn expand_pieces(pieces: Vec<Piece>) -> Vec<Piece> {
 /// same comments, same directives, the same parsed tree, and a fixed point
 pub fn expand_blocks(src: &str) -> Result<String, FmtError> {
     remember_generic_structs(src);
+    let src = &crate::spelled_as_symbols(src);
     let before = token_kinds(src).map_err(FmtError::Lex)?;
     let out = format_pieces(expand_pieces(scan(src)), src);
     if token_kinds(&out).map_err(FmtError::Lex)? != before {
@@ -248,7 +249,7 @@ mod tests {
 
     #[test]
     fn a_union_or_and_a_name_after_it_are_not_split() {
-        assert_eq!(expand("fn show(v: int or float) {\n    print(v)\n}\n"), "fn show(v: int or float) {\n    print(v)\n}\n");
+        assert_eq!(expand("fn show(v: int or float) {\n    print(v)\n}\n"), "fn show(v: int | float) {\n    print(v)\n}\n");
     }
 
     #[test]
