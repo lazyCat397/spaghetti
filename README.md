@@ -83,7 +83,7 @@ The [`examples/`](examples/) directory contains small programs, numbered so you 
 Spaghetti includes a formatter, a language server, and a VS Code extension. The extension's source is in [`editors/vscode/`](editors/vscode/), and it is also included in the installer. See the releases page for downloads.
 
 <p align="center">
-  <img src="editors/vscode/images/screenshot-editor.png" alt="Spaghetti in VS Code with completion and hover types" width="800" /></p>
+  <img src="editors/vscode/images/editor-screenshot.gif" alt="Spaghetti in VS Code with completion and hover types" width="800" /></p>
 
 ## Contributing
 
